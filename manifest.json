@@ -1,0 +1,17 @@
+{
+  "name": "GT-MOCHARAKA",
+  "short_name": "MOCHARAKA",
+  "description": "مشاركة الملفات من نظير إلى نظير (P2P) بدون خادم",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2dd4bf",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
