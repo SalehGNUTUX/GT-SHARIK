@@ -4,17 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>GT-MOCHARAKA | مشاركة فورية P2P</title>
-  <link rel="manifest" href="/manifest.json">
+  <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#0f172a">
-  <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="apple-touch-icon" href="./icon.png">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
-
+    * { margin: 0; padding: 0; box-sizing: border-box; }
     :root {
       --bg-dark: #0f172a;
       --card-bg: #1e293b;
@@ -25,7 +20,6 @@
       --text: #f1f5f9;
       --text-muted: #94a3b8;
     }
-
     body {
       background: var(--bg-dark);
       font-family: 'Inter', sans-serif;
@@ -36,31 +30,10 @@
       align-items: center;
       justify-content: center;
     }
-
-    /* حاوية رئيسية */
-    .container {
-      max-width: 1200px;
-      width: 100%;
-      margin: 0 auto;
-    }
-
-    /* الهيدر */
-    .header {
-      text-align: center;
-      margin-bottom: 2rem;
-    }
-
-    .logo {
-      width: 80px;
-      height: 80px;
-      margin: 0 auto 1rem;
-    }
-
-    .logo img {
-      width: 100%;
-      height: auto;
-    }
-
+    .container { max-width: 1200px; width: 100%; margin: 0 auto; }
+    .header { text-align: center; margin-bottom: 2rem; }
+    .logo { width: 80px; height: 80px; margin: 0 auto 1rem; }
+    .logo img { width: 100%; height: auto; }
     h1 {
       font-size: 2rem;
       font-weight: 800;
@@ -70,27 +43,9 @@
       color: transparent;
       margin-bottom: 0.5rem;
     }
-
-    .sub {
-      color: var(--text-muted);
-      font-size: 0.9rem;
-    }
-
-    /* تخطيط شبكي للشاشات الكبيرة */
-    .grid {
-      display: grid;
-      grid-template-columns: 1fr 320px;
-      gap: 1.5rem;
-    }
-
-    @media (max-width: 768px) {
-      .grid {
-        grid-template-columns: 1fr;
-        gap: 1rem;
-      }
-    }
-
-    /* البطاقات */
+    .sub { color: var(--text-muted); font-size: 0.9rem; }
+    .grid { display: grid; grid-template-columns: 1fr 320px; gap: 1.5rem; }
+    @media (max-width: 768px) { .grid { grid-template-columns: 1fr; gap: 1rem; } }
     .card {
       background: var(--card-bg);
       border: 1px solid var(--border);
@@ -98,7 +53,6 @@
       padding: 1.5rem;
       backdrop-filter: blur(4px);
     }
-
     .card-header {
       font-weight: 700;
       font-size: 1.25rem;
@@ -108,8 +62,6 @@
       gap: 0.5rem;
       color: var(--accent);
     }
-
-    /* منطقة الإسقاط */
     .drop-zone {
       border: 2px dashed var(--border);
       border-radius: 1rem;
@@ -119,32 +71,11 @@
       transition: all 0.2s;
       background: rgba(0,0,0,0.2);
     }
-
-    .drop-zone.drag-over {
-      border-color: var(--accent);
-      background: rgba(45,212,191,0.05);
-    }
-
-    .drop-icon {
-      font-size: 3rem;
-      margin-bottom: 0.5rem;
-    }
-
-    .drop-title {
-      font-weight: 600;
-      margin-bottom: 0.25rem;
-    }
-
-    .drop-sub {
-      font-size: 0.8rem;
-      color: var(--text-muted);
-    }
-
-    #fileInput {
-      display: none;
-    }
-
-    /* معاينة الملف */
+    .drop-zone.drag-over { border-color: var(--accent); background: rgba(45,212,191,0.05); }
+    .drop-icon { font-size: 3rem; margin-bottom: 0.5rem; }
+    .drop-title { font-weight: 600; margin-bottom: 0.25rem; }
+    .drop-sub { font-size: 0.8rem; color: var(--text-muted); }
+    #fileInput { display: none; }
     .file-preview {
       display: none;
       align-items: center;
@@ -155,42 +86,12 @@
       padding: 0.75rem;
       margin-top: 1rem;
     }
-
-    .file-preview.show {
-      display: flex;
-    }
-
-    .file-icon {
-      font-size: 2rem;
-    }
-
-    .file-info {
-      flex: 1;
-      overflow: hidden;
-    }
-
-    .file-name {
-      font-weight: 600;
-      font-size: 0.9rem;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .file-size {
-      font-size: 0.7rem;
-      color: var(--text-muted);
-    }
-
-    .remove-file {
-      background: none;
-      border: none;
-      color: var(--text-muted);
-      cursor: pointer;
-      font-size: 1.2rem;
-    }
-
-    /* زر الإرسال */
+    .file-preview.show { display: flex; }
+    .file-icon { font-size: 2rem; }
+    .file-info { flex: 1; overflow: hidden; }
+    .file-name { font-weight: 600; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-size { font-size: 0.7rem; color: var(--text-muted); }
+    .remove-file { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 1.2rem; }
     .btn {
       width: 100%;
       padding: 0.75rem;
@@ -204,18 +105,39 @@
       margin-top: 1rem;
       color: #0f172a;
     }
-
-    .btn:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn:hover:not(:disabled) { background: var(--accent-dark); transform: translateY(-2px); }
+    .peer-id-row {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+      align-items: center;
+      background: rgba(0,0,0,0.3);
+      border-radius: 0.75rem;
+      padding: 0.5rem;
     }
-
-    .btn:hover:not(:disabled) {
-      background: var(--accent-dark);
-      transform: translateY(-2px);
+    .peer-id-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-family: monospace;
+      font-size: 0.8rem;
+      padding: 0.25rem;
+      direction: ltr;
+      text-align: left;
     }
-
-    /* قائمة الأقران */
+    .copy-id-btn, .connect-btn {
+      background: var(--accent);
+      border: none;
+      border-radius: 0.5rem;
+      padding: 0.25rem 0.75rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: #0f172a;
+    }
+    .connect-btn { background: var(--accent-dark); }
     .peers-list {
       display: flex;
       flex-direction: column;
@@ -223,7 +145,6 @@
       max-height: 300px;
       overflow-y: auto;
     }
-
     .peer-item {
       background: rgba(255,255,255,0.02);
       border: 1px solid var(--border);
@@ -233,14 +154,12 @@
       align-items: center;
       justify-content: space-between;
     }
-
     .peer-name {
       display: flex;
       align-items: center;
       gap: 0.5rem;
       font-size: 0.9rem;
     }
-
     .send-btn {
       background: var(--accent);
       border: none;
@@ -251,8 +170,6 @@
       cursor: pointer;
       color: #0f172a;
     }
-
-    /* حالة الإرسال */
     .transfer-status {
       margin-top: 1rem;
       padding: 0.75rem;
@@ -260,14 +177,11 @@
       border-radius: 0.75rem;
       font-size: 0.8rem;
     }
-
-    /* سجل الملفات */
     .files-list {
       margin-top: 1rem;
       max-height: 300px;
       overflow-y: auto;
     }
-
     .file-item {
       background: rgba(255,255,255,0.02);
       border: 1px solid var(--border);
@@ -278,7 +192,6 @@
       justify-content: space-between;
       align-items: center;
     }
-
     .file-item-name {
       font-size: 0.85rem;
       white-space: nowrap;
@@ -286,14 +199,11 @@
       text-overflow: ellipsis;
       max-width: 180px;
     }
-
     .file-item-actions {
       display: flex;
       gap: 0.5rem;
     }
-
-    .file-item-actions button,
-    .file-item-actions a {
+    .file-item-actions button, .file-item-actions a {
       background: none;
       border: none;
       font-size: 1rem;
@@ -302,13 +212,7 @@
       transition: 0.2s;
       text-decoration: none;
     }
-
-    .file-item-actions button:hover,
-    .file-item-actions a:hover {
-      color: var(--accent);
-    }
-
-    /* التذييل */
+    .file-item-actions button:hover, .file-item-actions a:hover { color: var(--accent); }
     .footer {
       margin-top: 2rem;
       text-align: center;
@@ -317,13 +221,7 @@
       border-top: 1px solid var(--border);
       padding-top: 1rem;
     }
-
-    .footer a {
-      color: var(--accent);
-      text-decoration: none;
-    }
-
-    /* شريط التقدم */
+    .footer a { color: var(--accent); text-decoration: none; }
     .progress-bar {
       width: 100%;
       height: 4px;
@@ -332,15 +230,12 @@
       overflow: hidden;
       margin-top: 0.5rem;
     }
-
     .progress-fill {
       height: 100%;
       background: var(--accent);
       width: 0%;
       transition: width 0.2s;
     }
-
-    /* رسائل الخطأ */
     .error {
       background: rgba(244,63,94,0.1);
       border: 1px solid var(--danger);
@@ -351,12 +246,7 @@
       font-size: 0.8rem;
       display: none;
     }
-
-    .error.show {
-      display: block;
-    }
-
-    /* زر مسح الكل */
+    .error.show { display: block; }
     .clear-btn {
       background: none;
       border: 1px solid var(--danger);
@@ -367,17 +257,14 @@
       cursor: pointer;
       margin-top: 0.5rem;
     }
-
-    .clear-btn:hover {
-      background: rgba(244,63,94,0.1);
-    }
+    .clear-btn:hover { background: rgba(244,63,94,0.1); }
   </style>
 </head>
 <body>
 <div class="container">
   <div class="header">
     <div class="logo">
-      <img src="/icon.png" alt="GT-MOCHARAKA" width="80" height="80">
+      <img src="./icon.png" alt="GT-MOCHARAKA" width="80" height="80">
     </div>
     <h1>GT‑MOCHARAKA</h1>
     <div class="sub">مشاركة الملفات من نظير إلى نظير (P2P) بدون خادم وسيط</div>
@@ -386,9 +273,7 @@
   <div class="grid">
     <!-- القسم الرئيسي: إرسال الملفات -->
     <div class="card">
-      <div class="card-header">
-        <span>📤</span> إرسال ملف مباشر
-      </div>
+      <div class="card-header"><span>📤</span> إرسال ملف مباشر</div>
       <div class="drop-zone" id="dropZone">
         <div class="drop-icon">📦</div>
         <div class="drop-title">اسحب الملف هنا أو انقر للاختيار</div>
@@ -410,14 +295,21 @@
       <div class="error" id="errorMsg"></div>
     </div>
 
-    <!-- القسم الجانبي: المستخدمون المتصلون والملفات -->
+    <!-- القسم الجانبي: الاتصال والملفات -->
     <div>
       <div class="card" style="margin-bottom: 1rem;">
-        <div class="card-header">
-          <span>🌐</span> المتصلون الآن
+        <div class="card-header"><span>🔗</span> الاتصال المباشر</div>
+        <div class="peer-id-row">
+          <input type="text" class="peer-id-input" id="localPeerId" readonly>
+          <button class="copy-id-btn" id="copyIdBtn">نسخ</button>
         </div>
+        <div style="display: flex; gap: 0.5rem;">
+          <input type="text" class="peer-id-input" id="remotePeerId" placeholder="أدخل معرف المستخدم الآخر" style="flex:1;">
+          <button class="connect-btn" id="connectBtn">اتصل</button>
+        </div>
+        <div class="card-header" style="margin-top: 1rem;"><span>🌐</span> المتصلون الآن</div>
         <div class="peers-list" id="peersList">
-          <div style="color:var(--text-muted); font-size:0.8rem;">جاري الاتصال بخادم الإشارات...</div>
+          <div style="color:var(--text-muted); font-size:0.8rem;">لا يوجد اتصالات</div>
         </div>
       </div>
 
@@ -442,9 +334,9 @@
 <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
 <script>
   // ========== إعدادات عامة ==========
-  let peer = null;          // كائن PeerJS
-  let myId = null;          // معرف المستخدم الحالي
-  let connections = {};     // key: peerId, value: DataConnection
+  let peer = null;
+  let myId = null;
+  let connections = {}; // key: peerId, value: DataConnection
   let selectedPeerId = null;
   let selectedFile = null;
 
@@ -462,6 +354,10 @@
   const clearMyFilesBtn = document.getElementById('clearMyFilesBtn');
   const transferStatusDiv = document.getElementById('transferStatus');
   const errorMsgDiv = document.getElementById('errorMsg');
+  const localPeerIdInput = document.getElementById('localPeerId');
+  const copyIdBtn = document.getElementById('copyIdBtn');
+  const remotePeerIdInput = document.getElementById('remotePeerId');
+  const connectBtn = document.getElementById('connectBtn');
 
   // ========== دوال مساعدة ==========
   function formatBytes(bytes) {
@@ -524,7 +420,6 @@
       `;
       myFilesListDiv.appendChild(div);
     });
-    // ربط أحداث الحذف
     document.querySelectorAll('.delete-file').forEach(btn => {
       btn.addEventListener('click', (e) => {
         const idx = parseInt(btn.dataset.index);
@@ -536,15 +431,6 @@
       });
     });
   }
-
-  clearMyFilesBtn.addEventListener('click', () => {
-    if (confirm('هل تريد حذف جميع الملفات من القائمة المحلية؟')) {
-      const files = getMyFiles();
-      files.forEach(f => URL.revokeObjectURL(f.blobUrl));
-      saveMyFiles([]);
-      renderMyFiles();
-    }
-  });
 
   function escapeHtml(str) {
     return str.replace(/[&<>]/g, function(m) {
@@ -561,7 +447,6 @@
     const totalChunks = Math.ceil(file.size / chunkSize);
     const transferId = Date.now() + '-' + Math.random().toString(36).substr(2, 6);
 
-    // إرسال معلومات الملف أولاً
     connection.send(JSON.stringify({
       type: 'file_info',
       name: file.name,
@@ -605,7 +490,7 @@
   function updatePeerList() {
     const peerIds = Object.keys(connections);
     if (peerIds.length === 0) {
-      peersListDiv.innerHTML = '<div style="color:var(--text-muted); font-size:0.8rem;">لا يوجد مستخدمون متصلون حالياً</div>';
+      peersListDiv.innerHTML = '<div style="color:var(--text-muted); font-size:0.8rem;">لا يوجد اتصالات</div>';
       sendBtn.disabled = true;
       sendBtn.textContent = 'اختر مستلم أولاً';
       selectedPeerId = null;
@@ -613,8 +498,8 @@
     }
     peersListDiv.innerHTML = '';
     peerIds.forEach(id => {
-      const peer = connections[id];
-      const displayName = peer.peer || id.substring(0, 8);
+      const conn = connections[id];
+      const displayName = conn.peer || id.substring(0, 8);
       const div = document.createElement('div');
       div.className = 'peer-item';
       div.innerHTML = `
@@ -623,14 +508,12 @@
       `;
       peersListDiv.appendChild(div);
     });
-    // ربط أزرار الإرسال
     document.querySelectorAll('.send-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         const id = btn.dataset.id;
         selectedPeerId = id;
         sendBtn.disabled = !selectedFile;
         sendBtn.textContent = selectedFile ? `إرسال إلى ${id.substring(0, 8)}` : 'اختر ملفاً أولاً';
-        // تمييز المستخدم المختار
         document.querySelectorAll('.peer-item').forEach(item => item.style.borderColor = 'var(--border)');
         btn.closest('.peer-item').style.borderColor = 'var(--accent)';
       });
@@ -639,7 +522,6 @@
 
   // ========== إنشاء اتصال PeerJS ==========
   function initPeer() {
-    // استخدام خادم PeerJS السحابي المجاني
     peer = new Peer(undefined, {
       host: '0.peerjs.com',
       port: 443,
@@ -650,9 +532,8 @@
 
     peer.on('open', (id) => {
       myId = id;
-      console.log('My Peer ID:', myId);
+      localPeerIdInput.value = id;
       transferStatusDiv.innerHTML = `معرفك: ${id.substring(0, 8)}... جاهز للمشاركة`;
-      // يمكن عرض المعرف للمستخدم ليسهل مشاركته (اختياري)
     });
 
     peer.on('connection', (conn) => {
@@ -663,11 +544,13 @@
       console.error('Peer error:', err);
       errorMsgDiv.textContent = 'خطأ في الاتصال بخادم الإشارات، تأكد من اتصالك بالإنترنت';
       errorMsgDiv.classList.add('show');
+      setTimeout(() => errorMsgDiv.classList.remove('show'), 5000);
     });
   }
 
   function setupConnection(conn) {
     const peerId = conn.peer;
+    if (connections[peerId]) return; // avoid duplicates
     connections[peerId] = conn;
 
     conn.on('open', () => {
@@ -690,15 +573,13 @@
     });
   }
 
-  // معالجة البيانات المستقبلة (معلومات الملف أو الأجزاء)
-  let receivedChunks = {}; // key: transferId, value: { name, size, total, chunks, received }
+  let receivedChunks = {};
 
   function handleReceivedData(data, conn) {
     if (typeof data === 'string') {
       try {
         const msg = JSON.parse(data);
         if (msg.type === 'file_info') {
-          // بدء استقبال ملف جديد
           receivedChunks[msg.transferId] = {
             name: msg.name,
             size: msg.size,
@@ -715,7 +596,6 @@
             const percent = Math.round((transfer.received / transfer.total) * 100);
             transferStatusDiv.innerHTML = `📥 استلام: ${transfer.name} ${percent}%`;
             if (transfer.received === transfer.total) {
-              // اكتمل الملف
               const blob = new Blob(transfer.chunks);
               const url = URL.createObjectURL(blob);
               addToMyFiles(transfer.name, blob, url);
@@ -726,9 +606,34 @@
           }
         }
       } catch (e) {
-        // رسالة نصية عادية (يمكن تجاهلها)
+        // ignore non-JSON
       }
     }
+  }
+
+  // ========== إدارة الاتصال اليدوي ==========
+  function connectToPeer(remoteId) {
+    if (!remoteId || remoteId === myId) {
+      errorMsgDiv.textContent = 'معرف غير صالح';
+      errorMsgDiv.classList.add('show');
+      setTimeout(() => errorMsgDiv.classList.remove('show'), 3000);
+      return;
+    }
+    if (connections[remoteId]) {
+      errorMsgDiv.textContent = 'أنت متصل بالفعل بهذا المستخدم';
+      errorMsgDiv.classList.add('show');
+      setTimeout(() => errorMsgDiv.classList.remove('show'), 3000);
+      return;
+    }
+    transferStatusDiv.innerHTML = `جاري الاتصال بـ ${remoteId.substring(0, 8)}...`;
+    const conn = peer.connect(remoteId);
+    setupConnection(conn);
+    conn.on('error', (err) => {
+      console.error('Connection error:', err);
+      transferStatusDiv.innerHTML = `فشل الاتصال بـ ${remoteId.substring(0, 8)}`;
+      delete connections[remoteId];
+      updatePeerList();
+    });
   }
 
   // ========== إدارة اختيار الملف ==========
@@ -801,6 +706,26 @@
     }
     sendFile(conn, selectedFile);
     clearFile();
+  });
+
+  // نسخ المعرف
+  copyIdBtn.addEventListener('click', () => {
+    if (myId) {
+      navigator.clipboard.writeText(myId);
+      copyIdBtn.textContent = '✅';
+      setTimeout(() => copyIdBtn.textContent = 'نسخ', 2000);
+    }
+  });
+
+  // الاتصال بالمستخدم الآخر
+  connectBtn.addEventListener('click', () => {
+    const remoteId = remotePeerIdInput.value.trim();
+    if (remoteId) connectToPeer(remoteId);
+    else {
+      errorMsgDiv.textContent = 'أدخل معرف المستخدم';
+      errorMsgDiv.classList.add('show');
+      setTimeout(() => errorMsgDiv.classList.remove('show'), 3000);
+    }
   });
 
   // ========== بدء التشغيل ==========
