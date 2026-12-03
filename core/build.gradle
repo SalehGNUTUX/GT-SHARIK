@@ -1,0 +1,18 @@
+// Shared, platform-free logic: discovery, pairing, encrypted transfer.
+// Only the JDK is used (java.security + javax.crypto), so Android and the desktop run the same code.
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+kotlin {
+    compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}

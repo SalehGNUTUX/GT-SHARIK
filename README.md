@@ -1,112 +1,39 @@
-A lightweight file-sharing web application that allows users to upload files and receive a direct download link.
+# GT-MOCHARAKA — مشاركة
 
-⚠️ The live version is a demo interface only. Files and links may be temporary.
+مشاركة الملفات والنصوص بين أجهزتك على **نفس الشبكة المحلية (الوايفاي)**: بلا إنترنت، بلا خادم وسيط، بلا حساب.
 
-🧠 Architecture
-🔹 Frontend
-HTML
-JavaScript
-Handles:
-File upload UI
-User interaction
-Displaying download links
+Share files and text between your devices on the **same local network**: no internet, no server, no account.
 
-🔹 Backend
-Python Server
-Handles:
-File processing
-Upload handling
-Link generation
+## الميزات / Features
 
-🔹 Demo Environment
-Hosted using a visual platform for demonstration purposes
-Does NOT represent the full backend system
+- **اكتشاف تلقائي** للأجهزة على الشبكة نفسها، أو الإضافة بالعنوان إن حجب الموجّه الاكتشاف.
+- **رمز استيثاق من 6 أرقام**: يظهر على الجهاز المستلم ويكتبه المرسل. يختار المستخدم «لهذه المرة فقط» أو «تذكّر هذا الجهاز» فلا يُطلب الرمز مجدداً.
+- **نقل مشفّر** من طرف إلى طرف (ECDH P-256 + AES-256-GCM)، يُكتب مباشرة على القرص، بلا حدّ للحجم.
+- قبول أو رفض كل إرسال، وإلغاء في أي لحظة (يُحذف الجزء غير المكتمل).
+- **العربية والإنجليزية، الوضع الداكن والفاتح**: زرّان ظاهران في الأعلى للتبديل متى شئت.
 
-⚠️ Important Notes
-The online demo is not the complete system
-Uploaded files may:
-Expire
-Be automatically deleted
-The Python backend is not running in the demo environment
+## المنصات / Platforms
 
-📦 Full Project Access
-Get the full version here:
-👉 https://github.com/A831-k/UP-Abdo⁠�
-Includes:
-Full frontend code
-Python backend server
-File handling logic
+| المنصة | الحالة |
+|---|---|
+| سطح المكتب لينكس (deb / rpm / AppImage) | 0.1.0 قيد الاختبار |
+| أندرويد | قيد التطوير |
+| المتصفح (صفحة يخدمها التطبيق على الشبكة) | مخطّط |
 
-🛠️ Installation & Setup
-1. Clone the repository
-Bash
-git clone https://github.com/A831-k/UP-Abdo
-cd UP-Abdo
-2. Install dependencies
-Bash
-pip install -r requirements.txt
-3. Run the server
-Bash
-python server.py
-4. Open in browser
+## البناء / Build
 
-http://localhost:PORT
+```bash
+./gradlew :core:test            # اختبارات النواة
+./gradlew :desktop:run          # تشغيل نسخة سطح المكتب
+./gradlew :desktop:packageDeb   # حزمة deb (أيضاً packageRpm و packageAppImage)
+```
 
-🔐 Features
+لتشغيل نسختين على الجهاز نفسه للتجربة: `GTM_HOME=/tmp/gtm-b ./gradlew :desktop:run` (تأخذ النسخة الثانية منفذاً آخر تلقائياً).
 
-📤 File upload system
+## كيف يعمل / How it works
 
-🔗 Direct download link generation
+انظر [PLAN.md](PLAN.md).
 
-⚡ Lightweight and fast
+## الترخيص / License
 
-🧠 Simple backend logic
-
-🌐 Demo preview available
-
-🚧 Limitations (Demo Version)
-Temporary file storage
-No persistent database
-Limited file size
-No multi-user scaling
-
-💡 Future Improvements
-Cloud storage integration
-User authentication
-File expiration control
-Improved UI/UX
-API support
-
-👨‍💻 Developer Notes
-This project was built through:
-Real-world debugging
-Handling network and file transfer issues
-Combining multiple tools into a working system
-
-📄 License (MIT)
-Plain text
-MIT License
-
-Copyright (c) 2026 Abdo
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction...
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
-
-⭐ Support
-If you like this project:
-
-⭐ Star the repository
-
-🔁 Share it
-
-🤝 Contribute
-
-🧠 Final Note
-
-This is not just a demo — it is a real backend-driven project presented through a simplified interface.
-
-copy Demo: 
-https://upabdo.lovable.app/
+GNU AGPL v3 — © 2026 GNUTUX ([SalehGNUTUX](https://github.com/SalehGNUTUX)).
