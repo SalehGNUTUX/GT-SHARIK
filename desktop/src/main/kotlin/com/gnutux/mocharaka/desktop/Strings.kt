@@ -74,6 +74,9 @@ class Strings(val lang: Lang) {
     val wrongCode = t("رمز خاطئ — أُوقف الاتصال", "Wrong code — stopped")
     val errTimeout = t("انتهت المهلة", "timed out")
     val errLost = t("انقطع الاتصال", "connection lost")
+    val errBusy = t("الجهاز الآخر يرفض مؤقتاً (طلب آخر جارٍ أو محاولات فاشلة كثيرة) — أعد المحاولة بعد دقيقة",
+        "the other device refuses for now (another request, or too many failed attempts) — try again in a minute")
+    val errNoSpace = t("لا توجد مساحة كافية", "not enough free space")
     val textMessage = t("رسالة نصية", "Text message")
 
     // settings
@@ -86,6 +89,8 @@ class Strings(val lang: Lang) {
     val forget = t("نسيان", "Forget")
     val save = t("حفظ", "Save")
     val about = t("GT-MOCHARAKA مفتوح المصدر بترخيص GNU AGPL v3 — GNUTUX", "GT-MOCHARAKA is free software under GNU AGPL v3 — GNUTUX")
+    fun shortId(id: String) = id.take(8).chunked(4).joinToString(" ").uppercase()
+    val idLabel = t("بصمة", "ID")
     val portBusy = t("ملاحظة: المنفذ المعتاد مشغول، استُعمل منفذ آخر", "Note: the usual port is busy, another one is used")
 
     fun size(bytes: Long): String {

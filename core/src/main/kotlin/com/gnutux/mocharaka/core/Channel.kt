@@ -109,6 +109,7 @@ object Msg {
     // after the handshake (encrypted)
     const val CONFIRM = 10      // sender typed the right code; payload: remember (1 byte)
     const val PAIRED = 11       // receiver accepted the pairing
+    const val CODE_SHOWN = 12   // receiver is showing the code (or ERROR "busy" if it refuses to pair now)
     const val OFFER = 20        // list of files
     const val ACCEPT = 21
     const val DECLINE = 22

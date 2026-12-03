@@ -108,6 +108,33 @@ class NodeTest {
         assertEquals(Transfer.State.CANCELLED, b.next().state)
     }
 
+    @Test fun repeatedFailedPairingsArePaused() {
+        a.typeCode = { null }   // the sender gives up three times
+        repeat(3) {
+            a.node.sendFiles(b.device(), listOf(DiskFileSource(file("r$it", 10))))
+            assertEquals(Transfer.State.CANCELLED, a.next().state); b.next()
+        }
+        a.typeCode = { error("must not reach the code") }
+        a.node.sendFiles(b.device(), listOf(DiskFileSource(file("r4", 10))))
+        val t = a.next()
+        assertEquals(Transfer.State.FAILED, t.state)
+        assertEquals("busy", t.error)
+    }
+
+    @Test fun offerLargerThanFreeSpaceIsRefused() {
+        val small = object : ReceiveTarget by FolderTarget(File(tmp, "x")) { override fun freeSpace() = 5L }
+        val c = Peer("C")
+        val node = Node(NodeConfig("C", DeviceType.DESKTOP, preferredPort = 0, discovery = false),
+            Identity.loadOrCreate(File(tmp, "C/id2")), c.trust, { small }, c)
+        node.start()
+        try {
+            a.typeCode = { c.codeShown.await(5, TimeUnit.SECONDS); CodeAnswer(c.shownCode!!, false) }
+            a.node.sendFiles(Device(node.myInfo(), InetAddress.getLoopbackAddress(), 0), listOf(DiskFileSource(file("big", 100))))
+            assertEquals(Transfer.State.DECLINED, a.next().state)
+            assertEquals("no space", c.next().error)
+        } finally { node.stop() }
+    }
+
     @Test fun infoByAddress() {
         val dev = a.node.addByAddress("127.0.0.1", b.node.port)
         assertEquals(b.node.identity.id, dev.info.id)

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>GT-MOCHARAKA — مشاركة</title>
+  <meta name="description" content="مشاركة الملفات مباشرة بين أجهزتك، برمز من 6 أرقام">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="theme.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../">
+    <img src="icons/icon-192.png" alt="" width="40" height="40">
+    <span><b>GT-MOCHARAKA</b><small data-i18n="sub"></small></span>
+  </a>
+  <div class="toggles">
+    <button class="pill" id="langBtn" type="button"></button>
+    <button class="pill" id="themeBtn" type="button"></button>
+  </div>
+</header>
+
+<main class="grid">
+  <!-- this device: code to give to the other device -->
+  <section class="card" id="meCard">
+    <h2 data-i18n="thisDevice"></h2>
+    <label class="field"><span data-i18n="deviceName"></span>
+      <input id="nameInput" maxlength="40" autocomplete="off">
+    </label>
+    <div class="codebox">
+      <div>
+        <div class="muted" data-i18n="yourCode"></div>
+        <div class="code" id="myCode" dir="ltr">··· ···</div>
+        <div class="status" id="netStatus"></div>
+      </div>
+      <div class="qr" id="qr" aria-hidden="true"></div>
+    </div>
+    <div class="row">
+      <button class="btn ghost" id="copyLinkBtn" type="button" data-i18n="copyLink"></button>
+      <button class="btn ghost" id="newCodeBtn" type="button" data-i18n="newCode"></button>
+    </div>
+    <p class="hint" data-i18n="codeHint"></p>
+  </section>
+
+  <!-- connect with a code -->
+  <section class="card">
+    <h2 data-i18n="connectTitle"></h2>
+    <form class="row" id="connectForm" autocomplete="off">
+      <input id="codeInput" class="codeinput" inputmode="numeric" dir="ltr" maxlength="7" placeholder="000 000">
+      <button class="btn" id="connectBtn" type="submit" data-i18n="connect"></button>
+    </form>
+    <div class="error" id="connectError" role="alert"></div>
+
+    <h2 class="mt" data-i18n="devices"></h2>
+    <div id="devices" class="list"></div>
+  </section>
+
+  <!-- transfers -->
+  <section class="card wide">
+    <div class="head">
+      <h2 data-i18n="transfers"></h2>
+      <button class="link" id="clearBtn" type="button" data-i18n="clearFinished"></button>
+    </div>
+    <div id="transfers" class="list"></div>
+    <label class="check"><input type="checkbox" id="autoSave"> <span data-i18n="autoSave"></span></label>
+    <p class="hint" data-i18n="howItWorks"></p>
+    <p class="hint privacy" data-i18n="privacy"></p>
+  </section>
+</main>
+
+<footer class="foot">
+  <span data-i18n="license"></span> ·
+  <a href="https://github.com/SalehGNUTUX/GT-MOCHARAKA" target="_blank" rel="noopener">GitHub</a> ·
+  <a href="../" data-i18n="projectPage"></a>
+</footer>
+
+<input type="file" id="filePicker" multiple hidden>
+<div class="modal" id="modal" hidden><div class="dialog" role="dialog" aria-modal="true" id="dialog"></div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
