@@ -14,6 +14,7 @@ export const STR = {
     you: 'أنت', members: n => `${n} أعضاء`,
     pickChat: 'اختر محادثة لتبدأ', pickChatHint: 'كل شيء يبقى بين أجهزتك على شبكة البيت، مشفّراً من طرف إلى طرف.',
     e2e: 'الرسائل والمكالمات مشفّرة من طرف إلى طرف ولا تغادر شبكتك.',
+    addedNote: 'أُضيف هذا الجهاز بعد تطابق الرمز على الجهازين.',
     // composer
     writeMsg: 'اكتب رسالة', send: 'إرسال', attach: 'إرسال ملف أو صورة', record: 'رسالة صوتية', recording: 'يسجّل…',
     cancel: 'إلغاء', sendVoice: 'إرسال',
@@ -76,6 +77,7 @@ export const STR = {
     you: 'You', members: n => `${n} members`,
     pickChat: 'Pick a chat to start', pickChatHint: 'Everything stays between your devices on the home network, end-to-end encrypted.',
     e2e: 'Messages and calls are end-to-end encrypted and never leave your network.',
+    addedNote: 'This device was added after the code matched on both devices.',
     writeMsg: 'Write a message', send: 'Send', attach: 'Send a file or photo', record: 'Voice message', recording: 'Recording…',
     cancel: 'Cancel', sendVoice: 'Send',
     stPending: 'Waiting for connection', stSent: 'Sent', stDelivered: 'Delivered', stRead: 'Read', stFailed: 'Not sent',
