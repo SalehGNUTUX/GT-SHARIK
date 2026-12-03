@@ -23,6 +23,7 @@
       "main.js",
       "preload.js",
       "net.js",
+      "updater.js",
       "app/**/*",
       "package.json"
     ],

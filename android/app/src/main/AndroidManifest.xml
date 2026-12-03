@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- in-app updates (checked SHA-256 + same signing key; Android asks the user to confirm) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -58,5 +60,8 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local-network family messenger: keeps the encrypted LAN connections open so messages and calls from family devices arrive." />
         </service>
+        <receiver android:name=".InstallReceiver" android:exported="false">
+            <intent-filter><action android:name="io.github.salehgnutux.sharik.INSTALL_RESULT" /></intent-filter>
+        </receiver>
     </application>
 </manifest>

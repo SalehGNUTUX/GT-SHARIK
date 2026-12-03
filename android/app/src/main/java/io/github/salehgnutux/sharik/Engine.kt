@@ -176,6 +176,8 @@ object Engine {
                 "attention" -> if (!foreground) Notifier.show(app, a.optString(0), a.optString(1), a.optString(2) == "call")
                 "focus" -> {}
                 "callAudio" -> callAudio(a.optBoolean(0), a.optBoolean(1))
+                "updCheck" -> io.execute { call(id) { Updater.check(app) } }
+                "updInstall" -> io.execute { call(id) { Updater.install(app) { p -> main.post { proxy?.postMessage(JSONObject().put("ev", "updProgress").put("p", p).toString()) } } } }
                 else -> if (id > 0) fail(id, "unknown")
             }
         } catch (e: Exception) { if (id > 0) fail(id, e.message ?: "error") }
