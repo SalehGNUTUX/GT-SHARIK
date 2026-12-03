@@ -196,11 +196,13 @@ function previewOf(it) {
   const m = it.last, p = h('span', { class: 'prev' });
   if (!m) { p.textContent = it.type === 'group' ? t('members', (core.groups.get(it.id) || { members: [] }).members.length) : (core.isOnline(it.id) ? t('online') : ''); return p; }
   if (m.from === core.myId) p.append(stateIcon(m));
-  if (it.type === 'group' && m.from !== core.myId && m.from !== 'sys') p.append(core.displayName(m.from) + ': ');
+  if (it.type === 'group' && m.from !== core.myId && m.from !== 'sys') p.append(h('span', { class: 'who', text: core.displayName(m.from) + ':' }));
   const k = { text: null, image: ['image', t('photo')], voice: ['mic', t('voiceMsg')], file: ['file', m.file && m.file.name], call: ['phone', callLabel(m)] }[m.kind];
-  if (m.kind === 'text') p.append(m.text.split('\n')[0]);
-  else if (m.kind === 'sys') p.append(sysText(m));
-  else if (k) p.append(icon(k[0]), k[1] || '');
+  // the text goes in its own span so a long name or line is cut with "…" instead of widening the list
+  const txt = s => h('span', { class: 'pt', dir: 'auto', text: s });
+  if (m.kind === 'text') p.append(txt(m.text.split('\n')[0]));
+  else if (m.kind === 'sys') p.append(txt(sysText(m)));
+  else if (k) p.append(icon(k[0]), txt(k[1] || ''));
   return p;
 }
 
@@ -395,7 +397,7 @@ function callRow(m) {
 
 function sysText(m) {
   switch (m.text) {
-    case 'added': return t('e2e');
+    case 'added': return t('addedNote');
     case 'group-created': return t('groupCreated');
     case 'group-joined': return t('groupCreated');
     case 'member-left': return t('memberLeft', core.displayName(m.who));

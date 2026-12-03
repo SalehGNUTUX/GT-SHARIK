@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://salehgnutux.github.io/GT-SHARIK/">صفحة المشروع</a> ·
-  <a href="https://github.com/SalehGNUTUX/GT-SHARIK/releases">التنزيل</a> ·
+  <a href="https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest">التنزيل</a> ·
   <a href="SECURITY.md">الأمان</a> ·
   <a href="LICENSE">AGPL-3.0</a>
 </p>
@@ -31,8 +31,8 @@
 
 | المنصة | الحالة |
 |---|---|
-| لينكس (deb / rpm / AppImage) | **0.2.0 تجريبي** — [التنزيل](https://github.com/SalehGNUTUX/GT-SHARIK/releases) |
-| أندرويد 10+ | 0.2.1 تجريبي — ملف APK من صفحة الإصدارات |
+| لينكس (deb / rpm / AppImage) | **1.0.0 مستقر** — [التنزيل](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
+| أندرويد 10+ | **1.0.0 مستقر** — ملف APK من [صفحة الإصدار](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
 | أداة المتصفح [web/](https://salehgnutux.github.io/GT-SHARIK/web/) | متاحة — **لمشاركة الملفات فقط** بين شبكتين عبر الإنترنت، منفصلة عن التطبيق |
 
 ## البنية / Layout
