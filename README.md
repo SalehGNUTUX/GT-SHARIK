@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://salehgnutux.github.io/GT-SHARIK/">صفحة المشروع</a> ·
-  <a href="https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest">التنزيل</a> ·
+  <a href="https://github.com/SalehGNUTUX/GT-SHARIK/releases">التنزيل</a> ·
   <a href="SECURITY.md">الأمان</a> ·
   <a href="LICENSE">AGPL-3.0</a>
 </p>
@@ -31,8 +31,8 @@
 
 | المنصة | الحالة |
 |---|---|
-| لينكس (deb / rpm / AppImage) | **0.2.0 تجريبي** — [التنزيل](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
-| أندرويد | قيد التطوير (المرحلة القادمة)، بالواجهة نفسها |
+| لينكس (deb / rpm / AppImage) | **0.2.0 تجريبي** — [التنزيل](https://github.com/SalehGNUTUX/GT-SHARIK/releases) |
+| أندرويد 10+ | 0.2.0 — بُني، بانتظار التجربة على هاتف حقيقي |
 | أداة المتصفح [web/](https://salehgnutux.github.io/GT-SHARIK/web/) | متاحة — **لمشاركة الملفات فقط** بين شبكتين عبر الإنترنت، منفصلة عن التطبيق |
 
 ## البنية / Layout
@@ -40,6 +40,7 @@
 ```
 app/       الواجهة المشتركة: البروتوكول والتشفير (WebCrypto) والتخزين والمكالمات والشاشات — بلا أدوات بناء
 desktop/   غلاف Electron: الاكتشاف على الشبكة، الاتصالات، حفظ الملفات، الحزم
+android/   غلاف أندرويد (Kotlin + WebView): الدور نفسه، مع العمل في الخلفية والإشعارات
 web/       أداة المتصفح لمشاركة الملفات (PeerJS)
 index.html + site/   صفحة المشروع
 ```
@@ -54,6 +55,8 @@ SHARIK_PROFILE=b npm start                 # نسخة ثانية بالبيان�
 npm run dist                               # الحزم في desktop/dist
 node ../app/test/channel.test.mjs          # اختبار المصافحة والتشفير
 ```
+
+أندرويد: `cd android && ./gradlew assembleRelease` (التوقيع من `android/keystore.properties`، غير موجود في المستودع).
 
 اختبار شامل بثلاث نسخ حقيقية (إضافة، رسائل، إشعارات القراءة، ملف 5 م.ب، صورة، رسالة صوتية، مكالمة فيديو، رسائل الغياب، مجموعة): `desktop/test/e2e.js` (يحتاج `playwright`).
 

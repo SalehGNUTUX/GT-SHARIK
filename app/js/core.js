@@ -10,7 +10,8 @@ const WINDOW = 8 * 1024 * 1024;            // bytes a sender may have in flight 
 const KEEP_IN_APP = 25 * 1024 * 1024;      // photos and voice messages up to this size are kept for showing in the chat
 const MAX_TEXT = 8000;
 const PAIR_TIMEOUT = 120000;
-const PING = 15000, DEAD = 45000;
+// a phone in the background may run timers only once a minute, so a link is dead only after 100 s of silence
+const PING = 15000, DEAD = 100000;
 const ID_RE = /^[0-9a-f]{32}$/, MID_RE = /^[0-9a-f]{24}$/, GID_RE = /^g:[0-9a-f]{24}$/;
 
 export class Core {
