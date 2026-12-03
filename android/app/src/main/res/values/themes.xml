@@ -1,0 +1,13 @@
+<resources>
+    <style name="Theme.Sharik" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/navy</item>
+        <item name="android:colorPrimary">@color/blue</item>
+        <item name="android:colorAccent">@color/gold</item>
+        <item name="android:statusBarColor">@color/navy_dark</item>
+        <item name="android:navigationBarColor">@color/navy</item>
+    </style>
+    <color name="navy">#061330</color>
+    <color name="navy_dark">#04102a</color>
+    <color name="blue">#1d6fd8</color>
+    <color name="gold">#fbbf24</color>
+</resources>

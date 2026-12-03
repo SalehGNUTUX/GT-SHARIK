@@ -1,0 +1,65 @@
+// On Android, builds window.sharikNative (the same interface the desktop gives) on top of the
+// origin-restricted message channel "SharikAndroid" (see android/.../Engine.kt). Does nothing elsewhere.
+(function () {
+  var A = window.SharikAndroid;
+  if (!A || window.sharikNative) return;
+
+  var seq = 1, pending = new Map();
+  var L = { data: [], conn: [], closed: [], peer: [] };
+
+  function b64(u8) { var s = ''; for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+  function unb64(s) { var bin = atob(s), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+  function fire(list, args) { list.forEach(function (f) { try { f.apply(null, args); } catch (e) { console.error(e); } }); }
+
+  A.onmessage = function (e) {
+    var m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.r) {
+      var p = pending.get(m.r); if (!p) return;
+      pending.delete(m.r);
+      if (m.e) p.rej(new Error(m.e)); else p.res(m.v);
+      return;
+    }
+    if (m.ev === 'data') fire(L.data, [m.id, unb64(m.b)]);
+    else if (m.ev === 'conn') fire(L.conn, [m.id, m.remote]);
+    else if (m.ev === 'closed') fire(L.closed, [m.id]);
+    else if (m.ev === 'peer') fire(L.peer, [m.p]);
+  };
+
+  function call(c) {
+    var a = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (res, rej) { var id = seq++; pending.set(id, { res: res, rej: rej }); A.postMessage(JSON.stringify({ c: c, id: id, a: a })); });
+  }
+  function send(c) { A.postMessage(JSON.stringify({ c: c, a: Array.prototype.slice.call(arguments, 1) })); }
+
+  window.sharikNative = {
+    platform: 'phone',
+    info: function () { return call('info'); },
+    net: {
+      listen: function (p) { return call('listen', p || 53530); },
+      connect: function (h, p) { return call('connect', h, p); },
+      write: function (id, bytes) { send('write', id, b64(bytes)); },
+      drain: function (id) { return call('drain', id); },
+      close: function (id) { send('close', id); },
+      addresses: function () { return call('addresses'); },
+      onData: function (f) { L.data.push(f); },
+      onConnection: function (f) { L.conn.push(f); },
+      onClosed: function (f) { L.closed.push(f); },
+    },
+    discovery: {
+      start: function (info) { return call('discStart', info); },
+      update: function (info) { send('discUpdate', info); },
+      onPeer: function (f) { L.peer.push(f); },
+    },
+    files: {
+      open: function (name, size) { return call('fopen', name, size); },
+      write: function (h, bytes) { return call('fwrite', h, b64(bytes)); },
+      commit: function (h) { return call('fcommit', h); },
+      abort: function (h) { return call('fabort', h); },
+      show: function (p) { return call('fshow', p || ''); },
+      openFile: function (p) { return call('fopenfile', p); },
+    },
+    attention: function (title, body, kind) { send('attention', title, body, kind || ''); },
+    focus: function () { send('focus'); },
+    callAudio: function (active, video) { send('callAudio', !!active, !!video); },
+  };
+})();

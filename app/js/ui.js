@@ -55,10 +55,14 @@ function wire() {
     setTimeout(() => { renderList(); if (ui.chat === chat) renderTyping(); }, 5100);
   });
   core.on('pair', p => pairDialog(p));
-  calls.on('state', c => renderCall(c));
+  calls.on('state', c => {
+    renderCall(c);
+    // phones: voice goes to the earpiece in voice calls and to the speaker in video calls
+    if (native.callAudio) { const live = !!(c && c.step !== 'ringing'); if (live !== ui.callAudio) { ui.callAudio = live; native.callAudio(live, !!(c && c.video)); } }
+  });
   calls.on('local', s => { const v = $('#call video.local'); if (v) v.srcObject = s; });
   calls.on('remote', s => attachRemote(s));
-  calls.on('incoming', c => { native.attention(t('brand'), t('notifCall', core.displayName(c.peer))); native.focus && native.focus(); });
+  calls.on('incoming', c => { native.attention(t('brand'), t('notifCall', core.displayName(c.peer)), 'call'); native.focus && native.focus(); });
   calls.on('ended', c => { stopRing(); if (c.why === 'no-media') toast(t('noMedia')); });
   window.addEventListener('focus', () => { if (ui.chat) core.markRead(ui.chat); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && ui.chat) core.markRead(ui.chat); });
@@ -226,6 +230,15 @@ function openChat(id) {
   renderHead(); renderMessages(); renderComposer(); renderList();
   if (document.hasFocus()) core.markRead(id);
 }
+
+// the phone's Back key: close a menu, dialog, photo or the open chat first (true = handled)
+window.__sharikBack = () => {
+  const lb = $('.lightbox'); if (lb) { lb.remove(); return true; }
+  if ($('#menu')) { closeMenu(); return true; }
+  if (ui.dialog) { if (ui.dialog === 'pair') core.cancelPairing(); closeDialog(); return true; }
+  if (ui.chat && window.innerWidth <= 760) { closeChat(); return true; }
+  return false;
+};
 
 function closeChat() { ui.chat = null; $('#app').classList.remove('chatting'); renderWelcome(); renderList(); }
 
