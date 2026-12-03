@@ -1,4 +1,4 @@
-# GT-MOCHARAKA — الخطة والتصميم
+# GT-SHARIK — الخطة والتصميم
 
 ## البنية
 - `core/` — Kotlin/JVM بلا مكتبات خارجية (java.security و javax.crypto فقط)، تشترك فيه كل المنصات:

@@ -1,4 +1,4 @@
-// GT-MOCHARAKA for the desktop (Compose for Desktop). Shares the protocol with the phone through :core.
+// GT-SHARIK for the desktop (Compose for Desktop). Shares the protocol with the phone through :core.
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -28,20 +28,20 @@ def gen = layout.buildDirectory.dir('generated/version')
 def versionFile = tasks.register('versionFile') {
     inputs.property('version', project.version)
     outputs.dir(gen)
-    doLast { gen.get().file('gtm-version.txt').asFile.with { parentFile.mkdirs(); text = project.version.toString() } }
+    doLast { gen.get().file('sharik-version.txt').asFile.with { parentFile.mkdirs(); text = project.version.toString() } }
 }
 sourceSets.main.resources.srcDir(gen)
 tasks.named('processResources') { dependsOn versionFile }
 
 compose.desktop {
     application {
-        mainClass = 'com.gnutux.mocharaka.desktop.MainKt'
+        mainClass = 'com.gnutux.sharik.desktop.MainKt'
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage)
             modules('java.logging', 'jdk.crypto.ec')
-            packageName = 'gt-mocharaka'
+            packageName = 'gt-sharik'
             packageVersion = project.version
-            description = 'GT-MOCHARAKA: share files between devices on the same network'
+            description = 'GT-SHARIK (Sharik): share files between devices on the same network'
             vendor = 'GNUTUX'
             licenseFile.set(rootProject.file('LICENSE'))
             linux {

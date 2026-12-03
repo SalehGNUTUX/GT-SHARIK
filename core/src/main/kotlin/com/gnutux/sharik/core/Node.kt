@@ -1,4 +1,4 @@
-package com.gnutux.mocharaka.core
+package com.gnutux.sharik.core
 
 import java.io.EOFException
 import java.io.IOException
@@ -85,7 +85,7 @@ class Node(
     private val target: () -> ReceiveTarget,
     private val listener: NodeListener,
 ) {
-    private val pool = Executors.newCachedThreadPool { r -> Thread(r, "gtm-worker").apply { isDaemon = true } }
+    private val pool = Executors.newCachedThreadPool { r -> Thread(r, "sharik-worker").apply { isDaemon = true } }
     private val ids = AtomicInteger(1)
     private val incomingNow = AtomicInteger(0)
     private var server: ServerSocket? = null
@@ -107,7 +107,7 @@ class Node(
         server = ss
         port = ss.localPort
         running = true
-        Thread({ acceptLoop(ss) }, "gtm-server").apply { isDaemon = true; start() }
+        Thread({ acceptLoop(ss) }, "sharik-server").apply { isDaemon = true; start() }
         if (config.discovery) {
             discovery = Discovery(::myInfo, listener::devicesChanged).also {
                 try { it.start() } catch (e: Exception) { /* no multicast here: devices can still be added by address */ }

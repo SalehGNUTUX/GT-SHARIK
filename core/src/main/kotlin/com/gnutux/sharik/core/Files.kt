@@ -1,4 +1,4 @@
-package com.gnutux.mocharaka.core
+package com.gnutux.sharik.core
 
 import java.io.File
 import java.io.IOException
@@ -46,7 +46,7 @@ class FolderTarget(private val folder: File) : ReceiveTarget {
         folder.mkdirs()
         if (folder.usableSpace in 1 until size) throw IOException("not enough space")
         val safe = safeFileName(name)
-        val part = File.createTempFile(".gtm-", ".part", folder)
+        val part = File.createTempFile(".sharik-", ".part", folder)
         val out = part.outputStream().buffered(256 * 1024)
         return object : ReceiveTarget.Incoming {
             override val output: OutputStream = out

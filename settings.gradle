@@ -13,6 +13,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "GT-MOCHARAKA"
+rootProject.name = "GT-SHARIK"
 include ':core'
 include ':desktop'

@@ -1,4 +1,4 @@
-package com.gnutux.mocharaka.core
+package com.gnutux.sharik.core
 
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -18,7 +18,7 @@ data class Device(val info: DeviceInfo, val address: InetAddress, val lastSeen: 
 }
 
 /**
- * Finds other GT-MOCHARAKA devices on the same network with UDP multicast.
+ * Finds other GT-SHARIK devices on the same network with UDP multicast.
  * Every device announces itself every few seconds; a newcomer also asks the others to answer at once.
  * Nothing leaves the local network, and announcements carry no secrets (only the public id, name and port).
  */
@@ -46,8 +46,8 @@ class Discovery(
         joinAll(s)
         socket = s
         threads = listOf(
-            Thread({ receiveLoop(s) }, "gtm-discovery-rx"),
-            Thread({ announceLoop(s) }, "gtm-discovery-tx"),
+            Thread({ receiveLoop(s) }, "sharik-discovery-rx"),
+            Thread({ announceLoop(s) }, "sharik-discovery-tx"),
         ).onEach { it.isDaemon = true; it.start() }
     }
 
@@ -184,6 +184,6 @@ class Discovery(
         const val PORT = 53530
         const val ANNOUNCE_MS = 4000L
         const val EXPIRE_MS = 13000L
-        private val MAGIC = "GTMC".toByteArray()
+        private val MAGIC = "GTSK".toByteArray()
     }
 }

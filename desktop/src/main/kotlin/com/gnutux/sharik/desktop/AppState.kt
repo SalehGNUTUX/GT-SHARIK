@@ -1,22 +1,22 @@
-package com.gnutux.mocharaka.desktop
+package com.gnutux.sharik.desktop
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.gnutux.mocharaka.core.AcceptAnswer
-import com.gnutux.mocharaka.core.CodeAnswer
-import com.gnutux.mocharaka.core.Device
-import com.gnutux.mocharaka.core.DeviceType
-import com.gnutux.mocharaka.core.FileTrustStore
-import com.gnutux.mocharaka.core.FolderTarget
-import com.gnutux.mocharaka.core.Identity
-import com.gnutux.mocharaka.core.Node
-import com.gnutux.mocharaka.core.NodeConfig
-import com.gnutux.mocharaka.core.NodeListener
-import com.gnutux.mocharaka.core.OfferedFile
-import com.gnutux.mocharaka.core.TrustedDevice
-import com.gnutux.mocharaka.core.Transfer
+import com.gnutux.sharik.core.AcceptAnswer
+import com.gnutux.sharik.core.CodeAnswer
+import com.gnutux.sharik.core.Device
+import com.gnutux.sharik.core.DeviceType
+import com.gnutux.sharik.core.FileTrustStore
+import com.gnutux.sharik.core.FolderTarget
+import com.gnutux.sharik.core.Identity
+import com.gnutux.sharik.core.Node
+import com.gnutux.sharik.core.NodeConfig
+import com.gnutux.sharik.core.NodeListener
+import com.gnutux.sharik.core.OfferedFile
+import com.gnutux.sharik.core.TrustedDevice
+import com.gnutux.sharik.core.Transfer
 import java.io.File
 import java.util.Properties
 import java.util.concurrent.CompletableFuture
@@ -33,7 +33,7 @@ sealed class Prompt {
     class Text(override val transfer: Transfer, val text: String) : Prompt()
 }
 
-/** Settings kept in ~/.config/gt-mocharaka/settings.properties (or $GTM_HOME, to run two copies for testing). */
+/** Settings kept in ~/.config/gt-sharik/settings.properties (or $SHARIK_HOME, to run two copies for testing). */
 class Settings(private val file: File) {
     private val p = Properties().apply { if (file.isFile) try { file.inputStream().use { load(it) } } catch (_: Exception) {} }
     var lang: Lang get() = if (p.getProperty("lang") == "en") Lang.EN else if (p.getProperty("lang") == "ar") Lang.AR else defaultLang()
@@ -49,7 +49,7 @@ class Settings(private val file: File) {
 
     private fun put(k: String, v: String) {
         p.setProperty(k, v)
-        try { file.parentFile.mkdirs(); file.outputStream().use { p.store(it, "GT-MOCHARAKA") } } catch (_: Exception) {}
+        try { file.parentFile.mkdirs(); file.outputStream().use { p.store(it, "GT-SHARIK") } } catch (_: Exception) {}
     }
 
     companion object {
@@ -63,7 +63,7 @@ class Settings(private val file: File) {
                 val dirs = File(home, ".config/user-dirs.dirs").readLines()
                 dirs.firstOrNull { it.startsWith("XDG_DOWNLOAD_DIR=") }?.substringAfter('=')?.trim('"')?.replace("\$HOME", home.path)?.let(::File)
             } catch (_: Exception) { null } ?: File(home, "Downloads")
-            return File(dl, "GT-MOCHARAKA")
+            return File(dl, "GT-SHARIK")
         }
     }
 }
@@ -159,7 +159,7 @@ class AppState(val home: File) : NodeListener {
     override fun trustChanged() = ui { trusted = trust.all() }
 
     companion object {
-        fun defaultHome(): File = System.getenv("GTM_HOME")?.let(::File)
-            ?: File(System.getenv("XDG_CONFIG_HOME")?.let(::File) ?: File(System.getProperty("user.home"), ".config"), "gt-mocharaka")
+        fun defaultHome(): File = System.getenv("SHARIK_HOME")?.let(::File)
+            ?: File(System.getenv("XDG_CONFIG_HOME")?.let(::File) ?: File(System.getProperty("user.home"), ".config"), "gt-sharik")
     }
 }

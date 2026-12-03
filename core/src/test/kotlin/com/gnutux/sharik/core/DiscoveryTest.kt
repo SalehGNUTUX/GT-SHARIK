@@ -1,4 +1,4 @@
-package com.gnutux.mocharaka.core
+package com.gnutux.sharik.core
 
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue

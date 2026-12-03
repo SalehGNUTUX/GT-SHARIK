@@ -1,10 +1,21 @@
-# GT-MOCHARAKA — مشاركة
+<p align="center">
+  <img src="docs/logo.png" alt="شارك — GT-SHARIK" width="220">
+</p>
 
-مشاركة الملفات والنصوص بين أجهزتك مباشرة ومشفّرة: بلا حساب، بلا رفع إلى أي خادم.
+<h1 align="center">شارك — GT-SHARIK</h1>
 
-Share files and text between your devices directly and encrypted: no account, no upload to any server.
+<p align="center">
+  <a href="https://salehgnutux.github.io/GT-SHARIK/web/"><b>جرّبه في المتصفح</b></a> ·
+  <a href="https://salehgnutux.github.io/GT-SHARIK/">صفحة المشروع</a> ·
+  <a href="SECURITY.md">الأمان</a> ·
+  <a href="LICENSE">AGPL-3.0</a>
+</p>
 
-**جرّبه الآن في المتصفح / Try it in the browser:** https://salehgnutux.github.io/GT-MOCHARAKA/web/
+**شارك** (تقريب لكلمتَي *share* و *shark*): شارك ملفاتك ونصوصك بين أجهزتك مباشرة ومشفّرة، بلا حساب، بلا رفع إلى أي خادم.
+
+**Sharik** (from *share* and *shark*): share files and text between your devices directly and encrypted, with no account and no upload to any server.
+
+**جرّبه الآن في المتصفح / Try it in the browser:** https://salehgnutux.github.io/GT-SHARIK/web/
 
 ## الميزات / Features
 
@@ -19,7 +30,7 @@ Share files and text between your devices directly and encrypted: no account, no
 
 | المنصة | الحالة |
 |---|---|
-| المتصفح، حاسوب وهاتف ([web/](https://salehgnutux.github.io/GT-MOCHARAKA/web/)): WebRTC مباشر، PeerJS للتعارف فقط | متاح |
+| المتصفح، حاسوب وهاتف ([web/](https://salehgnutux.github.io/GT-SHARIK/web/)): WebRTC مباشر، PeerJS للتعارف فقط | متاح |
 | سطح المكتب لينكس (deb / rpm / AppImage): اكتشاف على الوايفاي بلا إنترنت | 0.1.0 تجريبي، من الشيفرة |
 | أندرويد: اكتشاف على الوايفاي بلا إنترنت | قيد التطوير |
 
@@ -33,7 +44,7 @@ Share files and text between your devices directly and encrypted: no account, no
 ./gradlew :desktop:packageDeb   # حزمة deb (أيضاً packageRpm و packageAppImage)
 ```
 
-لتشغيل نسختين على الجهاز نفسه للتجربة: `GTM_HOME=/tmp/gtm-b ./gradlew :desktop:run` (تأخذ النسخة الثانية منفذاً آخر تلقائياً).
+لتشغيل نسختين على الجهاز نفسه للتجربة: `SHARIK_HOME=/tmp/sharik-b ./gradlew :desktop:run` (تأخذ النسخة الثانية منفذاً آخر تلقائياً).
 
 ## تشغيل نسخة المتصفح محلياً / Run the browser version locally
 

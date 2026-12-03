@@ -1,4 +1,4 @@
-package com.gnutux.mocharaka.desktop
+package com.gnutux.sharik.desktop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,14 +55,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import com.gnutux.mocharaka.core.CodeAnswer
-import com.gnutux.mocharaka.core.AcceptAnswer
-import com.gnutux.mocharaka.core.Device
-import com.gnutux.mocharaka.core.DeviceType
-import com.gnutux.mocharaka.core.Discovery
-import com.gnutux.mocharaka.core.DiskFileSource
-import com.gnutux.mocharaka.core.Node
-import com.gnutux.mocharaka.core.Transfer
+import com.gnutux.sharik.core.CodeAnswer
+import com.gnutux.sharik.core.AcceptAnswer
+import com.gnutux.sharik.core.Device
+import com.gnutux.sharik.core.DeviceType
+import com.gnutux.sharik.core.Discovery
+import com.gnutux.sharik.core.DiskFileSource
+import com.gnutux.sharik.core.Node
+import com.gnutux.sharik.core.Transfer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,25 +73,25 @@ import java.awt.datatransfer.StringSelection
 import java.io.File
 import javax.swing.JFileChooser
 
-private val Teal = Color(0xFF14B8A6)
+private val Gold = Color(0xFFFBBF24)
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF2DD4BF), onPrimary = Color(0xFF042F2E), secondary = Color(0xFF5EEAD4),
-    background = Color(0xFF0F172A), surface = Color(0xFF1E293B), surfaceVariant = Color(0xFF273449),
-    onBackground = Color(0xFFF1F5F9), onSurface = Color(0xFFF1F5F9), onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF334155), error = Color(0xFFF43F5E),
+    primary = Color(0xFF38BDF8), onPrimary = Color(0xFF04223F), secondary = Gold,
+    background = Color(0xFF081733), surface = Color(0xFF0F2550), surfaceVariant = Color(0xFF163266),
+    onBackground = Color(0xFFF1F6FF), onSurface = Color(0xFFF1F6FF), onSurfaceVariant = Color(0xFF9DB3D6),
+    outline = Color(0xFF23417A), error = Color(0xFFFB7185),
 )
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF0F766E), onPrimary = Color.White, secondary = Teal,
-    background = Color(0xFFF1F5F9), surface = Color.White, surfaceVariant = Color(0xFFE2E8F0),
-    onBackground = Color(0xFF0F172A), onSurface = Color(0xFF0F172A), onSurfaceVariant = Color(0xFF475569),
-    outline = Color(0xFFCBD5E1), error = Color(0xFFE11D48),
+    primary = Color(0xFF0B63C5), onPrimary = Color.White, secondary = Color(0xFFD97706),
+    background = Color(0xFFEEF5FF), surface = Color.White, surfaceVariant = Color(0xFFDBE8FB),
+    onBackground = Color(0xFF0A1F44), onSurface = Color(0xFF0A1F44), onSurfaceVariant = Color(0xFF4A628A),
+    outline = Color(0xFFBFD3F2), error = Color(0xFFE11D48),
 )
 
-fun appVersion(): String = Thread.currentThread().contextClassLoader?.getResource("gtm-version.txt")?.readText()?.trim() ?: "dev"
+fun appVersion(): String = Thread.currentThread().contextClassLoader?.getResource("sharik-version.txt")?.readText()?.trim() ?: "dev"
 
 fun main(args: Array<String>) {
-    if ("--version" in args) { println("GT-MOCHARAKA ${appVersion()}"); return }
+    if ("--version" in args) { println("GT-SHARIK (شارك) ${appVersion()}"); return }
     val snap = args.indexOf("--snapshot").takeIf { it >= 0 }?.let { args.getOrNull(it + 1) }
     if (snap != null) { Snapshot.render(File(snap), args); return }
 
@@ -102,7 +102,7 @@ fun main(args: Array<String>) {
         Window(
             onCloseRequest = { state.node.stop(); exitApplication() },
             state = windowState,
-            title = "GT-MOCHARAKA",
+            title = "شارك — GT-SHARIK",
             icon = painterResource("icon.png"),
         ) {
             LaunchedEffect(state.focusRequest) { if (state.focusRequest > 0) { window.isMinimized = false; window.toFront() } }
@@ -143,7 +143,7 @@ private fun TopBar(state: AppState, dark: Boolean, onSettings: () -> Unit) {
             androidx.compose.foundation.Image(painterResource("icon.png"), null, Modifier.size(40.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("GT-MOCHARAKA", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
+                Text(s.brand, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
                 Text(s.appSub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // always visible: language and theme
@@ -256,7 +256,7 @@ private fun DeviceRow(state: AppState, d: Device) {
 }
 
 private fun pickFiles(): List<File>? {
-    val dlg = FileDialog(null as Frame?, "GT-MOCHARAKA", FileDialog.LOAD).apply { isMultipleMode = true; isVisible = true }
+    val dlg = FileDialog(null as Frame?, "GT-SHARIK", FileDialog.LOAD).apply { isMultipleMode = true; isVisible = true }
     return dlg.files?.toList()?.filter { it.isFile }?.takeIf { it.isNotEmpty() }
 }
 
