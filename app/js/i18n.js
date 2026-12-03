@@ -56,6 +56,13 @@ export const STR = {
     notifMsg: name => `رسالة من ${name}`, notifCall: name => `${name} يتصل بك`,
     noNative: 'افتح «شارك» من تطبيق سطح المكتب أو الهاتف.',
     needsRepair: 'هذا الجهاز نسي الإضافة؛ أضفه من جديد بالرمز.',
+    updates: 'التحديثات', updAuto: 'البحث عن التحديثات تلقائياً (مرة في اليوم)', updCheck: 'ابحث عن تحديث', updChecking: 'نبحث…',
+    updNone: v => `لديك أحدث إصدار (${v})`, updAvailable: v => `إصدار جديد متاح: ${v}`, updBanner: v => `الإصدار ${v} متاح — حدّث الآن`,
+    updInstall: 'تنزيل وتثبيت', updDownloading: 'ينزّل ويتحقق من البصمة…', updFailed: 'تعذّر البحث عن التحديث (هل الحاسوب متصل بالإنترنت؟)',
+    updInstallFailed: 'فشل التحديث', updRestart: 'ثُبّت التحديث، يُعاد تشغيل شارك…', updAndroidConfirm: 'أكّد التثبيت في نافذة أندرويد.',
+    updPermission: 'اسمح لـ«شارك» بتثبيت التطبيقات في الإعدادات التي فُتحت، ثم اضغط «تنزيل وتثبيت» مجدداً.',
+    updManual: 'نزّل الإصدار الجديد من صفحة الإصدارات على GitHub.', updCurrent: v => `الإصدار الحالي: ${v}`,
+    updPrivacy: 'البحث عن التحديثات هو الاتصال الوحيد بالإنترنت في «شارك»: يسأل GitHub عن الإصدارات، ولا يرسل شيئاً عنك ولا عن رسائلك. لا يُثبَّت شيء إلا إذا طابقت بصمته SHA-256 المنشورة.',
   },
   en: {
     brand: 'Sharik', lang: 'العربية', themeDark: 'Dark', themeLight: 'Light',
@@ -104,6 +111,13 @@ export const STR = {
     notifMsg: name => `Message from ${name}`, notifCall: name => `${name} is calling you`,
     noNative: 'Open Sharik from the desktop or phone app.',
     needsRepair: 'This device forgot the pairing; add it again with the code.',
+    updates: 'Updates', updAuto: 'Look for updates automatically (once a day)', updCheck: 'Check for updates', updChecking: 'Checking…',
+    updNone: v => `You have the latest version (${v})`, updAvailable: v => `New version available: ${v}`, updBanner: v => `Version ${v} is out — update now`,
+    updInstall: 'Download and install', updDownloading: 'Downloading and checking the fingerprint…', updFailed: 'Could not look for updates (is this device on the internet?)',
+    updInstallFailed: 'Update failed', updRestart: 'Update installed, Sharik is restarting…', updAndroidConfirm: 'Confirm the installation in Android\'s window.',
+    updPermission: 'Allow Sharik to install apps in the settings that just opened, then press “Download and install” again.',
+    updManual: 'Download the new version from the releases page on GitHub.', updCurrent: v => `Current version: ${v}`,
+    updPrivacy: 'Looking for updates is the only time Sharik uses the internet: it asks GitHub for the releases and sends nothing about you or your messages. Nothing is installed unless its SHA-256 fingerprint matches the published one.',
   },
 };
 

@@ -260,3 +260,5 @@ input, textarea { font: inherit; color: inherit; }
   .chip .txt { display: none; }
 }
 .seg + .seg { margin-top: .4rem; }
+.notes { white-space: pre-wrap; font: inherit; font-size: .85rem; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; max-height: 220px; overflow-y: auto; margin: .5rem 0; }
+.dialog .prog { background: var(--line); height: 8px; margin: .6rem 0; }

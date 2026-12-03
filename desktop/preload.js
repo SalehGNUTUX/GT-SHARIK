@@ -2,7 +2,7 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 
-const listeners = { 'net:data': [], 'net:conn': [], 'net:closed': [], 'disc:peer': [] };
+const listeners = { 'net:data': [], 'net:conn': [], 'net:closed': [], 'disc:peer': [], 'upd:progress': [] };
 for (const ch of Object.keys(listeners)) ipcRenderer.on(ch, (_e, ...args) => listeners[ch].forEach(f => { try { f(...args); } catch (e) { console.error(e); } }));
 
 contextBridge.exposeInMainWorld('sharikNative', {
@@ -31,6 +31,11 @@ contextBridge.exposeInMainWorld('sharikNative', {
     abort: h => ipcRenderer.invoke('fs:abort', h),
     show: p => ipcRenderer.invoke('fs:show', p),
     openFile: p => ipcRenderer.invoke('fs:open-file', p),
+  },
+  updates: {
+    check: () => ipcRenderer.invoke('upd:check'),
+    install: () => ipcRenderer.invoke('upd:install'),
+    onProgress: f => listeners['upd:progress'].push(f),
   },
   attention: (title, body) => ipcRenderer.send('ui:attention', title, body),
   focus: () => ipcRenderer.send('ui:focus'),

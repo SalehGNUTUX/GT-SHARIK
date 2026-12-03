@@ -1,0 +1,139 @@
+// Updates from GitHub releases. This is the only thing in Sharik that talks to the internet, and the user can
+// switch it off. A download is installed only if its SHA-256 matches the release's SHA256SUMS.txt.
+//   AppImage: the file replaces itself (the previous one is kept in ~/.cache/gt-sharik/previous.AppImage).
+//   deb / rpm: installed by the system package manager through pkexec (asks for the user's password).
+'use strict';
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+const { spawn, execFile, execFileSync } = require('child_process');
+
+const REPO = 'SalehGNUTUX/GT-SHARIK';
+const HOSTS = /^(api\.github\.com|github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)$/;
+
+function cacheDir() {
+  const d = path.join(os.homedir(), '.cache', 'gt-sharik', 'updates');
+  fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+  return d;
+}
+
+/** HTTPS GET with redirects, only to GitHub hosts. Returns a Buffer, or streams to a file (with SHA-256). */
+function get(url, opts = {}, depth = 0) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try { u = new URL(url); } catch (e) { return reject(new Error('bad url')); }
+    if (u.protocol !== 'https:' || !HOSTS.test(u.hostname)) return reject(new Error('host not allowed: ' + u.hostname));
+    const req = https.get(u, { headers: { 'User-Agent': 'GT-SHARIK-updater', Accept: opts.json ? 'application/vnd.github+json' : 'application/octet-stream' }, timeout: 30000 }, res => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        if (depth > 5) return reject(new Error('too many redirects'));
+        return resolve(get(new URL(res.headers.location, u).toString(), opts, depth + 1));
+      }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
+      if (opts.file) {
+        const total = Number(res.headers['content-length']) || opts.size || 0;
+        const hash = crypto.createHash('sha256');
+        const out = fs.createWriteStream(opts.file, { mode: 0o600 });
+        let got = 0, last = 0;
+        res.on('data', d => { hash.update(d); got += d.length; if (opts.onProgress && Date.now() - last > 250) { last = Date.now(); opts.onProgress(total ? got / total : 0); } });
+        res.pipe(out);
+        out.on('finish', () => resolve(hash.digest('hex')));
+        out.on('error', reject); res.on('error', reject);
+      } else {
+        const parts = []; let n = 0;
+        res.on('data', d => { n += d.length; if (n > 4 * 1024 * 1024) { req.destroy(); reject(new Error('too large')); } else parts.push(d); });
+        res.on('end', () => resolve(Buffer.concat(parts)));
+        res.on('error', reject);
+      }
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+  });
+}
+
+const ver = s => { const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(s || ''); return m ? m.slice(1).map(Number) : null; };
+const newer = (a, b) => { for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] > b[i]; } return false; };
+
+function kind(app) {
+  if (process.env.APPIMAGE) return 'appimage';
+  if (!app.isPackaged) return 'dev';
+  if (fs.existsSync('/var/lib/dpkg/info/gt-sharik.list')) return 'deb';
+  try { execFileSync('rpm', ['-q', 'gt-sharik'], { stdio: 'ignore' }); return 'rpm'; } catch (e) {}
+  return 'unknown';
+}
+const ASSET = { appimage: /^GT-SHARIK-.*\.AppImage$/, deb: /^gt-sharik_.*_amd64\.deb$/, rpm: /^gt-sharik-.*\.x86_64\.rpm$/ };
+
+class Updater {
+  constructor(app) { this.app = app; this.found = null; }
+
+  async check() {
+    const list = JSON.parse((await get(`https://api.github.com/repos/${REPO}/releases?per_page=20`, { json: true })).toString('utf8'));
+    const cur = ver(this.app.getVersion()) || [0, 0, 0];
+    const k = kind(this.app);
+    let best = null;
+    for (const r of Array.isArray(list) ? list : []) {
+      const v = ver(r.tag_name);
+      if (!v || r.draft) continue;
+      const asset = (r.assets || []).find(a => (ASSET[k] || ASSET.appimage).test(a.name)); // unknown kind: still report it
+      const sums = (r.assets || []).find(a => a.name === 'SHA256SUMS.txt');
+      if (!asset || !sums) continue;
+      if (!best || newer(v, best.v)) best = { v, r, asset, sums };
+    }
+    const res = { current: this.app.getVersion(), kind: k, available: false };
+    if (best) {
+      res.latest = best.v.join('.');
+      res.notes = String(best.r.body || '').slice(0, 3000);
+      res.size = best.asset.size;
+      res.prerelease = !!best.r.prerelease;
+      res.available = newer(best.v, cur);
+    }
+    this.found = res.available ? best : null;
+    return res;
+  }
+
+  async install(onProgress) {
+    if (!this.found) await this.check();
+    const f = this.found;
+    if (!f) return 'none';
+    const k = kind(this.app);
+    if (!ASSET[k]) return 'manual';
+    const sums = (await get(f.sums.browser_download_url)).toString('utf8');
+    const line = sums.split('\n').map(l => l.trim().split(/\s+/)).find(p => p[1] === f.asset.name || p[1] === '*' + f.asset.name);
+    if (!line || !/^[0-9a-f]{64}$/.test(line[0])) throw new Error('no checksum for ' + f.asset.name);
+    const file = path.join(cacheDir(), f.asset.name);
+    const tmp = file + '.part';
+    const sha = await get(f.asset.browser_download_url, { file: tmp, size: f.asset.size, onProgress });
+    if (sha !== line[0]) { fs.rmSync(tmp, { force: true }); throw new Error('checksum mismatch'); }
+    fs.renameSync(tmp, file);
+    onProgress && onProgress(1);
+
+    if (k === 'appimage') {
+      const target = process.env.APPIMAGE;
+      fs.copyFileSync(target, path.join(cacheDir(), '..', 'previous.AppImage'));
+      fs.copyFileSync(file, target + '.new');
+      fs.chmodSync(target + '.new', 0o755);
+      fs.renameSync(target + '.new', target);
+      fs.rmSync(file, { force: true });
+      this.restart(target);
+      return 'ok';
+    }
+    const cmd = k === 'deb' ? ['apt-get', 'install', '-y', file]
+      : (fs.existsSync('/usr/bin/dnf') ? ['dnf', 'install', '-y', file] : ['zypper', '--non-interactive', 'install', '--allow-unsigned-rpm', file]);
+    await new Promise((res, rej) => execFile('pkexec', cmd, { timeout: 15 * 60000 }, err => err ? rej(new Error(err.code === 126 ? 'cancelled' : 'install failed')) : res()));
+    fs.rmSync(file, { force: true });
+    this.restart(process.execPath);
+    return 'ok';
+  }
+
+  /** Starts the new copy a moment after this one has quit (the single-instance lock would stop it otherwise). */
+  restart(exe) {
+    const env = { ...process.env };
+    for (const k of Object.keys(env)) if (/^(APPIMAGE|APPDIR|OWD|ARGV0|CHROME_DESKTOP|ELECTRON_|GDK_BACKEND$)/.test(k)) delete env[k];
+    spawn('/bin/sh', ['-c', 'sleep 2; exec "$0"', exe], { detached: true, stdio: 'ignore', env }).unref();
+    setTimeout(() => this.app.exit(0), 300);
+  }
+}
+
+module.exports = { Updater, newer, ver };

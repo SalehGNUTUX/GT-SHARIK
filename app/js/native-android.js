@@ -5,7 +5,7 @@
   if (!A || window.sharikNative) return;
 
   var seq = 1, pending = new Map();
-  var L = { data: [], conn: [], closed: [], peer: [] };
+  var L = { data: [], conn: [], closed: [], peer: [], upd: [] };
 
   function b64(u8) { var s = ''; for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
   function unb64(s) { var bin = atob(s), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
@@ -23,6 +23,7 @@
     else if (m.ev === 'conn') fire(L.conn, [m.id, m.remote]);
     else if (m.ev === 'closed') fire(L.closed, [m.id]);
     else if (m.ev === 'peer') fire(L.peer, [m.p]);
+    else if (m.ev === 'updProgress') fire(L.upd, [m.p]);
   };
 
   function call(c) {
@@ -57,6 +58,11 @@
       abort: function (h) { return call('fabort', h); },
       show: function (p) { return call('fshow', p || ''); },
       openFile: function (p) { return call('fopenfile', p); },
+    },
+    updates: {
+      check: function () { return call('updCheck'); },
+      install: function () { return call('updInstall'); },
+      onProgress: function (f) { L.upd.push(f); },
     },
     attention: function (title, body, kind) { send('attention', title, body, kind || ''); },
     focus: function () { send('focus'); },

@@ -7,6 +7,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { Net } = require('./net');
+const { Updater } = require('./updater');
 
 // several copies on one computer (for testing): SHARIK_PROFILE=name keeps separate data
 const profile = (process.env.SHARIK_PROFILE || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -121,6 +122,9 @@ function setupIpc() {
       }
     }
   });
+  const updater = new Updater(app);
+  handle('upd:check', () => updater.check());
+  handle('upd:install', () => updater.install(p => emit('upd:progress', p)));
   on('ui:focus', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
 }
 

@@ -38,6 +38,8 @@ async function boot() {
   if (core.info.debug) window.__sharik = { core, calls, S };
   wire();
   if (!core.profile) onboarding(); else render();
+  setTimeout(() => autoCheck(), 8000);
+  setInterval(() => autoCheck(), 6 * 3600 * 1000);
 }
 
 function wire() {
@@ -167,6 +169,7 @@ async function renderList() {
   if (seq !== listSeq) return;
   const near = [...core.nearby.values()].filter(p => !core.contacts.has(p.id) || core.contacts.get(p.id).needsRepair);
   const nb = clear($('#nearby'));
+  if (ui.update && ui.update.available) nb.append(h('button', { class: 'banner', id: 'updbanner', onclick: updateDialog }, icon('download'), h('span', { text: t('updBanner', ui.update.latest) })));
   if (near.length) nb.append(h('button', { class: 'banner', onclick: addDialog }, icon('house'), h('span', { text: t('nearbyBanner', near.length) })));
   clear(el);
   const f = ui.filter.trim().toLowerCase();
@@ -671,6 +674,16 @@ function settingsDialog() {
         h('button', { class: 'btn' + (!dark ? ' on' : ''), onclick: () => { setTheme('light'); render(); settingsDialog(); } }, icon('sun'), t('themeLight')))),
     h('div', { class: 'section' }, h('b', { text: t('myFingerprint') }), h('div', { class: 'fp', text: fp(core.myId) })),
     h('div', { class: 'section' }, h('b', { text: t('downloads') }), h('button', { class: 'btn wide', onclick: () => native.files.show('') }, icon('folder'), t('openFolder'))),
+    native.updates ? h('div', { class: 'section' }, h('b', { text: t('updates') }),
+      h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: localStorage.getItem('sharik.autoUpdate') !== '0', onchange: e => localStorage.setItem('sharik.autoUpdate', e.target.checked ? '1' : '0') }), h('span', { text: t('updAuto') })),
+      h('p', { class: 'hint', id: 'updstatus', text: ui.update ? (ui.update.available ? t('updAvailable', ui.update.latest) : t('updNone', ui.update.current)) : t('updCurrent', core.info.version) }),
+      h('button', { class: 'btn wide', onclick: async e => {
+        const b = e.currentTarget; b.disabled = true; const st = $('#updstatus'); if (st) st.textContent = t('updChecking');
+        await checkUpdates(true); b.disabled = false;
+        if (st) st.textContent = ui.update ? (ui.update.available ? t('updAvailable', ui.update.latest) : t('updNone', ui.update.current)) : t('updFailed');
+        if (ui.update && ui.update.available) updateDialog();
+      } }, icon('refresh'), t('updCheck')),
+      h('p', { class: 'hint' }, icon('shield'), t('updPrivacy'))) : null,
     h('div', { class: 'section' }, h('b', { text: t('about') }), h('p', { class: 'hint' }, icon('shield'), t('privacyText')), h('p', { class: 'hint', text: t('aboutText') + ' v' + core.info.version })),
   ], [h('button', { class: 'btn primary', onclick: async () => {
     if (!name.value.trim()) { toast(t('nameRequired')); return; }
@@ -679,6 +692,43 @@ function settingsDialog() {
 }
 
 const fp = id => id.match(/.{4}/g).join(' ');
+
+// ------------------------------------------------------------------ updates
+async function checkUpdates(manual) {
+  if (!native.updates) return;
+  try {
+    ui.update = await native.updates.check();
+    localStorage.setItem('sharik.updateLast', String(Date.now()));
+    renderList();
+    if (manual && !ui.update.available) toast(t('updNone', ui.update.current));
+  } catch (e) { if (manual) { ui.update = null; toast(t('updFailed')); } }
+}
+function autoCheck() {
+  if (!native.updates || localStorage.getItem('sharik.autoUpdate') === '0') return;
+  const last = Number(localStorage.getItem('sharik.updateLast') || 0);
+  if (Date.now() - last > 20 * 3600 * 1000) checkUpdates(false);
+}
+function updateDialog() {
+  const u = ui.update; if (!u || !u.available) return;
+  const bar = h('div', { class: 'prog hidden' }, h('i'));
+  const status = h('p', { class: 'hint', text: '' });
+  const go = h('button', { class: 'btn gold', onclick: async () => {
+    go.disabled = true; bar.classList.remove('hidden'); status.textContent = t('updDownloading');
+    native.updates.onProgress(p => { bar.firstChild.style.width = Math.round(p * 100) + '%'; });
+    try {
+      const r = await native.updates.install();
+      status.textContent = r === 'ok' ? (native.platform === 'phone' ? t('updAndroidConfirm') : t('updRestart'))
+        : r === 'needs-permission' ? t('updPermission') : r === 'manual' ? t('updManual') : '';
+      if (r !== 'ok') go.disabled = false;
+    } catch (e) { status.textContent = t('updInstallFailed') + ': ' + e.message; go.disabled = false; }
+  } }, icon('download'), t('updInstall'));
+  dialog('update', t('updAvailable', u.latest), [
+    h('p', { text: t('updCurrent', u.current) + (u.size ? ' · ' + size(u.size) : '') }),
+    u.notes ? h('pre', { class: 'notes', dir: 'auto', text: u.notes }) : null,
+    bar, status,
+    h('p', { class: 'hint' }, icon('shield'), t('updPrivacy')),
+  ], [go]);
+}
 
 // ------------------------------------------------------------------ calls
 async function startCall(id, video) {
