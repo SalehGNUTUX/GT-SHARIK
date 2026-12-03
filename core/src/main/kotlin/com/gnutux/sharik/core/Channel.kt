@@ -1,4 +1,4 @@
-package com.gnutux.mocharaka.core
+package com.gnutux.sharik.core
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream

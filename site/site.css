@@ -1,5 +1,5 @@
-:root, [data-theme="dark"] { --bg:#0f172a; --card:#1e293b; --soft:#273449; --border:#334155; --text:#f1f5f9; --muted:#94a3b8; --accent:#2dd4bf; --on-accent:#042f2e; }
-[data-theme="light"] { --bg:#f1f5f9; --card:#fff; --soft:#e2e8f0; --border:#cbd5e1; --text:#0f172a; --muted:#475569; --accent:#0f766e; --on-accent:#fff; }
+:root, [data-theme="dark"] { --bg:#081733; --card:#0f2550; --soft:#163266; --border:#23417a; --text:#f1f6ff; --muted:#9db3d6; --accent:#38bdf8; --on-accent:#04223f; --gold:#fbbf24; }
+[data-theme="light"] { --bg:#eef5ff; --card:#fff; --soft:#dbe8fb; --border:#bfd3f2; --text:#0a1f44; --muted:#4a628a; --accent:#0b63c5; --on-accent:#fff; --gold:#d97706; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { color-scheme: dark; } [data-theme="light"] { color-scheme: light; }
 body { background: var(--bg); color: var(--text); font-family: system-ui, "Noto Sans Arabic", "Noto Sans", Tahoma, sans-serif; line-height: 1.6; }
@@ -11,7 +11,7 @@ a { color: var(--accent); }
 .pill:hover { border-color: var(--accent); color: var(--accent); }
 .wrap { max-width: 1000px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
 .hero { text-align: center; padding: 2rem 0 1.5rem; }
-.hero img { width: 120px; height: 120px; }
+.hero img { width: 220px; height: 220px; filter: drop-shadow(0 8px 24px rgba(14,165,233,.35)); }
 .hero h1 { font-size: 2.2rem; color: var(--accent); margin: .5rem 0; }
 .hero p { color: var(--muted); max-width: 640px; margin: 0 auto 1.2rem; font-size: 1.05rem; }
 .cta { display: inline-block; background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 800; padding: .8rem 1.6rem; border-radius: .8rem; margin: .3rem; }
@@ -29,3 +29,5 @@ td, th { padding: .6rem .8rem; border-bottom: 1px solid var(--border); text-alig
 @media (max-width: 600px) { .hero h1 { font-size: 1.7rem; } }
 .brand { white-space: nowrap; }
 @media (max-width: 420px) { .brand { font-size: .95rem; } .brand img { width: 28px; height: 28px; } .pill { padding: .3rem .6rem; } }
+
+.hero h1 { color: var(--gold); }

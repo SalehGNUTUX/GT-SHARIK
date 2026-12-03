@@ -1,4 +1,4 @@
-package com.gnutux.mocharaka.desktop
+package com.gnutux.sharik.desktop
 
 /** Interface texts, Arabic and English. The language can be switched at any time from the top bar. */
 enum class Lang(val rtl: Boolean) { AR(true), EN(false) }
@@ -6,22 +6,23 @@ enum class Lang(val rtl: Boolean) { AR(true), EN(false) }
 class Strings(val lang: Lang) {
     private fun t(ar: String, en: String) = if (lang == Lang.AR) ar else en
 
-    val appSub = t("مشاركة الملفات بين أجهزتك على نفس الشبكة", "Share files between your devices on the same network")
+    val brand = t("شارك", "GT-SHARIK")
+    val appSub = t("شارك ملفاتك بين أجهزتك على نفس الشبكة", "Share files between your devices on the same network")
     val switchLang = t("English", "العربية")
     val themeLight = t("☀ فاتح", "☀ Light")
     val themeDark = t("🌙 داكن", "🌙 Dark")
     val settings = t("⚙ الإعدادات", "⚙ Settings")
     val thisDevice = t("هذا الجهاز", "This device")
     val devices = t("الأجهزة القريبة", "Nearby devices")
-    val searching = t("جارٍ البحث عن أجهزة على الشبكة…\nافتح GT-MOCHARAKA على الجهاز الآخر واتصل بنفس الوايفاي.",
-        "Looking for devices on the network…\nOpen GT-MOCHARAKA on the other device, on the same Wi-Fi.")
+    val searching = t("جارٍ البحث عن أجهزة على الشبكة…\nافتح GT-SHARIK على الجهاز الآخر واتصل بنفس الوايفاي.",
+        "Looking for devices on the network…\nOpen GT-SHARIK on the other device, on the same Wi-Fi.")
     val sendFiles = t("إرسال ملفات", "Send files")
     val sendText = t("إرسال نص", "Send text")
     val remembered = t("محفوظ", "Remembered")
     val addByAddress = t("إضافة بالعنوان", "Add by address")
     val addressHint = t("مثال: 192.168.1.5", "e.g. 192.168.1.5")
     val add = t("إضافة", "Add")
-    val addFailed = t("لم يُعثر على GT-MOCHARAKA في هذا العنوان", "No GT-MOCHARAKA found at this address")
+    val addFailed = t("لم يُعثر على GT-SHARIK في هذا العنوان", "No GT-SHARIK found at this address")
     val addTip = t("إن لم يظهر الجهاز تلقائياً (بعض الموجّهات تحجب الاكتشاف) أدخل عنوانه الظاهر في أعلى تطبيقه.",
         "If a device does not appear (some routers block discovery), type the address shown at the top of its app.")
     val transfers = t("عمليات النقل", "Transfers")
@@ -88,7 +89,7 @@ class Strings(val lang: Lang) {
     val noRemembered = t("لا توجد أجهزة محفوظة", "No remembered devices")
     val forget = t("نسيان", "Forget")
     val save = t("حفظ", "Save")
-    val about = t("GT-MOCHARAKA مفتوح المصدر بترخيص GNU AGPL v3 — GNUTUX", "GT-MOCHARAKA is free software under GNU AGPL v3 — GNUTUX")
+    val about = t("شارك (GT-SHARIK) مفتوح المصدر بترخيص GNU AGPL v3 — GNUTUX", "GT-SHARIK is free software under GNU AGPL v3 — GNUTUX")
     fun shortId(id: String) = id.take(8).chunked(4).joinToString(" ").uppercase()
     val idLabel = t("بصمة", "ID")
     val portBusy = t("ملاحظة: المنفذ المعتاد مشغول، استُعمل منفذ آخر", "Note: the usual port is busy, another one is used")

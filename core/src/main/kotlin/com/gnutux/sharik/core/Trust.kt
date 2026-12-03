@@ -1,4 +1,4 @@
-package com.gnutux.mocharaka.core
+package com.gnutux.sharik.core
 
 import java.io.File
 import java.util.Base64
@@ -47,7 +47,7 @@ class FileTrustStore(private val file: File) : TrustStore {
             p.setProperty(it.id, listOf(enc.encodeToString(it.publicKey), enc.encodeToString(it.alias.toByteArray()), it.type.name, it.since).joinToString("|"))
         }
         file.parentFile?.mkdirs()
-        val bytes = java.io.ByteArrayOutputStream().also { p.store(it, "GT-MOCHARAKA remembered devices") }.toByteArray()
+        val bytes = java.io.ByteArrayOutputStream().also { p.store(it, "GT-SHARIK remembered devices") }.toByteArray()
         writeAtomic(file, bytes)
     }
 

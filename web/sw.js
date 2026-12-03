@@ -1,8 +1,8 @@
 // Keeps the page usable when the connection is weak: the page itself comes from the cache,
 // new versions are fetched in the background (network first for the HTML).
-const CACHE = 'gtm-web-v2';
+const CACHE = 'sharik-web-v1';
 const FILES = ['./', 'index.html', 'style.css', 'theme.js', 'app.js', 'vendor/peerjs.min.js', 'vendor/qrcode.js',
-  'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/mark-64.png', 'icons/apple-touch.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

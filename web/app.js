@@ -1,14 +1,14 @@
 /*
- * GT-MOCHARAKA — browser version.
+ * GT-SHARIK — browser version.
  *
  * Two browsers meet through a PeerJS signalling server only to exchange connection details;
  * the files then go directly between them over WebRTC (encrypted by DTLS). On the same Wi-Fi
  * the data stays on the local network.
  *
- * Pairing: every page shows a 6-digit code (its PeerJS id is "gtmc-v1-c-<code>"). The other page
+ * Pairing: every page shows a 6-digit code (its PeerJS id is "gtsk-v1-c-<code>"). The other page
  * types it (or scans the QR code) to connect. After that, either side may ask to remember the
  * other: if both agree, they keep a shared secret and reconnect by themselves next time through
- * their stable ids ("gtmc-v1-d-<device id>"), proving the secret with HMAC on a fresh challenge.
+ * their stable ids ("gtsk-v1-d-<device id>"), proving the secret with HMAC on a fresh challenge.
  *
  * Protocol on a connection (JSON text messages; file data as binary messages, in order):
  *   challenge {n, id, name, type, via}        ← sent by the side that received the connection
@@ -25,11 +25,11 @@
 // never run inside another site's frame (it could trick clicks on "Accept")
 if (window.top !== window.self) {
   document.body.innerHTML = '';
-  document.body.textContent = 'GT-MOCHARAKA: open this page directly / افتح هذه الصفحة مباشرة';
+  document.body.textContent = 'GT-SHARIK: open this page directly / افتح هذه الصفحة مباشرة';
   throw new Error('framed');
 }
 
-const PREFIX = 'gtmc-v1-';
+const PREFIX = 'gtsk-v1-';
 const CHUNK = 64 * 1024;
 const HIGH_WATER = 4 * 1024 * 1024;
 const LOW_WATER = 1024 * 1024;
@@ -41,7 +41,7 @@ const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'st
 
 const T = {
   ar: {
-    sub: 'مشاركة الملفات مباشرة بين أجهزتك', switchLang: 'English', light: '☀ فاتح', dark: '🌙 داكن',
+    brand: 'شارك', sub: 'شارك ملفاتك مباشرة بين أجهزتك', switchLang: 'English', light: '☀ فاتح', dark: '🌙 داكن',
     thisDevice: 'هذا الجهاز', deviceName: 'اسم الجهاز (يراه الطرف الآخر)', yourCode: 'رمز هذا الجهاز',
     copyLink: 'نسخ رابط الاتصال', newCode: 'رمز جديد', linkCopied: 'نُسخ الرابط ✓',
     codeHint: 'على الجهاز الآخر: افتح هذه الصفحة واكتب هذا الرمز، أو امسح رمز QR بكاميرا الهاتف.',
@@ -76,7 +76,7 @@ const T = {
     privacy: 'الخصوصية: خادم التعارف (PeerJS) وخادمَا STUN يرون عنوان IP العام ووقت الاتصال فقط، ولا يرون الملفات ولا أسماءها. لا حسابات ولا تتبّع.',
   },
   en: {
-    sub: 'Share files directly between your devices', switchLang: 'العربية', light: '☀ Light', dark: '🌙 Dark',
+    brand: 'GT-SHARIK', sub: 'Share files directly between your devices', switchLang: 'العربية', light: '☀ Light', dark: '🌙 Dark',
     thisDevice: 'This device', deviceName: 'Device name (seen by the other side)', yourCode: 'This device’s code',
     copyLink: 'Copy connect link', newCode: 'New code', linkCopied: 'Link copied ✓',
     codeHint: 'On the other device: open this page and type this code, or scan the QR code with the phone camera.',
@@ -115,8 +115,8 @@ const T = {
 // ------------------------------------------------------------------ storage & state
 
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('gtm.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('gtm.' + k, JSON.stringify(v)); } catch (e) {} },
+  get(k, d) { try { const v = localStorage.getItem('sharik.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('sharik.' + k, JSON.stringify(v)); } catch (e) {} },
 };
 
 const $ = id => document.getElementById(id);
@@ -160,7 +160,7 @@ const keyStore = {
   db: null,
   open() {
     return this.db || (this.db = new Promise((res, rej) => {
-      const r = indexedDB.open('gtm', 1);
+      const r = indexedDB.open('sharik', 1);
       r.onupgradeneeded = () => r.result.createObjectStore('keys');
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     }));
@@ -198,7 +198,7 @@ function dtlsBinding(conn) {
   const a = fp(pc && pc.localDescription), b = fp(pc && pc.remoteDescription);
   return a && b ? [a, b].sort().join('|') : null;
 }
-async function verifyCode(binding) { const h = await sha256hex('gtm-verify|' + binding); return String(parseInt(h.slice(0, 8), 16) % 10000).padStart(4, '0'); }
+async function verifyCode(binding) { const h = await sha256hex('sharik-verify|' + binding); return String(parseInt(h.slice(0, 8), 16) % 10000).padStart(4, '0'); }
 
 // ------------------------------------------------------------------ PeerJS
 
@@ -247,7 +247,7 @@ function startCode(code) {
 // outgoing connections waiting to open: peerjs id → {resolve/reject, timer}
 const pending = new Map();
 function pendingFail(err) {
-  const m = String(err.message || '').match(/gtmc-v1-[a-z]-[0-9a-f]+/);
+  const m = String(err.message || '').match(/gtsk-v1-[a-z]-[0-9a-f]+/);
   const key = m ? m[0] : null;
   for (const [id, p] of pending) if (!key || id === key) { p.fail('notfound'); }
 }
@@ -790,7 +790,7 @@ function applyTexts() {
   document.querySelectorAll('[data-i18n]').forEach(el => { const v = c[el.dataset.i18n]; if (typeof v === 'string') el.textContent = v; });
   $('langBtn').textContent = c.switchLang;
   $('themeBtn').textContent = S.theme === 'dark' ? c.light : c.dark;
-  document.title = 'GT-MOCHARAKA — ' + (S.lang === 'ar' ? 'مشاركة' : 'share');
+  document.title = S.lang === 'ar' ? 'شارك — GT-SHARIK' : 'GT-SHARIK — شارك';
 }
 
 function renderStatus() {
@@ -879,7 +879,7 @@ $('langBtn').onclick = () => { S.lang = S.lang === 'ar' ? 'en' : 'ar'; store.set
 $('themeBtn').onclick = () => {
   S.theme = S.theme === 'dark' ? 'light' : 'dark'; store.set('theme', S.theme);
   document.documentElement.dataset.theme = S.theme;
-  document.querySelector('meta[name=theme-color]').content = S.theme === 'dark' ? '#0f172a' : '#f1f5f9';
+  document.querySelector('meta[name=theme-color]').content = S.theme === 'dark' ? '#081733' : '#eef5ff';
   applyTexts();
 };
 $('nameInput').value = S.name;

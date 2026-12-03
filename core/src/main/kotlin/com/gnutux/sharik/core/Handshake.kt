@@ -1,4 +1,4 @@
-package com.gnutux.mocharaka.core
+package com.gnutux.sharik.core
 
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -86,7 +86,7 @@ object Handshake {
 
         val shared = Crypto.ecdh(eph.private, Crypto.publicKey(serverEph))
         val th = Crypto.sha256(ch, sh, ck)
-        val keys = Crypto.hkdf(shared, th, "gt-mocharaka keys v1", 64)
+        val keys = Crypto.hkdf(shared, th, "gt-sharik keys v1", 64)
         val channel = SecureChannel(input, output, sendKey = keys.copyOfRange(0, 32), recvKey = keys.copyOfRange(32, 64))
         return Session(channel, serverInfo, serverPub, needsCode = !(iKnowServer && serverKnowsMe), code = code(shared, th))
     }
@@ -142,7 +142,7 @@ object Handshake {
 
         val shared = Crypto.ecdh(eph.private, Crypto.publicKey(clientEph))
         val th = Crypto.sha256(ch, sh, ck)
-        val keys = Crypto.hkdf(shared, th, "gt-mocharaka keys v1", 64)
+        val keys = Crypto.hkdf(shared, th, "gt-sharik keys v1", 64)
         val channel = SecureChannel(input, output, sendKey = keys.copyOfRange(32, 64), recvKey = keys.copyOfRange(0, 32))
         return Session(channel, clientInfo, clientPub, needsCode = !(iKnowClient && clientKnowsMe), code = code(shared, th))
     }
@@ -158,7 +158,7 @@ object Handshake {
     }
 
     private fun code(shared: ByteArray, th: ByteArray): String {
-        val b = Crypto.hkdf(shared, th, "gt-mocharaka code v1", 8)
+        val b = Crypto.hkdf(shared, th, "gt-sharik code v1", 8)
         var v = 0L
         for (x in b) v = (v shl 8) or (x.toLong() and 0xff)
         return String.format(java.util.Locale.ROOT, "%06d", (v ushr 1) % 1_000_000)

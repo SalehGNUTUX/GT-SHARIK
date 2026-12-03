@@ -1,10 +1,10 @@
-package com.gnutux.mocharaka.desktop
+package com.gnutux.sharik.desktop
 
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
-import com.gnutux.mocharaka.core.Device
-import com.gnutux.mocharaka.core.DeviceInfo
-import com.gnutux.mocharaka.core.DeviceType
+import com.gnutux.sharik.core.Device
+import com.gnutux.sharik.core.DeviceInfo
+import com.gnutux.sharik.core.DeviceType
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 import java.net.InetAddress
@@ -13,7 +13,7 @@ import java.nio.file.Files
 /** `--snapshot out.png [--en] [--dark|--light]`: draws the main window with sample devices, without a screen. */
 object Snapshot {
     fun render(out: File, args: Array<String>) {
-        val home = Files.createTempDirectory("gtm-snap").toFile()
+        val home = Files.createTempDirectory("sharik-snap").toFile()
         val state = AppState(home)
         state.lang = if ("--en" in args) Lang.EN else Lang.AR
         state.dark = when { "--dark" in args -> true; "--light" in args -> false; else -> null }

@@ -1,4 +1,4 @@
-package com.gnutux.mocharaka.core
+package com.gnutux.sharik.core
 
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,7 +43,7 @@ class NodeTest {
     private lateinit var b: Peer
 
     @Before fun setUp() {
-        tmp = Files.createTempDirectory("gtm-test").toFile()
+        tmp = Files.createTempDirectory("sharik-test").toFile()
         a = Peer("A"); b = Peer("B")
         a.other = b; b.other = a
         a.node.start(); b.node.start()
