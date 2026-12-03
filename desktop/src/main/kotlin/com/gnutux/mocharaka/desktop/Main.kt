@@ -180,7 +180,7 @@ private fun DevicesPanel(state: AppState, modifier: Modifier) {
         val addrs = remember(state.tick) { Node.localAddresses() }
         Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp)).padding(10.dp)) {
             Column {
-                Text("${s.thisDevice}: ${state.node.config.alias}", fontWeight = FontWeight.SemiBold)
+                Text("${s.thisDevice}: ${state.node.config.alias}   ·   ${s.idLabel} ${s.shortId(state.node.identity.id)}", fontWeight = FontWeight.SemiBold)
                 SelectionContainer {
                     Text(addrs.joinToString("  ·  ") { "$it:${state.node.port}" }.ifEmpty { "—" }, fontFamily = FontFamily.Monospace,
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -237,7 +237,7 @@ private fun DeviceRow(state: AppState, d: Device) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(d.info.alias, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(d.host + if (known) "  ·  ✓ ${s.remembered}" else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(d.host + "  ·  ${s.idLabel} ${s.shortId(d.info.id)}" + if (known) "  ·  ✓ ${s.remembered}" else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Button(onClick = { pickFiles()?.let { files -> state.node.sendFiles(d, files.map(::DiskFileSource)) } }) { Text(s.sendFiles) }
         Spacer(Modifier.width(6.dp))
@@ -295,7 +295,7 @@ private fun TransferRow(state: AppState, t: Transfer) {
         Transfer.State.RUNNING -> s.running
         Transfer.State.DONE -> s.done
         Transfer.State.DECLINED -> s.declined
-        Transfer.State.FAILED -> s.failed + when (t.error) { "timeout" -> " — " + s.errTimeout; "connection lost" -> " — " + s.errLost; null -> ""; else -> " — " + t.error }
+        Transfer.State.FAILED -> s.failed + when (t.error) { "timeout" -> " — " + s.errTimeout; "connection lost" -> " — " + s.errLost; "busy" -> " — " + s.errBusy; "no space" -> " — " + s.errNoSpace; null -> ""; else -> " — " + t.error }
         Transfer.State.CANCELLED -> s.cancelled
         Transfer.State.WRONG_CODE -> s.wrongCode
     }

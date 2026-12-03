@@ -84,6 +84,7 @@ class Identity(val keyPair: KeyPair) {
         /** Loads the identity from [dir], creating it the first time. */
         fun loadOrCreate(dir: File): Identity {
             dir.mkdirs()
+            ownerOnly(dir, isDir = true)
             val priv = File(dir, "identity.key")
             val pub = File(dir, "identity.pub")
             if (priv.isFile && pub.isFile) {
@@ -96,14 +97,28 @@ class Identity(val keyPair: KeyPair) {
             val kp = Crypto.newEcKeyPair()
             writeAtomic(pub, kp.public.encoded)
             writeAtomic(priv, kp.private.encoded)
-            priv.setReadable(false, false); priv.setReadable(true, true)
+            ownerOnly(priv, isDir = false)
             return Identity(kp)
         }
     }
 }
 
+/** Only this user may read the file (private key, remembered devices). Ignored where not supported. */
+internal fun ownerOnly(f: File, isDir: Boolean) {
+    try {
+        val perms = if (isDir) "rwx------" else "rw-------"
+        java.nio.file.Files.setPosixFilePermissions(f.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString(perms))
+    } catch (_: Exception) {
+        f.setReadable(false, false); f.setReadable(true, true)
+        f.setWritable(false, false); f.setWritable(true, true)
+    }
+}
+
 internal fun writeAtomic(file: File, data: ByteArray) {
     val tmp = File(file.parentFile, file.name + ".tmp")
+    tmp.delete()
+    tmp.createNewFile()
+    ownerOnly(tmp, isDir = false)     // private before any byte is written
     tmp.writeBytes(data)
     if (!tmp.renameTo(file)) {
         file.delete()

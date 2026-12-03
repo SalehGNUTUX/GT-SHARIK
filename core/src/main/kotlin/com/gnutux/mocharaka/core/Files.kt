@@ -24,6 +24,8 @@ data class OfferedFile(val name: String, val size: Long)
 /** Where received files go. [create] gives a place to write; it is finished with [Incoming.commit] or thrown away with [Incoming.abort]. */
 interface ReceiveTarget {
     fun create(name: String, size: Long): Incoming
+    /** Free bytes where files go, or -1 when unknown. Offers larger than this are refused before asking. */
+    fun freeSpace(): Long = -1
 
     interface Incoming {
         val output: OutputStream
@@ -35,6 +37,11 @@ interface ReceiveTarget {
 
 /** Writes into a folder: first "name.part", renamed when the file is complete; never overwrites. */
 class FolderTarget(private val folder: File) : ReceiveTarget {
+    override fun freeSpace(): Long {
+        var f: File? = folder
+        while (f != null && !f.exists()) f = f.parentFile
+        return f?.usableSpace?.takeIf { it > 0 } ?: -1
+    }
     override fun create(name: String, size: Long): ReceiveTarget.Incoming {
         folder.mkdirs()
         if (folder.usableSpace in 1 until size) throw IOException("not enough space")

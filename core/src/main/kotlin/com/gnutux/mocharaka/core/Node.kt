@@ -165,6 +165,7 @@ class Node(
                 val session = Handshake.client(s.getInputStream(), s.getOutputStream(), identity, myInfo(), trust)
                 t.peer = session.peer
                 if (session.needsCode) {
+                    expect(session.channel, Msg.CODE_SHOWN)     // ask the user only once the code is really on the other screen
                     t.state = Transfer.State.WAITING_CODE; changed(t)
                     var attempt = 1
                     var answer: CodeAnswer?
@@ -253,10 +254,18 @@ class Node(
     private fun handleIncoming(s: Socket) {
         var t: Transfer? = null
         var incoming: ReceiveTarget.Incoming? = null
+        var pairingHost: String? = null
         try {
             s.tcpNoDelay = true
             s.soTimeout = 15000
+            val host = s.inetAddress.hostAddress
             val session = Handshake.server(s.getInputStream(), s.getOutputStream(), identity, myInfo(), trust) ?: return
+            if (session.needsCode && !pairingAllowed(host)) {
+                // one code window at a time per address, and a pause after failed attempts: nobody on the
+                // network can flood the screen with code windows or keep guessing
+                try { session.channel.send(Msg.ERROR, "busy".toByteArray()) } catch (_: Exception) {}
+                return
+            }
             val tr = Transfer(ids.getAndIncrement(), false, session.peer, s.inetAddress.hostAddress)
             t = tr
             tr.socket = s
@@ -264,7 +273,10 @@ class Node(
             var senderRemember = false
             if (session.needsCode) {
                 tr.state = Transfer.State.WAITING_CODE; changed(tr)
+                pairingStarted(host)
+                pairingHost = host
                 listener.showCode(tr, session.code)
+                ch.send(Msg.CODE_SHOWN)
                 s.soTimeout = CODE_WAIT_MS
                 val r = try { ch.receive() } catch (e: ProtocolException) {
                     if (e.message?.contains("wrong code") == true) { tr.state = Transfer.State.WRONG_CODE; return }
@@ -275,6 +287,7 @@ class Node(
                 senderRemember = r.data.firstOrNull() == 1.toByte()
                 ch.send(Msg.PAIRED)
             }
+            if (pairingHost != null) { pairingEnded(pairingHost, ok = true); pairingHost = null }
             tr.state = Transfer.State.WAITING_ACCEPT; changed(tr)
             s.soTimeout = 15000
             val first = ch.receive()
@@ -302,6 +315,11 @@ class Node(
                 List(n) { OfferedFile(readUTF(), readLong().also { if (it < 0) throw ProtocolException("bad size") }) }
             }
             changed(tr)
+            val tgt = target()
+            val free = tgt.freeSpace()
+            if (free in 0 until tr.totalBytes) {
+                ch.send(Msg.DECLINE); tr.error = "no space"; tr.state = Transfer.State.FAILED; return
+            }
             val answer = if (trusted && config.autoAcceptTrusted) AcceptAnswer(true, false)
                 else listener.askAccept(tr, tr.files, session.needsCode, senderRemember)
             if (tr.cancelled) throw CancelledException()
@@ -312,7 +330,6 @@ class Node(
             s.soTimeout = 60000
 
             val saved = mutableListOf<String>()
-            val tgt = target()
             var lastUi = 0L
             for ((i, f) in tr.files.withIndex()) {
                 tr.currentFile = i
@@ -346,10 +363,30 @@ class Node(
         } catch (e: Exception) {
             if (t != null) fail(t, e)
         } finally {
+            pairingHost?.let { pairingEnded(it, ok = false) }
             incoming?.abort()
             try { s.close() } catch (_: Exception) {}
             t?.let { it.finishedAt = System.currentTimeMillis(); changed(it) }
         }
+    }
+
+    // ---------------------------------------------------------------- pairing limits per address
+
+    private class HostState { var active = false; var failures = 0; var blockedUntil = 0L }
+    private val hosts = HashMap<String, HostState>()
+
+    private fun pairingAllowed(host: String): Boolean = synchronized(hosts) {
+        val h = hosts.getOrPut(host) { HostState() }
+        !h.active && System.currentTimeMillis() >= h.blockedUntil
+    }
+    private fun pairingStarted(host: String) = synchronized(hosts) { hosts.getOrPut(host) { HostState() }.active = true }
+    private fun pairingEnded(host: String, ok: Boolean) = synchronized(hosts) {
+        val h = hosts.getOrPut(host) { HostState() }
+        h.active = false
+        if (ok) { h.failures = 0; return@synchronized }
+        h.failures++
+        // 3 failed or abandoned pairings → wait 1 minute, then 2, 4… up to 30
+        if (h.failures >= 3) h.blockedUntil = System.currentTimeMillis() + minOf(30L, 1L shl (h.failures - 3)) * 60_000
     }
 
     // ---------------------------------------------------------------- helpers
@@ -371,6 +408,7 @@ class Node(
         if (t.state == Transfer.State.WRONG_CODE) return
         t.error = when {
             e is ProtocolException && e.message?.contains("wrong code") == true -> { t.state = Transfer.State.WRONG_CODE; return }
+            e is ProtocolException && e.message?.contains("peer error: busy") == true -> "busy"
             e is SocketTimeoutException -> "timeout"
             e is EOFException || e is SocketException -> "connection lost"
             else -> e.message ?: e.javaClass.simpleName
