@@ -5,61 +5,62 @@
 <h1 align="center">شارك — GT-SHARIK</h1>
 
 <p align="center">
-  <a href="https://salehgnutux.github.io/GT-SHARIK/web/"><b>جرّبه في المتصفح</b></a> ·
   <a href="https://salehgnutux.github.io/GT-SHARIK/">صفحة المشروع</a> ·
+  <a href="https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest">التنزيل</a> ·
   <a href="SECURITY.md">الأمان</a> ·
   <a href="LICENSE">AGPL-3.0</a>
 </p>
 
-**شارك** (تقريب لكلمتَي *share* و *shark*): شارك ملفاتك ونصوصك بين أجهزتك مباشرة ومشفّرة، بلا حساب، بلا رفع إلى أي خادم.
+**شارك** (تقريب لكلمتَي *share* و *shark*) تطبيق **مراسلة عائلي يعمل على شبكة البيت فقط**: رسائل، مكالمات صوت وفيديو، رسائل صوتية، صور وملفات، ومجموعة للعائلة — **مشفّرة من طرف إلى طرف، بلا إنترنت، بلا حسابات، بلا خوادم.**
 
-**Sharik** (from *share* and *shark*): share files and text between your devices directly and encrypted, with no account and no upload to any server.
+**Sharik** is a **family messenger for your home network only**: messages, voice and video calls, voice messages, photos and files, and a family group — **end-to-end encrypted, with no internet, no accounts and no servers.**
 
-**جرّبه الآن في المتصفح / Try it in the browser:** https://salehgnutux.github.io/GT-SHARIK/web/
+<p align="center"><img src="site/shots/chat-dark.jpg" alt="" width="760"></p>
 
 ## الميزات / Features
 
-- **اكتشاف تلقائي** للأجهزة على الشبكة نفسها، أو الإضافة بالعنوان إن حجب الموجّه الاكتشاف.
-- **رمز استيثاق من 6 أرقام**: يظهر على الجهاز المستلم ويكتبه المرسل. يختار المستخدم «لهذه المرة فقط» أو «تذكّر هذا الجهاز» فلا يُطلب الرمز مجدداً.
-- **نقل مشفّر** من طرف إلى طرف (التطبيقات: ECDH P-256 + AES-256-GCM؛ المتصفح: WebRTC/DTLS)، بلا حدّ للحجم في التطبيقات.
-- قبول أو رفض كل إرسال، وإلغاء في أي لحظة (يُحذف الجزء غير المكتمل).
-- في المتصفح: رمز QR للهاتف، **رمز تحقق** يظهر على الشاشتين قبل القبول، وإثبات متبادل للأجهزة المحفوظة.
-- **العربية والإنجليزية، الوضع الداكن والفاتح**: زرّان ظاهران في الأعلى للتبديل متى شئت.
+- **جهات اتصال بصور وأسماء**: كل جهاز يُضاف مرة واحدة؛ صورة من مجموعة جاهزة (12) أو من جهازك؛ اسم خاص لكل جهة عندك.
+- **إضافة آمنة برمز**: يظهر الرمز نفسه (6 أرقام) على الجهازين ويؤكد الطرفان أنه مطابق. بعدها يتصل الجهازان وحدهما كلما كانا على الشبكة.
+- **محادثات**: علامات أُرسلت ✓ ووصلت ✓✓ وقُرئت (ذهبية)، مؤشّر «يكتب…»، رسائل تنتظر الجهاز الغائب وتصل عند عودته، نسخ وحذف عندي، سحب وإفلات ولصق الصور.
+- **مكالمات صوتية ومرئية** مباشرة على الشبكة، مع كتم الميكروفون وإيقاف الكاميرا، وسجل المكالمات (فائتة، مرفوضة، المدة) داخل المحادثة.
+- **رسائل صوتية** وصور تظهر في المحادثة، وملفات بلا حدّ للحجم تُحفظ في `التنزيلات/GT-SHARIK`.
+- **مجموعة العائلة**: محادثة واحدة للجميع، حتى بين أجهزة لم تُضف بعضها مباشرة.
+- **العربية والإنجليزية، داكن وفاتح**: أزرار ظاهرة دائماً في الأعلى. إشعارات النظام عند وصول رسالة أو مكالمة.
 
 ## المنصات / Platforms
 
 | المنصة | الحالة |
 |---|---|
-| المتصفح، حاسوب وهاتف ([web/](https://salehgnutux.github.io/GT-SHARIK/web/)): WebRTC مباشر، PeerJS للتعارف فقط | متاح |
-| سطح المكتب لينكس (deb / rpm / AppImage): اكتشاف على الوايفاي بلا إنترنت | 0.1.0 تجريبي، من الشيفرة |
-| أندرويد: اكتشاف على الوايفاي بلا إنترنت | قيد التطوير |
+| لينكس (deb / rpm / AppImage) | **0.2.0 تجريبي** — [التنزيل](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
+| أندرويد | قيد التطوير (المرحلة القادمة)، بالواجهة نفسها |
+| أداة المتصفح [web/](https://salehgnutux.github.io/GT-SHARIK/web/) | متاحة — **لمشاركة الملفات فقط** بين شبكتين عبر الإنترنت، منفصلة عن التطبيق |
 
-نسخة المتصفح والتطبيقات لا يتصل بعضها ببعض حالياً (بروتوكولان مختلفان). المرحلة القادمة: صفحة يخدمها التطبيق نفسه على الشبكة.
+## البنية / Layout
 
-## البناء / Build
-
-```bash
-./gradlew :core:test            # اختبارات النواة
-./gradlew :desktop:run          # تشغيل نسخة سطح المكتب
-./gradlew :desktop:packageDeb   # حزمة deb (أيضاً packageRpm و packageAppImage)
+```
+app/       الواجهة المشتركة: البروتوكول والتشفير (WebCrypto) والتخزين والمكالمات والشاشات — بلا أدوات بناء
+desktop/   غلاف Electron: الاكتشاف على الشبكة، الاتصالات، حفظ الملفات، الحزم
+web/       أداة المتصفح لمشاركة الملفات (PeerJS)
+index.html + site/   صفحة المشروع
 ```
 
-لتشغيل نسختين على الجهاز نفسه للتجربة: `SHARIK_HOME=/tmp/sharik-b ./gradlew :desktop:run` (تأخذ النسخة الثانية منفذاً آخر تلقائياً).
-
-## تشغيل نسخة المتصفح محلياً / Run the browser version locally
+## البناء والتجربة / Build & test
 
 ```bash
-python3 -m http.server 8000   # ثم افتح http://localhost:8000/web/
+cd desktop
+npm install
+npm start                                  # تشغيل التطبيق
+SHARIK_PROFILE=b npm start                 # نسخة ثانية بالبيانات منفصلة على الجهاز نفسه للتجربة
+npm run dist                               # الحزم في desktop/dist
+node ../app/test/channel.test.mjs          # اختبار المصافحة والتشفير
 ```
+
+اختبار شامل بثلاث نسخ حقيقية (إضافة، رسائل، إشعارات القراءة، ملف 5 م.ب، صورة، رسالة صوتية، مكالمة فيديو، رسائل الغياب، مجموعة): `desktop/test/e2e.js` (يحتاج `playwright`).
 
 ## الأمان / Security
 
-انظر [SECURITY.md](SECURITY.md): ما يحميه البرنامج وكيف، وما يكشفه.
-
-## كيف يعمل / How it works
-
-انظر [PLAN.md](PLAN.md) و [CHANGELOG.md](CHANGELOG.md).
+انظر [SECURITY.md](SECURITY.md): ما يحميه البرنامج وكيف، وحدوده المعروفة.
 
 ## الترخيص / License
 
-GNU AGPL v3 — © 2026 GNUTUX ([SalehGNUTUX](https://github.com/SalehGNUTUX)).
+GNU AGPL v3 — © 2026 GNUTUX ([SalehGNUTUX](https://github.com/SalehGNUTUX)). الأيقونات: [Font Awesome Free](https://fontawesome.com) (CC BY 4.0).

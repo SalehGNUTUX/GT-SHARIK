@@ -1,0 +1,53 @@
+{
+  "name": "gt-sharik",
+  "productName": "GT-SHARIK",
+  "version": "0.2.0",
+  "description": "شارك — GT-SHARIK: family messenger and file sharing on the local network",
+  "homepage": "https://salehgnutux.github.io/GT-SHARIK/",
+  "author": {
+    "name": "GNUTUX",
+    "email": "gnutux.arabic@gmail.com"
+  },
+  "license": "AGPL-3.0-or-later",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "sync-app": "node scripts/sync-app.js",
+    "start": "npm run sync-app && electron .",
+    "dist": "npm run sync-app && electron-builder --linux deb rpm AppImage"
+  },
+  "build": {
+    "appId": "io.github.salehgnutux.sharik",
+    "productName": "GT-SHARIK",
+    "files": [
+      "main.js",
+      "preload.js",
+      "net.js",
+      "app/**/*",
+      "package.json"
+    ],
+    "linux": {
+      "category": "Network",
+      "icon": "build/icon.png",
+      "executableName": "gt-sharik",
+      "synopsis": "شارك — family messenger on the local network",
+      "maintainer": "GNUTUX <gnutux.arabic@gmail.com>",
+      "syncDesktopName": true
+    },
+    "deb": {
+      "depends": [
+        "libnotify4",
+        "libnss3",
+        "libasound2 | libasound2t64"
+      ]
+    },
+    "directories": {
+      "output": "dist"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0"
+  },
+  "desktopName": "gt-sharik.desktop"
+}
