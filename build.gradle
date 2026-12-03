@@ -1,5 +1,0 @@
-// GT-SHARIK: file sharing between devices on the same local network.
-// :core holds the protocol (discovery, pairing, encrypted transfer); :desktop and the phone app use it.
-plugins {
-    id 'org.jetbrains.kotlin.jvm' version '2.2.10' apply false
-}

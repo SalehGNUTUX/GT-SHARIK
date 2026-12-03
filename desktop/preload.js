@@ -1,0 +1,37 @@
+// The only bridge between the sandboxed interface and the system: a few named functions, no Node objects.
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+const listeners = { 'net:data': [], 'net:conn': [], 'net:closed': [], 'disc:peer': [] };
+for (const ch of Object.keys(listeners)) ipcRenderer.on(ch, (_e, ...args) => listeners[ch].forEach(f => { try { f(...args); } catch (e) { console.error(e); } }));
+
+contextBridge.exposeInMainWorld('sharikNative', {
+  platform: 'desktop',
+  info: () => ipcRenderer.invoke('app:info'),
+  net: {
+    listen: port => ipcRenderer.invoke('net:listen', port),
+    connect: (host, port) => ipcRenderer.invoke('net:connect', host, port),
+    write: (id, bytes) => ipcRenderer.send('net:write', id, bytes),
+    drain: id => ipcRenderer.invoke('net:drain', id),
+    close: id => ipcRenderer.send('net:close', id),
+    addresses: () => ipcRenderer.invoke('net:addresses'),
+    onData: f => listeners['net:data'].push(f),
+    onConnection: f => listeners['net:conn'].push(f),
+    onClosed: f => listeners['net:closed'].push(f),
+  },
+  discovery: {
+    start: info => ipcRenderer.invoke('disc:start', info),
+    update: info => ipcRenderer.send('disc:update', info),
+    onPeer: f => listeners['disc:peer'].push(f),
+  },
+  files: {
+    open: (name, size) => ipcRenderer.invoke('fs:open', name, size),
+    write: (h, bytes) => ipcRenderer.invoke('fs:write', h, bytes),
+    commit: h => ipcRenderer.invoke('fs:commit', h),
+    abort: h => ipcRenderer.invoke('fs:abort', h),
+    show: p => ipcRenderer.invoke('fs:show', p),
+    openFile: p => ipcRenderer.invoke('fs:open-file', p),
+  },
+  attention: (title, body) => ipcRenderer.send('ui:attention', title, body),
+  focus: () => ipcRenderer.send('ui:focus'),
+});
