@@ -1,6 +1,8 @@
 // The messenger interface. Only DOM calls and textContent: nothing a peer sends is ever parsed as HTML.
 import { Core } from './core.js';
 import { Calls } from './calls.js';
+import { Games } from './games.js';
+import { initGameUi } from './game-ui.js';
 import * as S from './store.js';
 import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, SHARE_TEXT, SITE } from './i18n.js';
 import { icon } from './icons.js';
@@ -27,7 +29,7 @@ const clear = el => { while (el.firstChild) el.firstChild.remove(); return el; }
 const put = (el, ...kids) => { for (const k of kids.flat()) if (k != null && k !== false) el.append(k); return el; };
 
 const native = window.sharikNative;
-let core, calls;
+let core, calls, games, gui;
 const ui = { chat: null, filter: '', typing: new Map(), urls: new Map(), rec: null, dialog: null };
 
 // ------------------------------------------------------------------ start
@@ -40,7 +42,9 @@ async function boot() {
   core = new Core(native);
   await core.init();
   calls = new Calls(core);
-  if (core.info.debug) window.__sharik = { core, calls, S, sounds };
+  games = new Games(core);
+  gui = initGameUi({ core, games, h, icon, avatar, toast, sounds, native, getLang, clear });
+  if (core.info.debug) window.__sharik = { core, calls, games, S, sounds };
   wire();
   if (!core.profile) onboarding(); else render();
   setTimeout(() => autoCheck(), 8000);
@@ -83,7 +87,12 @@ function wire() {
   window.addEventListener('focus', () => { if (ui.chat) core.markRead(ui.chat); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && ui.chat) core.markRead(ui.chat); });
   document.addEventListener('click', () => closeMenu());
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMenu(); closeDialog(); const lb = $('.lightbox'); if (lb) lb.remove(); } });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    const lb = $('.lightbox');
+    if (!ui.dialog && !$('#menu') && !lb) { gui.back(); return; }   // nothing else open: make the game window small
+    closeMenu(); closeDialog(); if (lb) lb.remove();
+  });
 }
 
 // ------------------------------------------------------------------ first start
@@ -209,9 +218,9 @@ async function renderList() {
 function previewOf(it) {
   const m = it.last, p = h('span', { class: 'prev' });
   if (!m) { p.textContent = it.type === 'group' ? t('members', (core.groups.get(it.id) || { members: [] }).members.length) : (core.isOnline(it.id) ? t('online') : ''); return p; }
-  if (m.from === core.myId) p.append(stateIcon(m));
+  if (m.from === core.myId && m.kind !== 'game') p.append(stateIcon(m));
   if (it.type === 'group' && m.from !== core.myId && m.from !== 'sys') p.append(h('span', { class: 'who', text: core.displayName(m.from) + ':' }));
-  const k = { text: null, image: ['image', t('photo')], voice: ['mic', t('voiceMsg')], file: ['file', m.file && m.file.name], call: ['phone', callLabel(m)] }[m.kind];
+  const k = { text: null, image: ['image', t('photo')], voice: ['mic', t('voiceMsg')], file: ['file', m.file && m.file.name], call: ['phone', callLabel(m)], game: ['gamepad', gui.logLabel(m)] }[m.kind];
   // the text goes in its own span so a long name or line is cut with "…" instead of widening the list
   const txt = s => h('span', { class: 'pt', dir: 'auto', text: s });
   if (m.kind === 'text') p.append(txt(m.text.split('\n')[0]));
@@ -256,6 +265,7 @@ window.__sharikBack = () => {
   if ($('#menu')) { closeMenu(); return true; }
   if (ui.dialog === 'settings' && ui.setSec) { settingsDialog(); return true; }
   if (ui.dialog) { if (ui.dialog === 'pair') core.cancelPairing(); closeDialog(); return true; }
+  if (gui && gui.back()) return true;
   if (ui.chat && window.innerWidth <= 760) { closeChat(); return true; }
   return false;
 };
@@ -275,6 +285,7 @@ function renderHead() {
     h('div', { class: 'mid', onclick: () => infoDialog(id) }, h('b', { text: g ? g.name : core.displayName(id) }), status),
     g ? null : h('button', { class: 'iconbtn', title: t('voiceCall'), onclick: () => startCall(id, false) }, icon('phone')),
     g ? null : h('button', { class: 'iconbtn', title: t('videoCall'), onclick: () => startCall(id, true) }, icon('video')),
+    g ? null : h('button', { class: 'iconbtn', id: 'gamebtn', title: gui.title(), 'aria-label': gui.title(), onclick: () => gui.pick(id, dialog, closeDialog) }, icon('gamepad')),
     h('button', { class: 'iconbtn', title: t('contactInfo'), onclick: () => infoDialog(id) }, icon('info')));
   renderTyping();
 }
@@ -318,7 +329,7 @@ function msgNodes(m, prev) {
 
 function meta(m, mine) {
   const el = h('div', { class: 'meta' }, h('span', { text: time(m.ts) }));
-  if (mine && m.kind !== 'call') el.append(stateIcon(m));
+  if (mine && m.kind !== 'call' && m.kind !== 'game') el.append(stateIcon(m));
   return el;
 }
 
@@ -340,7 +351,8 @@ function bubble(m, mine) {
     b.append(img);
     if (m.state === 'sending' || m.state === 'receiving') b.append(h('div', { class: 'prog' }, h('i')));
   } else if (m.kind === 'voice' && m.state !== 'receiving') b.append(voicePlayer(m));
-  else if (m.kind === 'call') b.append(callRow(m));
+  else if (m.kind === 'call') { b.classList.add('tap'); b.append(callRow(m)); b.addEventListener('click', () => callBack(m)); }
+  else if (m.kind === 'game') { b.classList.add('tap'); b.append(gui.logRow(m)); b.addEventListener('click', () => playAgain(m)); }
   else b.append(fileCard(m, mine));
   b.append(meta(m, mine));
   if (mine && m.state === 'failed') b.append(h('button', { class: 'btn', onclick: () => core.retry(m.id) }, icon('refresh'), t('retry')));
@@ -438,7 +450,7 @@ function onMessage(m, notify) {
   }
   if (notify && m.from !== core.myId && (ui.chat !== m.chat || !document.hasFocus())) {
     const who = core.displayName(m.from);
-    const body = m.kind === 'text' ? m.text.slice(0, 120) : m.kind === 'call' ? callLabel(m) : m.kind === 'voice' ? t('voiceMsg') : m.kind === 'image' ? t('photo') : (m.file && m.file.name);
+    const body = m.kind === 'text' ? m.text.slice(0, 120) : m.kind === 'call' ? callLabel(m) : m.kind === 'game' ? gui.logLabel(m) : m.kind === 'voice' ? t('voiceMsg') : m.kind === 'image' ? t('photo') : (m.file && m.file.name);
     native.attention(t('notifMsg', who), body || '');
     if (!(calls.call && calls.call.step === 'live')) sounds.play('msg');
   }
@@ -889,6 +901,26 @@ function updateDialog() {
 }
 
 // ------------------------------------------------------------------ calls
+/** A call in the chat: tapping it offers to call back, the same way (voice or video), after a confirmation. */
+function callBack(m) {
+  if (calls.call) return;
+  const c = m.call || {}, who = core.displayName(m.chat);
+  ask(c.video ? t('videoCall') : t('voiceCall'), t('callBackQ', who), c.video ? 'video' : 'phone', t('callBack'), () => startCall(m.chat, !!c.video));
+}
+/** A game in the chat: tapping it offers to play it again. */
+function playAgain(m) {
+  const g = m.game || {}, who = core.displayName(m.chat);
+  if (!core.isOnline(m.chat)) { toast(t('callOffline')); return; }
+  ask(gui.logLabel(m), t('playAgainQ', who), 'gamepad', t('playAgain'), async () => {
+    const r = await games.invite(m.chat, g.g, g.o || {});
+    if (r === 'busy') toast(t('gameBusy')); else if (r === 'offline') toast(t('callOffline'));
+  });
+}
+function ask(title, text, ic, okLabel, onOk) {
+  dialog('ask', title, h('p', { text }), [h('button', { class: 'btn', onclick: closeDialog }, t('cancel')),
+    h('button', { class: 'btn primary', id: 'askok', onclick: () => { closeDialog(); onOk(); } }, icon(ic), okLabel)]);
+}
+
 async function startCall(id, video) {
   if (!core.isOnline(id)) { toast(t('callOffline')); return; }
   await calls.start(id, video);

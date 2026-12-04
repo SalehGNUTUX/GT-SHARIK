@@ -28,6 +28,7 @@ export const STR = {
     mute: 'كتم الميكروفون', unmute: 'تشغيل الميكروفون', camOff: 'إيقاف الكاميرا', camOn: 'تشغيل الكاميرا',
     callMissed: 'مكالمة فائتة', callDeclined: 'مرفوضة', callNoAnswer: 'لم يُجب', callBusy: 'مشغول', callFailed: 'تعذّر الاتصال',
     callOut: 'مكالمة صادرة', callIn: 'مكالمة واردة', callEnded: 'انتهت المكالمة', noMedia: 'تعذّر فتح الميكروفون أو الكاميرا',
+    callBack: 'اتصال', callBackQ: n => `معاودة الاتصال بـ«${n}»؟`, playAgain: 'العب', playAgainQ: n => `دعوة «${n}» إلى هذه اللعبة مرة أخرى؟`, gameBusy: 'أنهِ اللعبة الحالية أولاً',
     callOffline: 'الطرف الآخر غير متصل الآن', callGroupNo: 'المكالمات متاحة في المحادثات الفردية',
     // pairing
     addTitle: 'إضافة جهاز', addHint: 'الأجهزة التي فيها «شارك» مفتوح على نفس الوايفاي:', searching: 'نبحث عن الأجهزة…',
@@ -112,6 +113,7 @@ export const STR = {
     mute: 'Mute', unmute: 'Unmute', camOff: 'Camera off', camOn: 'Camera on',
     callMissed: 'Missed call', callDeclined: 'Declined', callNoAnswer: 'No answer', callBusy: 'Busy', callFailed: 'Could not connect',
     callOut: 'Outgoing call', callIn: 'Incoming call', callEnded: 'Call ended', noMedia: 'Could not open the microphone or camera',
+    callBack: 'Call', callBackQ: n => `Call ${n} back?`, playAgain: 'Play', playAgainQ: n => `Invite ${n} to this game again?`, gameBusy: 'Finish the current game first',
     callOffline: 'The other device is not connected now', callGroupNo: 'Calls are available in one-to-one chats',
     addTitle: 'Add a device', addHint: 'Devices with Sharik open on the same Wi-Fi:', searching: 'Looking for devices…',
     noneNearby: 'No devices yet. Open Sharik on the other device and make sure it is on the same Wi-Fi.',
