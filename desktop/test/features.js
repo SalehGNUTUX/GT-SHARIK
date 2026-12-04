@@ -61,6 +61,15 @@ const hangup = async (a, b) => { await a.page.click('#callend'); await waitFor(a
     const three = await B.page.$$eval('.callctl button', bs => bs.map(b => b.id));
     check('three buttons on an incoming video call', three.join(',') === 'calldecline,callaccept,callacceptvideo', three.join(','));
     check('ringtone plays while it rings', await B.page.evaluate(() => window.__sharik.sounds.playing('call')));
+    // before an answer nothing may be heard: no line between the two, and the caller's own microphone never plays back
+    const silent = p => p.evaluate(() => {
+      const c = window.__sharik.calls.call;
+      const loud = [...document.querySelectorAll('#call video, #call audio')].filter(m => !m.muted && m.srcObject && m.srcObject.getAudioTracks().length);
+      return !c.pc && loud.length === 0;
+    });
+    check('nothing is heard before answering (caller side)', await silent(A.page));
+    check('nothing is heard before answering (callee side)', await silent(B.page));
+    check('the caller\'s own preview is muted', await A.page.evaluate(() => { const v = document.querySelector('#call video.local'); return !!v && v.muted; }));
     await B.page.screenshot({ path: path.join(OUT, 'f-incoming.png') });
     await B.page.click('#callacceptvideo');
     check('call goes live although B has no camera', await waitFor(async () => (await callStep(A.page)) === 'live' && (await callStep(B.page)) === 'live'));

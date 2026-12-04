@@ -15,6 +15,7 @@ function h(tag, props, ...kids) {
     if (k === 'class') el.className = v;
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'text') el.textContent = v;
+    else if (k === 'muted') { el.muted = true; el.defaultMuted = true; }   // the attribute alone does not mute an element made in code
     else if (k === 'css') for (const [p, x] of Object.entries(v)) el.style.setProperty(p, x);   // CSSOM: allowed by the CSP, unlike style=""
     else el.setAttribute(k, v === true ? '' : v);
   }
@@ -71,7 +72,7 @@ function wire() {
     if (native.callUi) native.callUi(c ? { cid: c.cid, step: c.step, dir: c.dir, video: c.video } : null);
   });
   calls.on('notice', n => toast(t(n === 'no-cam' ? 'noCam' : 'noMic')));
-  calls.on('local', s => { const v = $('#call video.local'); if (v) v.srcObject = s; });
+  calls.on('local', s => { const v = $('#call video.local'); if (v) { v.muted = true; v.srcObject = s; } });
   calls.on('remote', s => attachRemote(s));
   calls.on('incoming', c => {
     const who = core.displayName(c.peer);
@@ -957,7 +958,7 @@ function renderCall(c) {
   clear(el).append(screen);
 
   const cur = calls.call;
-  if (cur && cur.local) { const v = el.querySelector('video.local'); if (v) v.srcObject = cur.local; }
+  if (cur && cur.local) { const v = el.querySelector('video.local'); if (v) { v.muted = true; v.srcObject = cur.local; } }   // never play our own microphone
   if (cur && cur.remote) attachRemote(cur.remote);
   if (c.step === 'live') renderCall.timer = setInterval(() => { const s = $('#callstatus'); if (s && calls.call && calls.call.since) s.textContent = duration((Date.now() - calls.call.since) / 1000); }, 1000);
 }
