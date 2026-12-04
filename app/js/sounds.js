@@ -1,0 +1,83 @@
+// Ringtones and message sounds.
+//   - the app's own tones (sounds/*.ogg, made by tools/make_sounds.py, free to share);
+//   - on a phone also its own ringtone and the phone's other tones;
+//   - or a sound file the user picks from the device.
+// A phone plays them itself (Android: right with the screen off, and following its silent / vibrate mode);
+// a computer plays them here.
+import * as S from './store.js';
+
+export const RINGS = ['oud', 'marimba', 'chimes', 'soft', 'classic', 'digital'];
+export const MSGS = ['ding', 'drop', 'chime'];
+const MAX_CUSTOM = 8 * 1024 * 1024;
+
+let native = null;
+const players = {};            // kind -> <audio> (computer)
+
+export function initSounds(n) { native = n; }
+const phone = () => !!(native && native.sound);
+const key = kind => 'sharik.tone.' + kind;
+
+/** 'oud' … | 'none' (messages) | 'system' (phone) | 'custom' */
+export function choice(kind) {
+  const v = localStorage.getItem(key(kind));
+  if (v && (v === 'custom' || v === 'none' || (v === 'system' && phone()) || (kind === 'call' ? RINGS : MSGS).includes(v))) return v;
+  return kind === 'call' ? (phone() ? 'system' : 'oud') : 'ding';
+}
+export function customName(kind) { return localStorage.getItem(key(kind) + '.name') || ''; }
+export function setChoice(kind, v, name) {
+  localStorage.setItem(key(kind), v);
+  if (name !== undefined) localStorage.setItem(key(kind) + '.name', name);
+  if (phone() && native.sound.set) native.sound.set(kind, v);
+}
+export const file = (kind, tone) => `sounds/${kind === 'call' ? 'ring' : 'msg'}-${tone}.ogg`;
+
+/** Plays the chosen sound (or `tone`, for a preview). Calls loop until stop('call'). */
+export async function play(kind, tone = choice(kind), loop = kind === 'call') {
+  stop(kind);
+  if (tone === 'none') return;
+  if (phone()) { native.sound.play(kind, tone, !!loop); return; }
+  let src = file(kind, (kind === 'call' ? RINGS : MSGS).includes(tone) ? tone : (kind === 'call' ? 'oud' : 'ding'));
+  if (tone === 'custom') {
+    const c = await S.blobs.get('tone-' + kind).catch(() => null);
+    if (c && c.blob) src = URL.createObjectURL(c.blob);
+  }
+  const a = players[kind] = new Audio(src);
+  a.loop = !!loop;
+  a.play().catch(() => {});
+}
+
+export function stop(kind) {
+  if (phone()) { native.sound.stop(kind); return; }
+  const a = players[kind];
+  if (!a) return;
+  a.pause();
+  if (a.src.startsWith('blob:')) URL.revokeObjectURL(a.src);
+  delete players[kind];
+}
+export const playing = kind => phone() ? false : !!(players[kind] && !players[kind].paused);
+
+/** A sound file from this computer, kept in the app's own storage. Returns its name, or throws 'too-big' / 'not-audio'. */
+export async function keepCustom(kind, f) {
+  if (!f || !/^audio\//.test(f.type)) throw new Error('not-audio');
+  if (f.size > MAX_CUSTOM) throw new Error('too-big');
+  // it must really play
+  await new Promise((res, rej) => {
+    const u = URL.createObjectURL(f), a = new Audio();
+    const done = ok => { URL.revokeObjectURL(u); ok ? res() : rej(new Error('not-audio')); };
+    a.oncanplaythrough = () => done(true); a.onerror = () => done(false);
+    a.preload = 'auto'; a.src = u;
+    setTimeout(() => done(false), 8000);
+  });
+  await S.blobs.put('tone-' + kind, { name: f.name, blob: f });
+  setChoice(kind, 'custom', f.name);
+  return f.name;
+}
+
+/** Phone: the phone's own tone picker ('system') or a sound file ('file'). Returns the name, or '' if cancelled. */
+export async function pickOnPhone(kind, from) {
+  const r = await native.sound.pick(kind, from);
+  if (!r || !r.name) return '';
+  localStorage.setItem(key(kind), 'custom');
+  localStorage.setItem(key(kind) + '.name', r.name);
+  return r.name;
+}

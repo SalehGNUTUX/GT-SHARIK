@@ -2,8 +2,9 @@
 import { Core } from './core.js';
 import { Calls } from './calls.js';
 import * as S from './store.js';
-import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration } from './i18n.js';
+import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, SHARE_TEXT, SITE } from './i18n.js';
 import { icon } from './icons.js';
+import * as sounds from './sounds.js';
 import { avatarUrl, builtin, AVATAR_COUNT, photoFromFile } from './avatars.js';
 
 // ------------------------------------------------------------------ tiny DOM helper
@@ -14,6 +15,7 @@ function h(tag, props, ...kids) {
     if (k === 'class') el.className = v;
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'text') el.textContent = v;
+    else if (k === 'css') for (const [p, x] of Object.entries(v)) el.style.setProperty(p, x);   // CSSOM: allowed by the CSP, unlike style=""
     else el.setAttribute(k, v === true ? '' : v);
   }
   for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
@@ -32,10 +34,12 @@ async function boot() {
   applyDir();
   if (window.top !== window) { document.body.textContent = 'GT-SHARIK'; return; }
   if (!native) { $('#root').append(h('div', { class: 'onboard' }, h('div', { class: 'card center' }, h('img', { class: 'logo', src: 'logo.png', alt: '' }), h('p', { text: t('noNative') })))); return; }
+  sounds.initSounds(native);
+  if (native.lang) native.lang(getLang());
   core = new Core(native);
   await core.init();
   calls = new Calls(core);
-  if (core.info.debug) window.__sharik = { core, calls, S };
+  if (core.info.debug) window.__sharik = { core, calls, S, sounds };
   wire();
   if (!core.profile) onboarding(); else render();
   setTimeout(() => autoCheck(), 8000);
@@ -59,13 +63,22 @@ function wire() {
   core.on('pair', p => pairDialog(p));
   calls.on('state', c => {
     renderCall(c);
-    // phones: voice goes to the earpiece in voice calls and to the speaker in video calls
-    if (native.callAudio) { const live = !!(c && c.step !== 'ringing'); if (live !== ui.callAudio) { ui.callAudio = live; native.callAudio(live, !!(c && c.video)); } }
+    // phones: the earpiece in voice calls, the speaker in video calls, or as the user switches it
+    if (native.callAudio) {
+      const live = !!(c && c.step !== 'ringing'), sp = !!(c && c.speaker), was = ui.callAudio || {};
+      if (live !== !!was.live || (live && sp !== was.sp)) { ui.callAudio = { live, sp }; native.callAudio(live, sp); }
+    }
+    if (native.callUi) native.callUi(c ? { cid: c.cid, step: c.step, dir: c.dir, video: c.video } : null);
   });
+  calls.on('notice', n => toast(t(n === 'no-cam' ? 'noCam' : 'noMic')));
   calls.on('local', s => { const v = $('#call video.local'); if (v) v.srcObject = s; });
   calls.on('remote', s => attachRemote(s));
-  calls.on('incoming', c => { native.attention(t('brand'), t('notifCall', core.displayName(c.peer)), 'call'); native.focus && native.focus(); });
-  calls.on('ended', c => { stopRing(); if (c.why === 'no-media') toast(t('noMedia')); });
+  calls.on('incoming', c => {
+    const who = core.displayName(c.peer);
+    if (native.incomingCall) native.incomingCall({ cid: c.cid, name: who, video: c.video, labels: { answer: c.video ? t('answerVoice') : t('accept'), video: t('answerVideo'), decline: t('decline'), title: c.video ? t('incomingVideo') : t('incomingVoice') } });
+    else native.attention(t('brand'), t('notifCall', who), 'call');
+    native.focus && native.focus();
+  });
   window.addEventListener('focus', () => { if (ui.chat) core.markRead(ui.chat); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && ui.chat) core.markRead(ui.chat); });
   document.addEventListener('click', () => closeMenu());
@@ -140,7 +153,7 @@ function topBar() {
     h('div', { class: 'grow' }),
     h('button', { class: 'chip', title: t('tipLang'), onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); } }, icon('translate'), h('span', { class: 'txt', text: t('lang') })),
     h('button', { class: 'chip', title: t('tipTheme'), onclick: () => { setTheme(dark ? 'light' : 'dark'); render(); } }, icon(dark ? 'sun' : 'moon'), h('span', { class: 'txt', text: dark ? t('themeLight') : t('themeDark') })),
-    h('button', { class: 'chip', title: t('tipSettings'), onclick: settingsDialog }, icon('gear')));
+    h('button', { class: 'chip', title: t('tipSettings'), onclick: () => settingsDialog() }, icon('gear')));
 }
 function setTheme(th) { document.documentElement.dataset.theme = th; localStorage.setItem('sharik.theme', th); }
 
@@ -155,7 +168,7 @@ function avatar(id, cls = '') {
 
 function renderMe() {
   clear($('#me')).append(
-    h('button', { title: t('tipSettings'), onclick: settingsDialog }, avatar(core.myId, 'sm')),
+    h('button', { title: t('tipSettings'), onclick: () => settingsDialog() }, avatar(core.myId, 'sm')),
     h('div', { class: 'who' }, h('b', { text: core.profile.name }), h('span', {}, icon('wifi'), t('online'))),
     h('button', { class: 'iconbtn', title: t('tipGroup'), onclick: groupDialog }, icon('group')),
     h('button', { class: 'iconbtn primary', title: t('tipAdd'), onclick: addDialog }, icon('personAdd')));
@@ -240,6 +253,7 @@ function openChat(id) {
 window.__sharikBack = () => {
   const lb = $('.lightbox'); if (lb) { lb.remove(); return true; }
   if ($('#menu')) { closeMenu(); return true; }
+  if (ui.dialog === 'settings' && ui.setSec) { settingsDialog(); return true; }
   if (ui.dialog) { if (ui.dialog === 'pair') core.cancelPairing(); closeDialog(); return true; }
   if (ui.chat && window.innerWidth <= 760) { closeChat(); return true; }
   return false;
@@ -425,7 +439,7 @@ function onMessage(m, notify) {
     const who = core.displayName(m.from);
     const body = m.kind === 'text' ? m.text.slice(0, 120) : m.kind === 'call' ? callLabel(m) : m.kind === 'voice' ? t('voiceMsg') : m.kind === 'image' ? t('photo') : (m.file && m.file.name);
     native.attention(t('notifMsg', who), body || '');
-    beep();
+    if (!(calls.call && calls.call.step === 'live')) sounds.play('msg');
   }
   renderList();
 }
@@ -524,37 +538,19 @@ function toast(text) {
 }
 function lightbox(src) { if (!src) return; document.body.append(h('div', { class: 'lightbox', onclick: e => e.currentTarget.remove() }, h('img', { src, alt: '' }))); }
 
-let actx;
-function audioCtx() { return actx || (actx = new AudioContext()); }
-function beep() {
-  try {
-    const a = audioCtx(), o = a.createOscillator(), g = a.createGain();
-    o.frequency.value = 880; o.type = 'sine'; g.gain.setValueAtTime(0.0001, a.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.15, a.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.25);
-    o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.3);
-  } catch (e) {}
-}
-let ringTimer = null;
-function startRing() {
-  stopRing();
-  const once = () => { try { const a = audioCtx(); [0, 0.25].forEach(d => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 660; g.gain.setValueAtTime(0.0001, a.currentTime + d); g.gain.exponentialRampToValueAtTime(0.2, a.currentTime + d + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + d + 0.2); o.connect(g).connect(a.destination); o.start(a.currentTime + d); o.stop(a.currentTime + d + 0.22); }); } catch (e) {} };
-  once(); ringTimer = setInterval(once, 1800);
-}
-function stopRing() { clearInterval(ringTimer); ringTimer = null; }
-
 // ------------------------------------------------------------------ dialogs
-function dialog(name, title, content, footer) {
+function dialog(name, title, content, footer, back) {
   closeDialog();
   ui.dialog = name;
   const d = h('div', { class: 'overlay', id: 'overlay', onclick: e => { if (e.target === e.currentTarget && name !== 'pair') closeDialog(); } },
-    h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true' },
-      h('header', {}, h('b', { text: title }), h('button', { class: 'iconbtn', title: t('close'), onclick: () => { if (name === 'pair') core.cancelPairing(); closeDialog(); } }, icon('close'))),
+    h('div', { class: 'dialog' + (name === 'settings' ? ' tall' : ''), role: 'dialog', 'aria-modal': 'true' },
+      h('header', {}, back ? h('button', { class: 'iconbtn', id: 'dlgback', title: t('back'), 'aria-label': t('back'), onclick: back }, icon('back')) : null, h('b', { text: title }), h('button', { class: 'iconbtn', title: t('close'), onclick: () => { if (name === 'pair') core.cancelPairing(); closeDialog(); } }, icon('close'))),
       h('div', { class: 'content', id: 'dlg' }, content),
       footer ? h('footer', {}, footer) : null));
   $('#modals').append(d);
   return d;
 }
-function closeDialog() { clear($('#modals')); ui.dialog = null; }
+function closeDialog() { clear($('#modals')); ui.dialog = null; ui.setSec = null; sounds.stop('preview-call'); sounds.stop('preview-msg'); }
 
 function addDialog() {
   dialog('add', t('addTitle'), [h('p', { class: 'muted', text: t('addHint') }), h('div', { id: 'devs', class: 'devlist' }), h('div', { class: 'scan' }, h('i', { class: 'spinner' }), t('searching')),
@@ -659,24 +655,144 @@ function groupInfo(g) {
   } }, t('save'))] : null);
 }
 
-function settingsDialog() {
-  let av = core.profile.avatar;
-  const name = h('input', { type: 'text', maxlength: 40, value: core.profile.name });
-  const dark = document.documentElement.dataset.theme !== 'light';
-  dialog('settings', t('settings'), [
-    h('div', { class: 'section' }, h('b', { text: t('profile') }),
+// ------------------------------------------------------------------ settings: tiles, each opening one section
+const SECTIONS = [
+  { key: 'profile', icon: 'user', color: '#2ECC71', title: () => t('profile'), sub: () => t('secProfileSub') },
+  { key: 'sounds', icon: 'bell', color: '#F5A623', title: () => t('secSounds'), sub: () => t('secSoundsSub') },
+  { key: 'background', icon: 'bolt', color: '#FF7043', title: () => t('secBackground'), sub: () => native.platform === 'phone' ? t('secBackgroundSubPhone') : t('secBackgroundSubPc'), when: () => !!native.background },
+  { key: 'appearance', icon: 'palette', color: '#9C8CFF', title: () => t('appearance'), sub: () => t('secAppearanceSub') },
+  { key: 'privacy', icon: 'shield', color: '#4FC3F7', title: () => t('secPrivacy'), sub: () => t('secPrivacySub') },
+  { key: 'files', icon: 'folder', color: '#7CB342', title: () => t('secFiles'), sub: () => t('secFilesSub') },
+  { key: 'updates', icon: 'refresh', color: '#26C6DA', title: () => t('updates'), sub: () => t('secUpdatesSub'), when: () => !!native.updates },
+  { key: 'share', icon: 'share', color: '#EC407A', title: () => t('secShare'), sub: () => t('secShareSub'), when: () => !!native.share },
+  { key: 'about', icon: 'info', color: '#90A4AE', title: () => t('about'), sub: () => t('secAboutSub') },
+];
+
+function settingsDialog(key = null) {
+  const sec = key && SECTIONS.find(x => x.key === key);
+  ui.setSec = null;
+  if (!sec) {
+    const grid = h('div', { class: 'tiles' }, SECTIONS.filter(x => !x.when || x.when()).map(x =>
+      h('button', { class: 'tile', 'data-sec': x.key, css: { '--c': x.color }, onclick: () => settingsDialog(x.key) },
+        h('span', { class: 'ti' }, icon(x.icon)), h('b', { text: x.title() }), h('span', { class: 'ts', text: x.sub() }))));
+    dialog('settings', t('settings'), grid);
+    return;
+  }
+  const [content, footer] = SECTION_BODY[key]();
+  dialog('settings', sec.title(), content, footer, () => settingsDialog());
+  ui.setSec = key;
+}
+
+const SECTION_BODY = {
+  profile() {
+    let av = core.profile.avatar;
+    const name = h('input', { type: 'text', maxlength: 40, value: core.profile.name });
+    return [[
       h('label', { class: 'field' }, h('span', { text: t('yourName') }), name),
-      h('div', { class: 'field' }, h('span', { text: t('pickAvatar') }), avatarGrid(() => av, v => { av = v; }))),
-    h('div', { class: 'section' }, h('b', { text: t('appearance') }),
-      h('div', { class: 'seg' },
-        h('button', { class: 'btn' + (getLang() === 'ar' ? ' on' : ''), onclick: () => { setLang('ar'); render(); settingsDialog(); } }, 'العربية'),
-        h('button', { class: 'btn' + (getLang() === 'en' ? ' on' : ''), onclick: () => { setLang('en'); render(); settingsDialog(); } }, 'English')),
-      h('div', { class: 'seg' },
-        h('button', { class: 'btn' + (dark ? ' on' : ''), onclick: () => { setTheme('dark'); render(); settingsDialog(); } }, icon('moon'), t('themeDark')),
-        h('button', { class: 'btn' + (!dark ? ' on' : ''), onclick: () => { setTheme('light'); render(); settingsDialog(); } }, icon('sun'), t('themeLight')))),
-    h('div', { class: 'section' }, h('b', { text: t('myFingerprint') }), h('div', { class: 'fp', text: fp(core.myId) })),
-    h('div', { class: 'section' }, h('b', { text: t('downloads') }), h('button', { class: 'btn wide', onclick: () => native.files.show('') }, icon('folder'), t('openFolder'))),
-    native.updates ? h('div', { class: 'section' }, h('b', { text: t('updates') }),
+      h('div', { class: 'field' }, h('span', { text: t('pickAvatar') }), avatarGrid(() => av, v => { av = v; })),
+    ], [h('button', { class: 'btn primary', onclick: async () => {
+      if (!name.value.trim()) { toast(t('nameRequired')); return; }
+      await core.saveProfile(name.value, av); renderMe(); toast(t('saved')); settingsDialog();
+    } }, t('save'))]];
+  },
+
+  appearance() {
+    const dark = document.documentElement.dataset.theme !== 'light';
+    const again = () => { if (native.lang) native.lang(getLang()); render(); settingsDialog('appearance'); };
+    return [[
+      h('div', { class: 'section' }, h('b', { text: t('language') }), h('div', { class: 'seg' },
+        h('button', { class: 'btn' + (getLang() === 'ar' ? ' on' : ''), onclick: () => { setLang('ar'); again(); } }, 'العربية'),
+        h('button', { class: 'btn' + (getLang() === 'en' ? ' on' : ''), onclick: () => { setLang('en'); again(); } }, 'English'))),
+      h('div', { class: 'section' }, h('b', { text: t('theme') }), h('div', { class: 'seg' },
+        h('button', { class: 'btn' + (dark ? ' on' : ''), onclick: () => { setTheme('dark'); again(); } }, icon('moon'), t('themeDark')),
+        h('button', { class: 'btn' + (!dark ? ' on' : ''), onclick: () => { setTheme('light'); again(); } }, icon('sun'), t('themeLight')))),
+    ]];
+  },
+
+  sounds() {
+    const phone = native.platform === 'phone';
+    const list = kind => {
+      const box = h('div', { class: 'tones', id: 'tones-' + kind });
+      const draw = () => {
+        clear(box);
+        const cur = sounds.choice(kind);
+        const opts = [];
+        if (kind === 'msg') opts.push(['none', t('toneNone')]);
+        if (phone) opts.push(['system', t('toneSystem')]);
+        for (const n of kind === 'call' ? sounds.RINGS : sounds.MSGS) opts.push([n, t('toneNames')[n]]);
+        if (sounds.customName(kind)) opts.push(['custom', t('toneCustom', sounds.customName(kind))]);
+        for (const [v, label] of opts) {
+          const row = h('div', { class: 'tone' + (cur === v ? ' sel' : '') },
+            h('label', {}, h('input', { type: 'radio', name: 'tone-' + kind, value: v, checked: cur === v, onchange: () => { sounds.setChoice(kind, v); draw(); sounds.play(kind, v, false); } }),
+              h('span', { dir: 'auto', text: label })),
+            v === 'none' ? null : h('button', { class: 'iconbtn', title: t('preview'), 'aria-label': t('preview') + ' ' + label, onclick: () => sounds.play(kind, v, false) }, icon('play')));
+          box.append(row);
+        }
+        const picks = h('div', { class: 'picks' });
+        if (phone) picks.append(h('button', { class: 'btn', onclick: async () => { if (await sounds.pickOnPhone(kind, 'system')) draw(); } }, icon('music'), t('toneFromPhone')));
+        const fileIn = h('input', { type: 'file', accept: 'audio/*', class: 'hidden', onchange: async e => {
+          const f = e.target.files[0]; e.target.value = '';
+          try { await sounds.keepCustom(kind, f); draw(); sounds.play(kind, 'custom', false); }
+          catch (err) { toast(t(err.message === 'too-big' ? 'toneTooBig' : 'toneNotAudio')); }
+        } });
+        picks.append(h('button', { class: 'btn', onclick: async () => {
+          if (phone) { if (await sounds.pickOnPhone(kind, 'file')) draw(); } else fileIn.click();
+        } }, icon('fileAudio'), t('toneFromFile')), fileIn);
+        box.append(picks);
+      };
+      draw();
+      return box;
+    };
+    const vib = phone ? h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: localStorage.getItem('sharik.vibrate') !== '0', onchange: e => { localStorage.setItem('sharik.vibrate', e.target.checked ? '1' : '0'); native.sound.set('vibrate', e.target.checked ? '1' : '0'); } }), h('span', { text: t('vibrate') })) : null;
+    return [[
+      h('div', { class: 'section' }, h('b', { text: t('callTone') }), list('call'), vib),
+      h('div', { class: 'section' }, h('b', { text: t('msgTone') }), list('msg')),
+      h('p', { class: 'hint' }, icon('music'), t('toneFree')),
+    ]];
+  },
+
+  background() {
+    const box = h('div', { class: 'bglist' }, h('i', { class: 'spinner' }));
+    const draw = async () => {
+      const st = await native.background.status();
+      clear(box);
+      if (native.platform === 'phone') {
+        box.append(h('p', { class: 'muted', text: t('bgIntro') }));
+        for (const [k, title, hint] of [['battery', 'bgBattery', 'bgBatteryHint'], ['fullScreen', 'bgFull', 'bgFullHint'], ['notifications', 'bgNotif', 'bgNotifHint']]) {
+          const ok = !!st[k];
+          box.append(h('div', { class: 'perm' + (ok ? ' ok' : '') }, h('span', { class: 'pi' }, icon(ok ? 'circleCheck' : 'warn')),
+            h('div', { class: 'pt' }, h('b', { text: t(title) }), h('span', { text: t(hint) })),
+            ok ? h('span', { class: 'okl', text: t('bgAllowed') }) : h('button', { class: 'btn gold', 'data-perm': k, onclick: () => native.background.ask(k) }, t('bgAllow'))));
+        }
+      } else {
+        for (const [k, title, hint] of [['tray', 'bgTray', 'bgTrayHint'], ['autostart', 'bgAutostart', 'bgAutostartHint']]) {
+          box.append(h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', 'data-opt': k, checked: !!st[k], onchange: async e => { await native.background.set(k, e.target.checked); draw(); } }),
+            h('span', {}, h('b', { text: t(title) }), h('small', { text: t(hint) }))));
+        }
+      }
+    };
+    draw();
+    // the user comes back from Android's settings page: show what changed
+    const again = () => { if (ui.setSec === 'background') draw(); else window.removeEventListener('focus', again); };
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && ui.setSec === 'background') draw(); });
+    return [[box]];
+  },
+
+  privacy() {
+    return [[
+      h('div', { class: 'section' }, h('b', { text: t('myFingerprint') }), h('div', { class: 'fp', text: fp(core.myId) })),
+      h('p', { class: 'hint' }, icon('shield'), t('privacyText')),
+    ]];
+  },
+
+  files() {
+    return [[h('div', { class: 'section' }, h('p', { class: 'muted', text: core.info.downloads || '' }),
+      h('button', { class: 'btn wide', onclick: () => native.files.show('') }, icon('folder'), t('openFolder')))]];
+  },
+
+  updates() {
+    return [[
       h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: localStorage.getItem('sharik.autoUpdate') !== '0', onchange: e => localStorage.setItem('sharik.autoUpdate', e.target.checked ? '1' : '0') }), h('span', { text: t('updAuto') })),
       h('p', { class: 'hint', id: 'updstatus', text: ui.update ? (ui.update.available ? t('updAvailable', ui.update.latest) : t('updNone', ui.update.current)) : t('updCurrent', core.info.version) }),
       h('button', { class: 'btn wide', onclick: async e => {
@@ -685,13 +801,52 @@ function settingsDialog() {
         if (st) st.textContent = ui.update ? (ui.update.available ? t('updAvailable', ui.update.latest) : t('updNone', ui.update.current)) : t('updFailed');
         if (ui.update && ui.update.available) updateDialog();
       } }, icon('refresh'), t('updCheck')),
-      h('p', { class: 'hint' }, icon('shield'), t('updPrivacy'))) : null,
-    h('div', { class: 'section' }, h('b', { text: t('about') }), h('p', { class: 'hint' }, icon('shield'), t('privacyText')), h('p', { class: 'hint', text: t('aboutText') + ' v' + core.info.version })),
-  ], [h('button', { class: 'btn primary', onclick: async () => {
-    if (!name.value.trim()) { toast(t('nameRequired')); return; }
-    await core.saveProfile(name.value, av); closeDialog(); renderMe(); toast(t('saved'));
-  } }, t('save'))]);
-}
+      h('p', { class: 'hint' }, icon('shield'), t('updPrivacy')),
+    ]];
+  },
+
+  share() {
+    const phone = native.platform === 'phone';
+    let lang = getLang();
+    const text = h('textarea', { class: 'sharetext', readonly: true, rows: 9, dir: 'auto' });
+    const seg = h('div', { class: 'seg' });
+    const draw = () => {
+      text.value = SHARE_TEXT[lang];
+      text.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      clear(seg).append(
+        h('button', { class: 'btn' + (lang === 'ar' ? ' on' : ''), 'data-lang': 'ar', onclick: () => { lang = 'ar'; draw(); } }, 'العربية'),
+        h('button', { class: 'btn' + (lang === 'en' ? ' on' : ''), 'data-lang': 'en', onclick: () => { lang = 'en'; draw(); } }, 'English'));
+    };
+    draw();
+    const installer = async () => {
+      try {
+        const r = await native.share.installer(SHARE_TEXT[lang]);
+        if (r === 'shown') toast(t('shareShown')); else if (r === 'opened') toast(t('shareOpened')); else if (r === 'failed') toast(t('shareFailed'));
+      } catch (e) { toast(t('shareFailed')); }
+    };
+    const link = async () => {
+      try { const r = await native.share.text(SHARE_TEXT[lang]); if (r === 'copied') toast(t('shareCopied')); }
+      catch (e) { toast(t('shareFailed')); }
+    };
+    return [[
+      h('p', { class: 'muted', text: t('shareIntro') }),
+      h('div', { class: 'section' }, h('b', { text: phone ? t('shareApk') : t('shareInstallerPc') }),
+        h('p', { class: 'hint', text: phone ? t('shareApkHint') : t('shareInstallerPcHint') }),
+        h('button', { class: 'btn wide primary', id: 'shareinstaller', onclick: installer }, icon('box'), phone ? t('shareApk') : t('shareInstallerPc'))),
+      h('div', { class: 'section' }, h('b', { text: t('shareLink') }), h('span', { class: 'hint', text: t('shareLangQ') }), seg, text,
+        h('button', { class: 'btn wide primary', id: 'sharelink', onclick: link }, icon(phone ? 'share' : 'copy'), phone ? t('shareSend') : t('shareCopy'))),
+    ]];
+  },
+
+  about() {
+    return [[
+      h('div', { class: 'about' }, h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('brand') + ' — GT-SHARIK' }), h('span', { text: 'v' + core.info.version })),
+      h('p', { class: 'hint' }, icon('shield'), t('privacyText')),
+      h('p', { class: 'hint', text: t('aboutText') }),
+      h('p', { class: 'hint ltr', text: SITE }),
+    ]];
+  },
+};
 
 const fp = id => id.match(/.{4}/g).join(' ');
 
@@ -735,39 +890,109 @@ function updateDialog() {
 // ------------------------------------------------------------------ calls
 async function startCall(id, video) {
   if (!core.isOnline(id)) { toast(t('callOffline')); return; }
-  const r = await calls.start(id, video);
-  if (r === 'no-media') toast(t('noMedia'));
+  await calls.start(id, video);
 }
 
+// Android: the answer / decline buttons of the call notification
+window.__sharikCall = action => {
+  const c = calls && calls.call;
+  if (!c || c.dir !== 'in' || c.step !== 'ringing') return false;
+  if (action === 'decline') calls.decline();
+  else calls.accept(action === 'acceptVideo');
+  return true;
+};
+
+let ringingFor = null;
 function renderCall(c) {
-  const el = clear($('#call'));
-  if (!c) { stopRing(); return; }
-  if (c.dir === 'in' && c.step === 'ringing') startRing(); else stopRing();
+  const el = $('#call');
+  // the ringtone sounds only while a call is coming in
+  const ringNow = !!(c && c.dir === 'in' && c.step === 'ringing');
+  if (ringNow && ringingFor !== c.cid) { ringingFor = c.cid; sounds.play('call'); }
+  if (!ringNow && ringingFor) { ringingFor = null; sounds.stop('call'); }
+  clearInterval(renderCall.timer);
+  if (!c) { clear(el); ui.pip = null; return; }
+  if (!ui.pip || ui.pip.cid !== c.cid) ui.pip = { cid: c.cid, swapped: false, corner: document.documentElement.dir === 'rtl' ? 'tl' : 'tr' };
+
   const name = core.displayName(c.peer);
   const status = { calling: t('calling'), ringing: c.dir === 'in' ? (c.video ? t('incomingVideo') : t('incomingVoice')) : t('ringing'), connecting: t('connecting'), live: '' }[c.step] || '';
-  const videoLive = c.video && c.step === 'live';
-  const screen = h('div', { class: 'callscreen' + (videoLive ? ' video-live' : '') });
-  if (c.video) screen.append(h('video', { class: 'remote', autoplay: true, playsinline: true }), h('video', { class: 'local', autoplay: true, playsinline: true, muted: true }));
-  else screen.append(h('audio', { class: 'remote', autoplay: true }));
-  const st = h('span', { id: 'callstatus', text: status });
-  screen.append(h('div', { class: 'who' }, h('div', { class: c.step === 'live' ? '' : 'ring' }, avatar(c.peer, 'xl')), h('b', { text: name }), st));
-  const ctl = h('div', { class: 'callctl' });
-  if (c.dir === 'in' && c.step === 'ringing') {
-    ctl.append(h('button', { class: 'end', title: t('decline'), onclick: () => calls.decline() }, icon('hangup')),
-      h('button', { class: 'ok', title: t('accept'), id: 'callaccept', onclick: () => calls.accept() }, icon(c.video ? 'video' : 'phone')));
+  const ringingIn = c.dir === 'in' && c.step === 'ringing';
+  const screen = h('div', { class: 'callscreen' + (c.video ? ' video' : '') + (c.step === 'live' ? ' live' : '') });
+
+  if (c.video && !ringingIn) {
+    // two views: the big one fills the screen, the small one can be moved, and a tap swaps them
+    const remote = { v: h('video', { class: 'remote', autoplay: true, playsinline: true }), on: c.remoteCam, who: c.peer };
+    const local = { v: h('video', { class: 'local' + (c.facing === 'user' ? ' mirror' : ''), autoplay: true, playsinline: true, muted: true }), on: c.cam, who: core.myId };
+    const [bigV, smallV] = ui.pip.swapped ? [local, remote] : [remote, local];
+    const tile = (x, cls) => h('div', { class: 'tile ' + cls + (x.on ? '' : ' novid') }, x.v, h('div', { class: 'novid-av' }, avatar(x.who, cls === 'big' ? 'xl' : 'md')));
+    const pip = tile(smallV, 'pip ' + ui.pip.corner);
+    pip.title = t('swapViews');
+    dragPip(pip);
+    screen.append(tile(bigV, 'big'), pip);
   } else {
-    ctl.append(h('button', { class: c.muted ? 'off' : '', title: c.muted ? t('unmute') : t('mute'), onclick: () => calls.toggleMute() }, icon(c.muted ? 'micOff' : 'mic')));
-    if (c.video) ctl.append(h('button', { class: c.camOff ? 'off' : '', title: c.camOff ? t('camOn') : t('camOff'), onclick: () => calls.toggleCam() }, icon(c.camOff ? 'camOff' : 'video')));
-    ctl.append(h('button', { class: 'end', title: t('hangup'), id: 'callend', onclick: () => calls.hangup() }, icon('hangup')));
+    screen.append(h('audio', { class: 'remote', autoplay: true }));
+  }
+
+  // video call in progress: name and time at the top; the picture (when there is no video) is in the big view
+  const showWho = !(c.video && !ringingIn);
+  screen.append(h('div', { class: 'who' + (showWho ? '' : ' small') },
+    showWho ? h('div', { class: c.step === 'live' ? '' : 'ring' }, avatar(c.peer, 'xl')) : null,
+    h('b', { text: name }), h('span', { id: 'callstatus', text: status })));
+
+  const btn = (cls, ic, label, onclick, id) => h('div', { class: 'cb' }, h('button', { class: cls, title: label, 'aria-label': label, id, onclick }, icon(ic)), h('span', { class: 'lbl', text: label }));
+  const ctl = h('div', { class: 'callctl' });
+  if (ringingIn) {
+    ctl.append(btn('end', 'hangup', t('decline'), () => calls.decline(), 'calldecline'));
+    if (c.video) {
+      ctl.append(btn('ok', 'phone', t('answerVoice'), () => calls.accept(false), 'callaccept'),
+        btn('ok', 'video', t('answerVideo'), () => calls.accept(true), 'callacceptvideo'));
+    } else ctl.append(btn('ok', 'phone', t('accept'), () => calls.accept(true), 'callaccept'));
+  } else {
+    ctl.append(btn(c.muted ? 'off' : '', c.muted ? 'micOff' : 'mic', c.muted ? t('unmute') : t('mute'), () => calls.toggleMute(), 'callmute'));
+    if (c.video) ctl.append(btn(c.cam ? '' : 'off', c.cam ? 'video' : 'camOff', c.cam ? t('camOff') : t('camOn'), () => calls.toggleCam(), 'callcam'));
+    if (c.video && c.canSwitch) ctl.append(btn('', 'camSwitch', t('switchCam'), () => calls.switchCam(), 'callswitch'));
+    if (native.callAudio) ctl.append(btn(c.speaker ? 'on' : '', c.speaker ? 'speaker' : 'earpiece', c.speaker ? t('speakerOn') : t('speakerOff'), () => calls.toggleSpeaker(), 'callspeaker'));
+    ctl.append(btn('end', 'hangup', t('hangup'), () => calls.hangup(), 'callend'));
   }
   screen.append(ctl);
-  el.append(screen);
+  clear(el).append(screen);
+
   const cur = calls.call;
   if (cur && cur.local) { const v = el.querySelector('video.local'); if (v) v.srcObject = cur.local; }
   if (cur && cur.remote) attachRemote(cur.remote);
-  clearInterval(renderCall.timer);
   if (c.step === 'live') renderCall.timer = setInterval(() => { const s = $('#callstatus'); if (s && calls.call && calls.call.since) s.textContent = duration((Date.now() - calls.call.since) / 1000); }, 1000);
 }
 function attachRemote(s) { const m = $('#call .remote'); if (m && m.srcObject !== s) { m.srcObject = s; m.play && m.play().catch(() => {}); } }
+
+/** The small view: drag it anywhere (it settles in the nearest corner); a tap without moving swaps the two views. */
+function dragPip(pip) {
+  let id = null, sx = 0, sy = 0, ox = 0, oy = 0, moved = false;
+  pip.addEventListener('pointerdown', e => {
+    id = e.pointerId; pip.setPointerCapture(id);
+    const r = pip.getBoundingClientRect(); sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top; moved = false;
+  });
+  pip.addEventListener('pointermove', e => {
+    if (e.pointerId !== id) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (!moved && Math.hypot(dx, dy) < 8) return;
+    moved = true;
+    pip.classList.add('drag');
+    const r = pip.getBoundingClientRect();
+    pip.style.left = Math.max(0, Math.min(innerWidth - r.width, ox + dx)) + 'px';
+    pip.style.top = Math.max(0, Math.min(innerHeight - r.height, oy + dy)) + 'px';
+  });
+  const up = e => {
+    if (e.pointerId !== id) return;
+    id = null;
+    if (!moved) { ui.pip.swapped = !ui.pip.swapped; calls._state(); return; }
+    const r = pip.getBoundingClientRect();
+    const corner = (r.top + r.height / 2 < innerHeight / 2 ? 't' : 'b') + (r.left + r.width / 2 < innerWidth / 2 ? 'l' : 'r');
+    ui.pip.corner = corner;
+    pip.classList.remove('drag', 'tl', 'tr', 'bl', 'br');
+    pip.style.left = pip.style.top = '';
+    pip.classList.add(corner);
+  };
+  pip.addEventListener('pointerup', up);
+  pip.addEventListener('pointercancel', up);
+}
 
 boot();

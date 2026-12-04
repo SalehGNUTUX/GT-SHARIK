@@ -2,7 +2,7 @@
 // The interface (app/) runs sandboxed with no Node access; this process only offers raw LAN networking
 // and file saving through a narrow IPC surface. Nothing is ever loaded from the internet.
 'use strict';
-const { app, BrowserWindow, ipcMain, protocol, session, shell, Notification, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, session, shell, Notification, Menu, Tray, nativeImage, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -26,9 +26,56 @@ if (process.env.SHARIK_FAKE_MEDIA) {   // automated tests only: a fake camera an
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
+  '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json',
+  '.ogg': 'audio/ogg', '.jpg': 'image/jpeg' };
+const RELEASES = 'https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest';
+const START_HIDDEN = process.argv.includes('--hidden');   // started with the computer: straight to the tray
 let win = null;
 let network = null;
+let tray = null;
+let quitting = false;
+let uiLang = 'ar';
+
+// ------------------------------------------------------------------ the shell's own settings
+const PREFS = path.join(app.getPath('userData'), 'shell.json');
+const prefs = Object.assign({ tray: true }, (() => { try { return JSON.parse(fs.readFileSync(PREFS, 'utf8')); } catch (e) { return {}; } })());
+function savePrefs() { try { fs.writeFileSync(PREFS, JSON.stringify(prefs), { mode: 0o600 }); } catch (e) {} }
+
+// start with the computer: an XDG autostart entry that opens Sharik hidden in the tray
+function autostartFile() {
+  const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  return path.join(base, 'autostart', `gt-sharik${profile ? '-' + profile : ''}.desktop`);
+}
+function autostartOn() { return fs.existsSync(autostartFile()); }
+function setAutostart(on) {
+  const f = autostartFile();
+  if (!on) { try { fs.unlinkSync(f); } catch (e) {} return; }
+  const q = s => '"' + String(s).replace(/(["`$\\])/g, '\\$1') + '"';
+  const exec = process.env.APPIMAGE ? q(process.env.APPIMAGE) : app.isPackaged ? q(process.execPath) : q(process.execPath) + ' ' + q(app.getAppPath());
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, ['[Desktop Entry]', 'Type=Application', 'Name=Sharik — GT-SHARIK', 'Name[ar]=شارك', 'Comment=Family messenger for the home network',
+    `Exec=${exec} --hidden`, 'Icon=gt-sharik', 'Terminal=false', 'X-GNOME-Autostart-enabled=true', ''].join('\n'), { mode: 0o644 });
+}
+
+// ------------------------------------------------------------------ tray: Sharik keeps running when its window is closed
+const TRAY_TEXT = { ar: { open: 'فتح شارك', quit: 'إنهاء', tip: 'شارك — يعمل على شبكة البيت' }, en: { open: 'Open Sharik', quit: 'Quit', tip: 'Sharik — running on the home network' } };
+function showWindow() { if (!win) createWindow(); if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+function quitApp() { quitting = true; app.quit(); }
+function buildTray() {
+  if (!prefs.tray) { if (tray) { tray.destroy(); tray = null; } return; }
+  const L = TRAY_TEXT[uiLang] || TRAY_TEXT.ar;
+  if (!tray) {
+    const img = nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: 24, height: 24 });
+    tray = new Tray(img);
+    tray.on('click', showWindow);
+  }
+  tray.setToolTip(L.tip);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: L.open, click: showWindow },
+    { type: 'separator' },
+    { label: L.quit, click: quitApp },
+  ]));
+}
 const files = new Map();      // handle → {fd, tmp, final}
 let fileSeq = 1;
 
@@ -125,7 +172,27 @@ function setupIpc() {
   const updater = new Updater(app);
   handle('upd:check', () => updater.check());
   handle('upd:install', () => updater.install(p => emit('upd:progress', p)));
-  on('ui:focus', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+  on('ui:focus', () => showWindow());
+  on('ui:lang', l => { if (l === 'ar' || l === 'en') { uiLang = l; buildTray(); } });
+  // an incoming call: the window comes up over the others while it rings
+  on('ui:call', st => {
+    if (!win) return;
+    const ringing = !!(st && st.dir === 'in' && st.step === 'ringing');
+    if (ringing) { showWindow(); win.setAlwaysOnTop(true, 'screen-saver'); win.flashFrame(true); }
+    else if (win.isAlwaysOnTop()) win.setAlwaysOnTop(false);
+  });
+  handle('bg:status', () => ({ tray: !!prefs.tray, autostart: autostartOn() }));
+  handle('bg:set', (k, v) => {
+    if (k === 'tray') { prefs.tray = !!v; savePrefs(); buildTray(); }
+    else if (k === 'autostart') setAutostart(!!v);
+    return true;
+  });
+  // sharing the app: the AppImage itself (shown in its folder), or the download page; the text goes to the clipboard
+  handle('share:installer', () => {
+    if (process.env.APPIMAGE && fs.existsSync(process.env.APPIMAGE)) { shell.showItemInFolder(process.env.APPIMAGE); return 'shown'; }
+    shell.openExternal(RELEASES); return 'opened';
+  });
+  handle('share:text', t => { clipboard.writeText(String(t)); return 'copied'; });
 }
 
 function createWindow() {
@@ -139,7 +206,9 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
       spellcheck: false, devTools: !app.isPackaged || !!process.env.SHARIK_DEVTOOLS,
+      backgroundThrottling: false,   // hidden in the tray, it must still keep its connections and ring
     },
+    show: !(START_HIDDEN && prefs.tray),
   });
   Menu.setApplicationMenu(null);
   win.loadURL('app://sharik/index.html');
@@ -147,6 +216,8 @@ function createWindow() {
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://sharik/')) e.preventDefault(); });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.on('focus', () => win.flashFrame(false));
+  // closing the window keeps Sharik running in the tray; "Quit" in the tray menu ends it
+  win.on('close', e => { if (!quitting && prefs.tray && tray) { e.preventDefault(); win.hide(); } });
   win.on('closed', () => { win = null; });
 }
 
@@ -174,7 +245,9 @@ app.whenReady().then(() => {
 
   setupIpc();
   createWindow();
+  buildTray();
 });
 
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('second-instance', () => showWindow());
+app.on('before-quit', () => { quitting = true; });
 app.on('window-all-closed', () => { if (network) network.stop(); app.quit(); });

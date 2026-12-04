@@ -8,6 +8,8 @@ const OUT = process.argv[3];
 const ELECTRON = require(path.join(DESK, 'node_modules', 'electron'));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const log = (...a) => console.log(...a);
+// closing the window only hides Sharik in the tray now: quit it the way the tray's "Quit" does
+const quit = async d => { const done = new Promise(r => d.app.once('close', r)); await d.app.evaluate(({ app }) => app.quit()).catch(() => {}); await done; };
 
 async function launch(name, home) {
   fs.mkdirSync(home, { recursive: true });
@@ -127,7 +129,7 @@ const openChatNamed = async (d, nm) => { await d.page.locator('.row', { hasText:
     await sleep(600);
     await B.page.screenshot({ path: path.join(OUT, 'shot-phone.png') });
     // 6. offline queue + restart without code
-    await B.app.close();
+    await quit(B);
     await sleep(1500);
     await send(A, 'رسالة وأنت مغلق');
     await sleep(500);
@@ -164,13 +166,13 @@ const openChatNamed = async (d, nm) => { await d.page.locator('.row', { hasText:
       const fake = new Uint8Array(91); return await core.trust().knows(id, fake);
     });
     log('8 a different key for a known id is trusted?', imp);
-    await C.app.close();
+    await quit(C);
     log('ALL OK');
   } catch (e) {
     log('FAIL', e.stack);
     for (const d of [A, B]) try { await d.page.screenshot({ path: path.join(OUT, `fail-${d.name}.png`) }); } catch (x) {}
     process.exitCode = 1;
   } finally {
-    for (const d of [A, B]) try { await d.app.close(); } catch (e) {}
+    for (const d of [A, B]) try { await quit(d); } catch (e) {}
   }
 })();
