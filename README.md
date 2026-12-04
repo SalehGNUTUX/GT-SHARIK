@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://salehgnutux.github.io/GT-SHARIK/">صفحة المشروع</a> ·
   <a href="https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest">التنزيل</a> ·
+  <a href="https://codeberg.org/gnutux/GT-SHARIK">Codeberg</a> (<a href="https://gnutux.codeberg.page/GT-SHARIK/">الصفحة</a> · <a href="https://codeberg.org/gnutux/GT-SHARIK/releases">الإصدارات</a>) ·
   <a href="SECURITY.md">الأمان</a> ·
   <a href="LICENSE">AGPL-3.0</a>
 </p>

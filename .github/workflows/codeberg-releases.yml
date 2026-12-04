@@ -1,0 +1,56 @@
+# Copies the GitHub releases (title, notes, beta flag and every file) to Codeberg.
+# Idempotent: a release or file already on Codeberg is not uploaded again.
+# Needs the same secret as the mirror: CODEBERG_TOKEN.
+name: Releases to Codeberg
+
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+
+concurrency:
+  group: codeberg-releases
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  releases:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sync releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+          CODEBERG_USER: gnutux
+        run: |
+          set -euo pipefail
+          if [ -z "$CODEBERG_TOKEN" ]; then echo "::error::CODEBERG_TOKEN secret is missing"; exit 1; fi
+          REPO="${GITHUB_REPOSITORY##*/}"
+          API="https://codeberg.org/api/v1/repos/${CODEBERG_USER}/${REPO}"
+          AUTH="Authorization: token ${CODEBERG_TOKEN}"
+          mkdir -p dl
+
+          for TAG in $(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --json tagName --jq '.[].tagName'); do
+            REL=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
+            META=$(jq '{name, body: (.body // ""), prerelease}' <<<"$REL")
+            CB=$(curl -s -H "$AUTH" "$API/releases/tags/$TAG")
+            if [ "$(jq -r '.id // empty' <<<"$CB")" = "" ]; then
+              SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+              DATA=$(jq --arg t "$TAG" --arg c "$SHA" '. + {tag_name: $t, target_commitish: $c, draft: false}' <<<"$META")
+              CB=$(curl -sS --fail-with-body -X POST -H "$AUTH" -H "Content-Type: application/json" -d "$DATA" "$API/releases")
+              echo "created release $TAG"
+            else
+              CB=$(curl -sS --fail-with-body -X PATCH -H "$AUTH" -H "Content-Type: application/json" -d "$META" "$API/releases/$(jq -r .id <<<"$CB")")
+            fi
+            ID=$(jq -r .id <<<"$CB")
+            HAVE=$(jq -r '.assets[]?.name' <<<"$CB")
+            for NAME in $(jq -r '.assets[].name' <<<"$REL"); do
+              if grep -qxF "$NAME" <<<"$HAVE"; then continue; fi
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$NAME" --dir dl --clobber
+              curl -sS --fail-with-body -o /dev/null -X POST -H "$AUTH" -F "attachment=@dl/$NAME" "$API/releases/$ID/assets?name=$NAME"
+              rm -f "dl/$NAME"
+              echo "  $TAG: uploaded $NAME"
+            done
+          done
