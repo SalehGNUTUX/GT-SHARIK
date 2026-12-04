@@ -71,5 +71,5 @@ const overflow = page => page.evaluate(() => {
       await A.page.evaluate(() => window.__sharikBack()); await A.page.waitForTimeout(250);
       await A.page.evaluate(() => window.__sharikBack()); await A.page.waitForTimeout(250);
     }
-  } finally { await A.app.close(); await B.app.close(); fs.rmSync(base, { recursive: true, force: true }); }
+  } finally { for (const d of [A, B]) await d.app.evaluate(({ app }) => app.exit(0)).catch(() => {}); fs.rmSync(base, { recursive: true, force: true }); }
 })().catch(e => { console.log('ERR', e.message); process.exit(1); });

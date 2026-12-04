@@ -10,6 +10,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Base64
 import android.util.Log
@@ -62,6 +63,12 @@ object Engine {
     private lateinit var net: LanNet
     private lateinit var downloads: Downloads
     private var multicast: WifiManager.MulticastLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var cpuLock: PowerManager.WakeLock? = null
+    private var proximity: PowerManager.WakeLock? = null
+    lateinit var ringer: Ringer; private set
+    /** a call is ringing or in progress: only then may the app show over the lock screen */
+    @Volatile var inCall = false; private set
 
     fun supported() = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
 
@@ -71,6 +78,8 @@ object Engine {
         app = a
         net = LanNet { ev -> main.post { proxy?.postMessage(ev.toString()) } }
         downloads = Downloads(a)
+        ringer = Ringer(a)
+        holdWifi()
         wrapper = MutableContextWrapper(a)
         val w = WebView(wrapper)
         w.settings.apply {
@@ -140,7 +149,19 @@ object Engine {
         w.evaluateJavascript("(window.__sharikBack ? window.__sharikBack() : false)") { r -> done(r == "true") }
     }
 
+    /** Answer / decline pressed in the call notification. */
+    fun callAction(action: String) {
+        if (action !in setOf("accept", "acceptVideo", "decline")) return
+        main.post {
+            Notifier.cancelCall(app)
+            web?.evaluateJavascript("(window.__sharikCall ? window.__sharikCall('$action') : false)", null)
+        }
+    }
+
     fun shutdown() {
+        runCatching { ringer.stopAll() }
+        releaseLocks()
+        wifiLock?.let { if (it.isHeld) it.release() }
         runCatching { net.stop() }
         multicast?.let { if (it.isHeld) it.release() }
         web?.destroy(); web = null
@@ -173,7 +194,37 @@ object Engine {
                 "fabort" -> fileIo.execute { call(id) { downloads.abort(a.getInt(0)); null } }
                 "fshow" -> { activity?.showDownloads(); answer(id, null) }
                 "fopenfile" -> answer(id, openReceived(a.optString(0)))
-                "attention" -> if (!foreground) Notifier.show(app, a.optString(0), a.optString(1), a.optString(2) == "call")
+                "attention" -> if (!foreground) Notifier.show(app, a.optString(0), a.optString(1))
+                "incomingCall" -> {
+                    val o = a.optJSONObject(0) ?: JSONObject(); val l = o.optJSONObject("labels") ?: JSONObject()
+                    inCall = true; activity?.setCallMode(true)
+                    // in the app, its own call screen is enough; elsewhere Android's call alert
+                    if (!foreground) Notifier.incomingCall(app, o.optString("name"), o.optBoolean("video"), Notifier.Labels(l.optString("title"), l.optString("video")))
+                }
+                "callUi" -> {
+                    val o = a.optJSONObject(0)
+                    if (o == null || o.optString("step") != "ringing") Notifier.cancelCall(app)
+                    inCall = o != null
+                    activity?.setCallMode(inCall)
+                    if (o == null) releaseLocks()
+                }
+                "sndPlay" -> ringer.play(a.optString(0), a.optString(1), a.optBoolean(2), a.optBoolean(3))
+                "sndStop" -> ringer.stop(a.optString(0))
+                "sndSet" -> ringer.set(a.optString(0), a.optString(1))
+                "sndPick" -> {
+                    val kind = a.optString(0)
+                    val act = activity ?: return fail(id, "no window")
+                    act.pickTone(kind, a.optString(1)) { uri, name ->
+                        if (uri != null) { ringer.setCustom(kind, uri, name); answer(id, JSONObject().put("name", name)) } else answer(id, null)
+                    }
+                }
+                "bgStatus" -> answer(id, JSONObject().put("battery", Background.battery(app)).put("fullScreen", Notifier.canFullScreen(app)).put("notifications", Notifier.enabled(app)))
+                "bgAsk" -> { activity?.askBackground(a.optString(0)); answer(id, null) }
+                "shareInstaller" -> {
+                    val text = a.optString(0)
+                    io.execute { call(id) { val u = Share.prepareApk(app); main.post { activity?.share(Share.apkIntent(u, text)) }; "shared" } }
+                }
+                "shareText" -> { activity?.share(Share.textIntent(a.optString(0))); answer(id, "shared") }
                 "focus" -> {}
                 "callAudio" -> callAudio(a.optBoolean(0), a.optBoolean(1))
                 "updCheck" -> io.execute { call(id) { Updater.check(app) } }
@@ -216,9 +267,31 @@ object Engine {
         return if (act.openUri(Uri.parse(uri))) "" else "failed"
     }
 
-    private fun callAudio(active: Boolean, video: Boolean) {
+    /** In a call: voice to the earpiece or the speaker; the CPU stays awake; at the ear the screen goes off. */
+    private fun callAudio(active: Boolean, speaker: Boolean) {
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        if (active) { am.mode = AudioManager.MODE_IN_COMMUNICATION; @Suppress("DEPRECATION") run { am.isSpeakerphoneOn = video } }
+        if (active) { am.mode = AudioManager.MODE_IN_COMMUNICATION; @Suppress("DEPRECATION") run { am.isSpeakerphoneOn = speaker } }
         else { am.mode = AudioManager.MODE_NORMAL; @Suppress("DEPRECATION") run { am.isSpeakerphoneOn = false } }
+        val pm = app.getSystemService(PowerManager::class.java)
+        if (active) {
+            if (cpuLock == null) cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sharik:call").apply { setReferenceCounted(false); acquire(4 * 3600_000L) }
+            if (!speaker && pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+                if (proximity == null) proximity = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "sharik:ear").apply { setReferenceCounted(false) }
+                proximity?.let { if (!it.isHeld) it.acquire(4 * 3600_000L) }
+            } else proximity?.let { if (it.isHeld) it.release() }
+        } else releaseLocks()
+    }
+
+    private fun releaseLocks() {
+        cpuLock?.let { if (it.isHeld) it.release() }; cpuLock = null
+        proximity?.let { if (it.isHeld) it.release() }; proximity = null
+    }
+
+    /** Wi-Fi stays fully on with the screen off, so messages and calls still arrive. */
+    @Suppress("DEPRECATION")
+    private fun holdWifi() {
+        if (wifiLock != null) return
+        val wm = app.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "sharik:lan").apply { setReferenceCounted(false); acquire() }
     }
 }

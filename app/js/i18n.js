@@ -47,6 +47,30 @@ export const STR = {
     contactInfo: 'معلومات', nickname: 'الاسم عندك', fingerprint: 'بصمة الأمان', removeContact: 'حذف جهة الاتصال',
     clearChat: 'مسح سجل المحادثة', confirmRemove: n => `حذف «${n}» وكل المحادثة معه؟ ستحتاجان إلى الرمز لإضافته من جديد.`,
     confirmClear: 'مسح كل رسائل هذه المحادثة من هذا الجهاز؟', confirmLeave: 'مغادرة المجموعة وحذف رسائلها من هذا الجهاز؟',
+    answerVoice: 'رد صوتي', answerVideo: 'رد بالكاميرا', switchCam: 'تبديل الكاميرا', speakerOn: 'مكبّر الصوت', speakerOff: 'سماعة الأذن',
+    swapViews: 'انقر للتكبير، واسحب لتغيير المكان', noCam: 'لا كاميرا متاحة: تستمر المكالمة بالصوت، وترى الطرف الآخر إن شغّل كاميرته',
+    noMic: 'تعذّر فتح الميكروفون: تسمع الطرف الآخر ولا يسمعك',
+    secProfileSub: 'اسمك وصورتك', secAppearanceSub: 'اللغة والألوان', secSounds: 'الرنات والتنبيهات', secSoundsSub: 'رنة المكالمات وصوت الرسائل',
+    secBackground: 'العمل في الخلفية', secBackgroundSubPhone: 'المكالمات والشاشة مطفأة', secBackgroundSubPc: 'شريط المهام والتشغيل مع الجهاز',
+    secPrivacy: 'الخصوصية والأمان', secPrivacySub: 'بصمة جهازك والتشفير', secFiles: 'الملفات', secFilesSub: 'الملفات المستلمة',
+    secUpdatesSub: 'البحث عن إصدار جديد', secShare: 'مشاركة التطبيق', secShareSub: 'ملف التثبيت ورابط الموقع', secAboutSub: 'الإصدار والترخيص',
+    back: 'رجوع', callTone: 'رنة المكالمات', msgTone: 'صوت الرسائل', toneSystem: 'رنة الهاتف', toneNone: 'بلا صوت',
+    toneNames: { oud: 'عود — حجاز', marimba: 'ماريمبا', chimes: 'أجراس', soft: 'هادئة', classic: 'هاتف قديم', digital: 'رقمية', ding: 'رنّة قصيرة', drop: 'قطرة', chime: 'جرس' },
+    toneFromPhone: 'من رنات الهاتف…', toneFromFile: 'ملف صوتي من الجهاز…', toneCustom: n => `خاصة: ${n}`, preview: 'استماع', stopPreview: 'إيقاف',
+    toneTooBig: 'الملف كبير (الحد 8 م.ب)', toneNotAudio: 'هذا ليس ملفاً صوتياً يمكن تشغيله', vibrate: 'الاهتزاز مع الرنة',
+    toneFree: 'الرنات المرفقة من صنع المشروع وحرّة مثله.',
+    bgIntro: 'لكي تصلك المكالمات والرسائل والشاشة مطفأة أو وأنت في تطبيق آخر، فعّل ما يلي:',
+    bgBattery: 'العمل بلا قيود في الخلفية', bgBatteryHint: 'استثناء «شارك» من توفير البطارية، وإلا أوقفه الهاتف بعد قليل.',
+    bgFull: 'المكالمة فوق قفل الشاشة', bgFullHint: 'تظهر شاشة المكالمة بأزرار الرد حتى والشاشة مقفلة.',
+    bgNotif: 'الإشعارات', bgNotifHint: 'لإشعار الرسائل، ولإشعار المكالمة بأزرار الرد وأنت في تطبيق آخر.',
+    bgAllowed: 'مسموح', bgAllow: 'اسمح',
+    bgTray: 'إبقاء شارك يعمل عند إغلاق النافذة', bgTrayHint: 'يبقى في شريط المهام لتصلك الرسائل والمكالمات؛ للإنهاء: زر الفأرة الأيمن على أيقونته ثم «إنهاء».',
+    bgAutostart: 'تشغيل شارك مع بدء الجهاز', bgAutostartHint: 'يبدأ مخفياً في شريط المهام.',
+    shareIntro: 'عرّف عائلتك وأصدقاءك بـ«شارك».', shareApk: 'مشاركة ملف التثبيت', shareApkHint: 'يرسل التطبيق نفسه (عبر البلوتوث أو أي تطبيق) لمن لا إنترنت عنده.',
+    shareInstallerPc: 'ملف التثبيت', shareInstallerPcHint: 'يفتح المجلد الذي فيه ملف AppImage لتنسخه أو ترسله، أو صفحة التنزيل.',
+    shareLink: 'مشاركة رابط الموقع', shareLangQ: 'بأي لغة تريد النص؟', shareCopied: 'نُسخ النص، الصقه حيث تريد.',
+    shareFailed: 'تعذّرت المشاركة', shareOpened: 'فُتحت صفحة التنزيل في المتصفح.', shareShown: 'فُتح المجلد الذي فيه ملف التثبيت.',
+    shareSend: 'مشاركة', shareCopy: 'نسخ النص',
     settings: 'الإعدادات', profile: 'الملف الشخصي', appearance: 'المظهر', language: 'اللغة', theme: 'الوضع',
     myFingerprint: 'بصمة جهازك', downloads: 'الملفات المستلمة', openFolder: 'فتح المجلد', about: 'حول',
     aboutText: 'شارك — GT-SHARIK: برنامج حر (AGPL-3.0) للمراسلة ومشاركة الملفات على الشبكة المحلية.',
@@ -104,6 +128,30 @@ export const STR = {
     contactInfo: 'Info', nickname: 'Name on this device', fingerprint: 'Security fingerprint', removeContact: 'Remove contact',
     clearChat: 'Clear chat history', confirmRemove: n => `Remove “${n}” and the whole chat? You will need the code to add it again.`,
     confirmClear: 'Clear all messages of this chat from this device?', confirmLeave: 'Leave the group and delete its messages from this device?',
+    answerVoice: 'Voice', answerVideo: 'With camera', switchCam: 'Switch camera', speakerOn: 'Speaker', speakerOff: 'Earpiece',
+    swapViews: 'Tap to enlarge, drag to move', noCam: 'No camera available: the call goes on with voice, and you see them if they turn their camera on',
+    noMic: 'Could not open the microphone: you hear them, they do not hear you',
+    secProfileSub: 'Your name and picture', secAppearanceSub: 'Language and colours', secSounds: 'Ringtones & alerts', secSoundsSub: 'Call ringtone, message sound',
+    secBackground: 'Background', secBackgroundSubPhone: 'Calls with the screen off', secBackgroundSubPc: 'Tray and start with the computer',
+    secPrivacy: 'Privacy & security', secPrivacySub: 'Your fingerprint, encryption', secFiles: 'Files', secFilesSub: 'Received files',
+    secUpdatesSub: 'Look for a new version', secShare: 'Share the app', secShareSub: 'Installer and website link', secAboutSub: 'Version and licence',
+    back: 'Back', callTone: 'Call ringtone', msgTone: 'Message sound', toneSystem: "Phone's ringtone", toneNone: 'No sound',
+    toneNames: { oud: 'Oud — Hijaz', marimba: 'Marimba', chimes: 'Chimes', soft: 'Soft', classic: 'Old phone', digital: 'Digital', ding: 'Ding', drop: 'Drop', chime: 'Bell' },
+    toneFromPhone: "From the phone's tones…", toneFromFile: 'Sound file from this device…', toneCustom: n => `Custom: ${n}`, preview: 'Listen', stopPreview: 'Stop',
+    toneTooBig: 'The file is too big (8 MB at most)', toneNotAudio: 'This is not a sound file that can be played', vibrate: 'Vibrate when ringing',
+    toneFree: "The bundled tones were made for this project and are free like it.",
+    bgIntro: 'To get calls and messages with the screen off or while in another app, turn these on:',
+    bgBattery: 'Run in the background without limits', bgBatteryHint: 'Leaves Sharik out of battery saving, or the phone stops it after a while.',
+    bgFull: 'Calls over the lock screen', bgFullHint: 'The call screen with its answer buttons shows even when the phone is locked.',
+    bgNotif: 'Notifications', bgNotifHint: 'For messages, and for the call alert with answer buttons while in another app.',
+    bgAllowed: 'Allowed', bgAllow: 'Allow',
+    bgTray: 'Keep Sharik running when the window is closed', bgTrayHint: 'It stays in the tray so messages and calls arrive; to quit: right-click its icon, then “Quit”.',
+    bgAutostart: 'Start Sharik with the computer', bgAutostartHint: 'It starts hidden in the tray.',
+    shareIntro: 'Tell your family and friends about Sharik.', shareApk: 'Share the installer', shareApkHint: 'Sends the app itself (over Bluetooth or any app) to someone without internet.',
+    shareInstallerPc: 'Installer file', shareInstallerPcHint: 'Opens the folder with the AppImage file to copy or send it, or the download page.',
+    shareLink: 'Share the website link', shareLangQ: 'Which language for the text?', shareCopied: 'Text copied, paste it wherever you like.',
+    shareFailed: 'Could not share', shareOpened: 'The download page opened in the browser.', shareShown: 'The folder with the installer opened.',
+    shareSend: 'Share', shareCopy: 'Copy text',
     settings: 'Settings', profile: 'Profile', appearance: 'Appearance', language: 'Language', theme: 'Theme',
     myFingerprint: 'Your device fingerprint', downloads: 'Received files', openFolder: 'Open folder', about: 'About',
     aboutText: 'شارك — GT-SHARIK: free software (AGPL-3.0) for messaging and file sharing on the local network.',
@@ -147,3 +195,27 @@ export function day(ts) {
 }
 export function shortWhen(ts) { const diff = Date.now() - ts; return diff < 86400000 && new Date(ts).getDate() === new Date().getDate() ? time(ts) : day(ts); }
 export function duration(s) { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return `${m}:${String(s % 60).padStart(2, '0')}`; }
+
+// The text for sharing the app, in the language the user picks (not necessarily the app's).
+export const SITE = 'https://salehgnutux.github.io/GT-SHARIK/';
+export const REPO = 'https://github.com/SalehGNUTUX/GT-SHARIK';
+export const SHARE_TEXT = {
+  ar: `شارك — GT-SHARIK: تطبيق مراسلة عائلي يعمل على شبكة البيت فقط 🏠
+
+رسائل، ومكالمات صوت وفيديو، ورسائل صوتية، وصور وملفات، ومجموعة للعائلة… كلها مشفّرة من طرف إلى طرف، بلا إنترنت ولا حسابات ولا خوادم، فلا يخرج شيء من بيتك.
+تطبيق حرّ ومفتوح المصدر، لأندرويد ولينكس.
+
+الموقع: ${SITE}
+الشيفرة المصدرية: ${REPO}
+
+#GNUTUX #شارك #GT_SHARIK #الخصوصية #التشفير #البرمجيات_الحرة #مفتوح_المصدر #لينكس #أندرويد #الأمان_الرقمي`,
+  en: `Sharik — GT-SHARIK: a family messenger that works on your home network only 🏠
+
+Messages, voice and video calls, voice notes, photos and files, a family group… all end-to-end encrypted, with no internet, no accounts and no servers, so nothing leaves your home.
+Free and open-source, for Android and Linux.
+
+Website: ${SITE}
+Source code: ${REPO}
+
+#GNUTUX #Sharik #GT_SHARIK #Privacy #Encryption #FreeSoftware #OpenSource #Linux #Android #E2EE`,
+};

@@ -1,61 +1,158 @@
 // Voice and video calls with WebRTC, local network only: no STUN/TURN servers at all.
 // The offer/answer (which carry the DTLS fingerprints that protect the media) travel inside the encrypted,
 // authenticated channel of core.js, so nobody can step into the middle of a call.
+//
+// A call never fails for want of a camera or a microphone: the device then only receives. In a video call both
+// sides always negotiate a two-way video line, so a camera can be switched on later (answering by voice first,
+// or a computer without a camera) without a new negotiation; a camera that is off sends nothing, and the other
+// side shows the picture of the person instead.
 import { randomId } from './crypto.js';
 
 const RING_TIMEOUT = 45000;
 const CID_RE = /^[0-9a-f]{24}$/;
+const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+const CAM = facing => ({ width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: facing });
 
 export class Calls {
   constructor(core) {
     this.core = core;
     this.call = null;                  // the current call
     this.handlers = {};
+    this.cams = 0;                     // cameras on this device (for the switch button)
     core.on('signal', (from, m) => this._signal(from, m));
     core.on('conn-lost', id => { if (this.call && this.call.peer === id) this._finish(this.call.connected ? 'done' : 'failed'); });
   }
   on(ev, fn) { (this.handlers[ev] ||= []).push(fn); }
   emit(ev, ...a) { for (const f of this.handlers[ev] || []) f(...a); }
-  _state() { this.emit('state', this.call ? { ...this.call } : null); }
+  _state() { const c = this.call; this.emit('state', c ? { ...c, canSwitch: this.cams > 1 && c.cam } : null); }
+
+  /** Microphone and, if wanted, camera; whatever is missing is simply left out. */
+  async _media(c, video) {
+    c.local = new MediaStream();
+    try { (await navigator.mediaDevices.getUserMedia({ audio: AUDIO })).getAudioTracks().forEach(t => c.local.addTrack(t)); c.mic = true; }
+    catch (e) { c.mic = false; this.emit('notice', 'no-mic'); }
+    c.cam = false;
+    if (video) {
+      try { (await navigator.mediaDevices.getUserMedia({ video: CAM(c.facing) })).getVideoTracks().forEach(t => c.local.addTrack(t)); c.cam = true; }
+      catch (e) { this.emit('notice', 'no-cam'); }
+    }
+    try { this.cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput').length; } catch (e) {}
+  }
+
+  _fresh(o) { return { muted: false, cam: false, mic: false, facing: 'user', remoteCam: false, speaker: !!o.video, ...o }; }
 
   async start(peer, video) {
     if (this.call) return 'busy';
     if (!this.core.isOnline(peer)) return 'offline';
-    const c = this.call = { cid: randomId(), peer, video, dir: 'out', step: 'calling', ts: Date.now(), muted: false, camOff: false };
+    const c = this.call = this._fresh({ cid: randomId(), peer, video: !!video, dir: 'out', step: 'calling', ts: Date.now() });
     this._state();
-    try { c.local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false }); }
-    catch (e) { this.call = null; this._state(); return 'no-media'; }
+    await this._media(c, c.video);
     if (this.call !== c) { stop(c.local); return 'cancelled'; }
     this.emit('local', c.local);
-    this.core.sendTo(peer, { t: 'call', cid: c.cid, video: !!video });
+    this._state();
+    this.core.sendTo(peer, { t: 'call', cid: c.cid, video: c.video, cam: c.cam });
     c.timer = setTimeout(() => { if (this.call === c && !c.connected) { this.core.sendTo(peer, { t: 'call-end', cid: c.cid }); this._finish('noanswer'); } }, RING_TIMEOUT);
     return 'ok';
   }
 
-  async accept() {
+  /** withVideo: in a video call, also switch this side's camera on (false = answer by voice, still see them). */
+  async accept(withVideo = true) {
     const c = this.call;
     if (!c || c.dir !== 'in' || c.step !== 'ringing') return;
-    c.step = 'connecting'; this._state();
-    try { c.local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: c.video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false }); }
-    catch (e) { this.core.sendTo(c.peer, { t: 'call-no', cid: c.cid }); this._finish('failed', 'no-media'); return; }
+    c.step = 'connecting'; c.speaker = c.video; this._state();
+    await this._media(c, c.video && withVideo);
     if (this.call !== c) { stop(c.local); return; }
     this.emit('local', c.local);
-    this._pc(c);
-    this.core.sendTo(c.peer, { t: 'call-ok', cid: c.cid });
+    this._pc(c, false);
+    this._state();
+    this.core.sendTo(c.peer, { t: 'call-ok', cid: c.cid, cam: c.cam });
   }
 
   decline() { const c = this.call; if (!c) return; this.core.sendTo(c.peer, { t: 'call-no', cid: c.cid }); this._finish('declined'); }
   hangup() { const c = this.call; if (!c) return; this.core.sendTo(c.peer, { t: 'call-end', cid: c.cid }); this._finish(c.connected ? 'done' : (c.dir === 'out' ? 'cancelled' : 'declined')); }
 
   toggleMute() { const c = this.call; if (!c || !c.local) return; c.muted = !c.muted; c.local.getAudioTracks().forEach(t => { t.enabled = !c.muted; }); this._state(); }
-  toggleCam() { const c = this.call; if (!c || !c.local || !c.video) return; c.camOff = !c.camOff; c.local.getVideoTracks().forEach(t => { t.enabled = !c.camOff; }); this._state(); }
+  toggleSpeaker() { const c = this.call; if (!c) return; c.speaker = !c.speaker; this._state(); }
 
-  _pc(c) {
+  /** Camera on/off. Off really closes the camera (its light goes out) and sends nothing. */
+  async toggleCam() {
+    const c = this.call;
+    if (!c || !c.video || !c.local) return;
+    if (c.cam) {
+      c.cam = false;
+      if (c.vTx) await c.vTx.sender.replaceTrack(null).catch(() => {});
+      c.local.getVideoTracks().forEach(t => { t.stop(); c.local.removeTrack(t); });
+    } else {
+      let tr;
+      try { tr = (await navigator.mediaDevices.getUserMedia({ video: CAM(c.facing) })).getVideoTracks()[0]; }
+      catch (e) { this.emit('notice', 'no-cam'); return; }
+      if (this.call !== c) { tr.stop(); return; }
+      c.local.addTrack(tr); c.cam = true;
+      if (c.vTx) await c.vTx.sender.replaceTrack(tr).catch(() => {});
+      if (!this.cams) try { this.cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput').length; } catch (e) {}
+    }
+    this._sendCam(c);
+    this.emit('local', c.local);
+    this._state();
+  }
+
+  /** Tells the other side whether this camera sends (a stopped video is not reliably visible in the stream itself). */
+  _sendCam(c) { if (c.video) this.core.sendTo(c.peer, { t: 'call-cam', cid: c.cid, on: !!c.cam }); }
+  _peerCam(c, on) { if (typeof on !== 'boolean') return; c.peerCam = on; this._remoteCam(c); }
+  _remoteCam(c) {
+    const tr = c.remote && c.remote.getVideoTracks()[0];
+    const flowing = !!tr && tr.readyState === 'live';
+    const on = flowing && (c.peerCam === undefined ? !tr.muted : c.peerCam);
+    if (on !== c.remoteCam) { c.remoteCam = on; this._state(); }
+  }
+
+  /** Front / back camera. The old one is closed first: many phones cannot open both at once. */
+  async switchCam() {
+    const c = this.call;
+    if (!c || !c.cam) return;
+    const want = c.facing === 'user' ? 'environment' : 'user';
+    const old = c.local.getVideoTracks()[0];
+    const oldId = old && old.getSettings().deviceId;
+    if (old) { old.stop(); c.local.removeTrack(old); }
+    let tr = null;
+    try { tr = (await navigator.mediaDevices.getUserMedia({ video: { ...CAM(want), facingMode: { exact: want } } })).getVideoTracks()[0]; }
+    catch (e) {
+      // no facing information (computers, some phones): take the next camera in the list
+      try {
+        const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+        const next = cams[(cams.findIndex(d => d.deviceId === oldId) + 1) % cams.length];
+        tr = (await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: next.deviceId } } })).getVideoTracks()[0];
+      } catch (e2) {
+        try { tr = (await navigator.mediaDevices.getUserMedia({ video: CAM(c.facing) })).getVideoTracks()[0]; } catch (e3) { tr = null; }
+      }
+    }
+    if (this.call !== c) { if (tr) tr.stop(); return; }
+    if (tr) { c.local.addTrack(tr); if (tr.getSettings().facingMode !== c.facing) c.facing = tr.getSettings().facingMode || want; }
+    else { c.cam = false; this._sendCam(c); }
+    if (c.vTx) await c.vTx.sender.replaceTrack(tr).catch(() => {});
+    this.emit('local', c.local);
+    this._state();
+  }
+
+  _pc(c, offerer) {
     const pc = c.pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' });
     c.pendingIce = [];
-    for (const t of c.local.getTracks()) pc.addTrack(t, c.local);
+    c.remote = new MediaStream();
+    if (offerer) {
+      const a = c.local.getAudioTracks()[0], v = c.local.getVideoTracks()[0];
+      c.aTx = pc.addTransceiver(a || 'audio', { direction: 'sendrecv', streams: [c.local] });
+      if (c.video) c.vTx = pc.addTransceiver(v || 'video', { direction: 'sendrecv', streams: [c.local] });
+    }
     pc.onicecandidate = e => { if (e.candidate && this.call === c) this.core.sendTo(c.peer, { t: 'call-ice', cid: c.cid, c: e.candidate.toJSON() }); };
-    pc.ontrack = e => { c.remote = e.streams[0] || new MediaStream([e.track]); this.emit('remote', c.remote); };
+    pc.ontrack = e => {
+      const tr = e.track;
+      if (!c.remote.getTracks().includes(tr)) c.remote.addTrack(tr);
+      if (tr.kind === 'video') {
+        const upd = () => { if (this.call === c) this._remoteCam(c); };
+        tr.onmute = upd; tr.onunmute = upd; tr.onended = upd; upd();
+      }
+      this.emit('remote', c.remote);
+    };
     pc.onconnectionstatechange = () => {
       if (this.call !== c) return;
       if (pc.connectionState === 'connected' && !c.connected) { c.connected = true; c.since = Date.now(); c.step = 'live'; clearTimeout(c.timer); this._state(); }
@@ -65,12 +162,25 @@ export class Calls {
     return pc;
   }
 
+  /** Answering side: take the lines the offer brought, and send on all of them (a missing track sends nothing). */
+  async _takeOffer(c) {
+    for (const tr of c.pc.getTransceivers()) {
+      const kind = tr.receiver.track.kind;
+      if (kind === 'video' && !c.video) continue;
+      tr.direction = 'sendrecv';
+      const mine = kind === 'audio' ? c.local.getAudioTracks()[0] : c.local.getVideoTracks()[0];
+      if (mine) { await tr.sender.replaceTrack(mine); if (tr.sender.setStreams) tr.sender.setStreams(c.local); }
+      if (kind === 'audio') c.aTx = c.aTx || tr; else c.vTx = c.vTx || tr;
+    }
+  }
+
   async _signal(from, m) {
     if (!CID_RE.test(m.cid || '')) return;
     const c = this.call;
     if (m.t === 'call') {
       if (c) { if (c.cid !== m.cid) this.core.sendTo(from, { t: 'call-busy', cid: m.cid }); return; }
-      const n = this.call = { cid: m.cid, peer: from, video: !!m.video, dir: 'in', step: 'ringing', ts: Date.now(), muted: false, camOff: false };
+      const n = this.call = this._fresh({ cid: m.cid, peer: from, video: !!m.video, dir: 'in', step: 'ringing', ts: Date.now() });
+      if (typeof m.cam === 'boolean') n.peerCam = m.cam;
       n.timer = setTimeout(() => { if (this.call === n && n.step === 'ringing') this._finish('missed'); }, RING_TIMEOUT + 5000);
       this._state();
       this.emit('incoming', n);
@@ -81,8 +191,9 @@ export class Calls {
       switch (m.t) {
         case 'call-ok': {
           if (c.dir !== 'out' || c.pc) return;
+          if (typeof m.cam === 'boolean') c.peerCam = m.cam;
           c.step = 'connecting'; this._state();
-          const pc = this._pc(c);
+          const pc = this._pc(c, true);
           await pc.setLocalDescription(await pc.createOffer());
           this.core.sendTo(from, { t: 'call-sdp', cid: c.cid, d: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
           break;
@@ -94,6 +205,7 @@ export class Calls {
           await c.pc.setRemoteDescription(m.d);
           for (const ic of c.pendingIce.splice(0)) await c.pc.addIceCandidate(ic).catch(() => {});
           if (m.d.type === 'offer') {
+            await this._takeOffer(c);
             await c.pc.setLocalDescription(await c.pc.createAnswer());
             this.core.sendTo(from, { t: 'call-sdp', cid: c.cid, d: { type: c.pc.localDescription.type, sdp: c.pc.localDescription.sdp } });
           }
@@ -104,6 +216,7 @@ export class Calls {
           if (!c.pc.remoteDescription) c.pendingIce.push(m.c); else await c.pc.addIceCandidate(m.c).catch(() => {});
           break;
         }
+        case 'call-cam': this._peerCam(c, m.on); break;
         case 'call-no': this._finish(c.dir === 'out' ? 'declined' : 'failed'); break;
         case 'call-busy': this._finish('busy'); break;
         case 'call-end': this._finish(c.connected ? 'done' : (c.dir === 'in' ? 'missed' : 'failed')); break;

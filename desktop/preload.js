@@ -39,4 +39,15 @@ contextBridge.exposeInMainWorld('sharikNative', {
   },
   attention: (title, body) => ipcRenderer.send('ui:attention', title, body),
   focus: () => ipcRenderer.send('ui:focus'),
+  // the call alert comes to the front, over other windows, while it rings
+  callUi: s => ipcRenderer.send('ui:call', s ? { step: String(s.step), dir: String(s.dir) } : null),
+  lang: l => ipcRenderer.send('ui:lang', String(l)),
+  background: {
+    status: () => ipcRenderer.invoke('bg:status'),
+    set: (k, v) => ipcRenderer.invoke('bg:set', String(k), !!v),
+  },
+  share: {
+    installer: () => ipcRenderer.invoke('share:installer'),
+    text: t => ipcRenderer.invoke('share:text', String(t).slice(0, 4000)),
+  },
 });
