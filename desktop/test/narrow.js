@@ -35,9 +35,9 @@ const overflow = page => page.evaluate(() => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sharik-narrow-'));
   const A = await launch('a', path.join(base, 'a')), B = await launch('b', path.join(base, 'b'));
   try {
-    await onboard(A, 'صالح'); await onboard(B, 'Gnutux');
+    await onboard(A, 'صالح'); await onboard(B, 'TestB-7q');
     await A.page.click('.me .iconbtn.primary');
-    const btn = A.page.locator('.dev', { hasText: 'Gnutux' }).locator('button'); await btn.waitFor({ timeout: 20000 }); await btn.click();
+    const btn = A.page.locator('.dev', { hasText: 'TestB-7q' }).locator('button'); await btn.waitFor({ timeout: 20000 }); await btn.click();
     await Promise.all([A.page.waitForSelector('#paircode', { timeout: 20000 }), B.page.waitForSelector('#paircode', { timeout: 20000 })]);
     await A.page.click('#pairok'); await B.page.click('#pairok');
     await A.page.waitForSelector('.head'); await B.page.waitForSelector('.head');
@@ -62,7 +62,7 @@ const overflow = page => page.evaluate(() => {
       settings: () => A.page.click('button.chip:last-of-type'),
       add: () => A.page.click('.me .iconbtn.primary'),
       group: () => A.page.click('.me .iconbtn:not(.primary)'),
-      info: async () => { await A.page.locator('.row', { hasText: 'Gnutux' }).first().click(); await A.page.waitForSelector('.head'); await A.page.click('.head .mid'); },
+      info: async () => { await A.page.locator('.row', { hasText: 'TestB-7q' }).first().click(); await A.page.waitForSelector('.head'); await A.page.click('.head .mid'); },
     };
     for (const [name, open] of Object.entries(dialogs)) {
       await open(); await A.page.waitForSelector('.dialog', { timeout: 5000 }); await A.page.waitForTimeout(350);

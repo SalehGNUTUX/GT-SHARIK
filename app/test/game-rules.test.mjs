@@ -1,0 +1,75 @@
+// The rules of the games: random games played to the end on every board, moves that must be refused,
+// and known positions (fool's mate, castling, en passant, promotion, stalemate, repetition).
+// node app/test/game-rules.test.mjs
+const { GAMES } = await import(new URL('../js/game-rules.js', import.meta.url));
+let fails = 0; const ok = (l, c, x = '') => { if (!c) { fails++; console.log('FAIL', l, x); } };
+function legal(g, s) {
+  const out = [];
+  if (g === 'ttt') for (let i = 0; i < 9; i++) out.push({ i });
+  if (g === 'c4') for (let c = 0; c < 7; c++) out.push({ c });
+  if (g === 'dots') { for (let r = 0; r <= s.N; r++) for (let c = 0; c < s.N; c++) out.push({ k: 'h', r, c }); for (let r = 0; r < s.N; r++) for (let c = 0; c <= s.N; c++) out.push({ k: 'v', r, c }); }
+  if (g === 'dama' || g === 'chess') for (let f = 0; f < 64; f++) for (const x of GAMES[g].targets(s, f)) {
+    const promo = g === 'chess' && s.b[f].t === 'p' && (x.t < 8 || x.t >= 56);
+    out.push(promo ? { f, t: x.t, pr: 'qrbn'[Math.floor(Math.random() * 4)] } : { f, t: x.t });
+  }
+  if (g === 'odd') for (let i = -1; i < s.q.n; i++) out.push({ i });
+  return out.filter(m => GAMES[g].move(s, s.turn, m));
+}
+const tally = {};
+for (const g of Object.keys(GAMES)) for (let k = 0; k < (g === 'chess' ? 20 : 150); k++) {
+  let s = GAMES[g].init({ size: [3, 4, 5][k % 3], diff: ['easy', 'medium', 'hard'][k % 3] }, k % 2, 'seed' + k), plies = 0;
+  ok(g + ' first player', s.turn === k % 2);
+  while (!s.over && plies < 3000) {
+    const ms = legal(g, s); ok(g + ' has a move', ms.length > 0); if (!ms.length) break;
+    const m = ms[Math.floor(Math.random() * ms.length)];
+    ok(g + ' wrong player refused', GAMES[g].move(s, 1 - s.turn, m) === null);
+    s = GAMES[g].move(s, s.turn, m); plies++;
+  }
+  ok(g + ' ends', s.over); tally[g + ':' + (s.why || s.winner)] = (tally[g + ':' + (s.why || s.winner)] || 0) + 1;
+  ok(g + ' no move after end', legal(g, s).length === 0);
+}
+for (const g of Object.keys(GAMES)) { const s = GAMES[g].init({}, 0, 'x');
+  for (const m of [null, {}, { i: 99 }, { i: '1' }, { c: 7 }, { c: 1.5 }, { f: 0, t: 99 }, { f: 40, t: 24 }, { i: 1e9 }, { c: NaN }, { f: 52, t: 36, pr: 'q' }, { f: 63, t: 62 }])
+    ok(g + ' junk ' + JSON.stringify(m), GAMES[g].move(s, 0, m) === null); }
+const C = GAMES.chess, sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
+const play = (s, list) => { for (const mv of list) { const [f, t, pr] = mv.split(/-|=/); const n = C.move(s, s.turn, { f: sq(f), t: sq(t), ...(pr ? { pr } : {}) }); if (!n) return { bad: mv, s }; s = n; } return s; };
+let s = play(C.init({}, 1), ['f2-f3', 'e7-e5', 'g2-g4', 'd8-h4']);
+ok('chess fool\'s mate: black (player 0) wins', s.over && s.why === 'mate' && s.winner === 0, JSON.stringify([s.bad, s.why, s.winner]));
+ok('chess: first player is white', C.init({}, 1).turn === 1 && C.init({}, 1).white === 1);
+s = play(C.init({}, 0), ['e2-e4', 'e7-e5', 'g1-f3', 'b8-c6', 'f1-c4', 'g8-f6', 'e1-g1']);
+ok('chess castling king side', !s.bad && s.b[sq('g1')].t === 'k' && s.b[sq('f1')].t === 'r' && !s.cs[0][0] && !s.cs[0][1], s.bad);
+s = play(C.init({}, 0), ['e2-e4', 'f7-f5', 'e4-f5', 'g7-g6', 'f5-g6', 'f8-h6', 'g6-h7', 'g8-f6', 'g1-f3', 'e8-f8']);
+ok('setup', !s.bad, s.bad);
+s = play(C.init({}, 0), ['e2-e4', 'e7-e5', 'f1-c4', 'd8-h4', 'g1-f3', 'h4-f2']);
+ok('chess: queen takes f2 is check', !s.bad && s.check, s.bad);
+s = play(C.init({}, 0), ['e2-e4', 'e7-e5', 'g1-f3', 'd7-d6', 'f1-c4', 'c8-g4', 'h2-h3', 'g4-h5', 'd2-d3', 'h5-f3', 'd1-f3', 'f8-e7', 'e1-e2', 'g8-f6', 'e2-e1']);
+ok('setup 2', !s.bad, s.bad);
+ok('chess: no castling after the king moved', C.move(s, s.turn, { f: sq('e8'), t: sq('g8') }) && !C.targets(play(s, ['e8-g8']), sq('e1')).some(x => x.t === sq('g1')));
+s = play(C.init({}, 0), ['e2-e4', 'a7-a6', 'e4-e5', 'd7-d5', 'e5-d6']);
+ok('chess en passant', !s.bad && !s.b[sq('d5')] && s.b[sq('d6')].t === 'p', s.bad);
+s = play(C.init({}, 0), ['e2-e4', 'a7-a6', 'e4-e5', 'd7-d5', 'h2-h3', 'h7-h6']);
+ok('chess: en passant only right away', play(s, ['e5-d6']).bad === 'e5-d6');
+s = play(C.init({}, 0), ['h2-h4', 'g7-g5', 'h4-g5', 'f8-g7', 'g5-g6', 'e7-e6', 'g6-h7', 'e8-e7']);
+ok('setup 3', !s.bad, s.bad);
+ok('chess promotion needs a piece', C.move(s, s.turn, { f: sq('h7'), t: sq('g8') }) === null);
+const pr = C.move(s, s.turn, { f: sq('h7'), t: sq('g8'), pr: 'n' }); ok('chess promotion to a knight', pr && pr.b[sq('g8')].t === 'n');
+ok('chess: a pawn may not be promoted to a king', C.move(s, s.turn, { f: sq('h7'), t: sq('g8'), pr: 'k' }) === null);
+// castling through check: white rook... build: black bishop on c5 attacks f2? test via custom board
+s = C.init({}, 0); s.b = Array(64).fill(null); s.b[sq('e1')] = { p: 0, t: 'k' }; s.b[sq('h1')] = { p: 0, t: 'r' }; s.b[sq('e8')] = { p: 1, t: 'k' }; s.b[sq('f8')] = { p: 1, t: 'r' };
+ok('chess: no castling through check', !C.targets(s, sq('e1')).some(x => x.t === sq('g1')));
+s.b[sq('f8')] = null; s.b[sq('a8')] = { p: 1, t: 'r' };
+ok('chess: castling allowed when safe', C.targets(s, sq('e1')).some(x => x.t === sq('g1')));
+// stalemate: black king a8, white queen c7... white to move Qc7 → stalemate? setup: white K c6? K b6 and Q c7 vs black Ka8 is stalemate.
+s = C.init({}, 0); s.b = Array(64).fill(null); s.b[sq('a8')] = { p: 1, t: 'k' }; s.b[sq('b6')] = { p: 0, t: 'k' }; s.b[sq('d7')] = { p: 0, t: 'q' }; s.cs = [[false, false], [false, false]];
+let st = C.move(s, 0, { f: sq('d7'), t: sq('c7') }); ok('chess stalemate is a draw', st && st.over && st.winner === -1 && st.why === 'stalemate', st && st.why);
+// repetition
+s = play(C.init({}, 0), ['g1-f3', 'g8-f6', 'f3-g1', 'f6-g8', 'g1-f3', 'g8-f6', 'f3-g1', 'f6-g8']);
+ok('chess threefold repetition', s.over && s.why === 'repeat', JSON.stringify([s.bad, s.why]));
+// odd: same seed → same pictures, a hit scores
+const O = GAMES.odd; const a = O.init({ diff: 'hard' }, 0, 'abc'), b = O.init({ diff: 'hard' }, 0, 'abc'), c = O.init({ diff: 'hard' }, 0, 'abd');
+ok('odd: same seed same picture', JSON.stringify(a.q) === JSON.stringify(b.q));
+let diffSeen = false; for (let k = 0; k < 20; k++) if (JSON.stringify(O.init({}, 0, 's' + k).q) !== JSON.stringify(O.init({}, 0, 't' + k).q)) diffSeen = true; ok('odd: seeds change the pictures', diffSeen);
+const h = O.move(a, 0, { i: a.q.at }); ok('odd hit scores and passes the turn', h.pts[0] === 1 && h.turn === 1 && h.last.hit);
+const mi = O.move(a, 0, { i: -1 }); ok('odd timeout scores nothing', mi.pts[0] === 0 && mi.turn === 1);
+ok('odd: different difficulty sizes', O.init({ diff: 'easy' }, 0, 'q').q.n === 9 && O.init({ diff: 'hard' }, 0, 'q').q.n === 25 && O.init({ diff: 'zzz' }, 0, 'q').q.n === 16);
+console.log(JSON.stringify(tally)); console.log(fails ? fails + " FAILED" : "ALL OK"); process.exit(fails ? 1 : 0);

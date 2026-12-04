@@ -609,6 +609,7 @@ export class Core {
         return;
       default:
         if (m.t.startsWith('call')) this.emit('signal', from, m);
+        else if (m.t.startsWith('game-') && this.contacts.has(from)) this.emit('game', from, m);
     }
   }
 
@@ -712,6 +713,13 @@ export class Core {
       out.push({ id: g.id, type: 'group', name: g.name, last, unread: count.get(g.id) || 0, ts: last ? last.ts : g.created });
     }
     return out.sort((a, b) => b.ts - a.ts);
+  }
+
+  /** A finished game, in the chat: what was played and the score, kept on this device only. */
+  async logGame(peerId, game) {
+    const m = { id: C.randomId(), chat: peerId, from: game.me === 0 ? this.myId : peerId, ts: game.ts || Date.now(), kind: 'game', game, state: 'read' };
+    await S.messages.put(m);
+    this.emit('message', m, false);
   }
 
   async logCall(peerId, call) {
