@@ -723,16 +723,16 @@ const SECTION_BODY = {
         if (sounds.customName(kind)) opts.push(['custom', t('toneCustom', sounds.customName(kind))]);
         for (const [v, label] of opts) {
           const row = h('div', { class: 'tone' + (cur === v ? ' sel' : '') },
-            h('label', {}, h('input', { type: 'radio', name: 'tone-' + kind, value: v, checked: cur === v, onchange: () => { sounds.setChoice(kind, v); draw(); sounds.play(kind, v, false); } }),
+            h('label', {}, h('input', { type: 'radio', name: 'tone-' + kind, value: v, checked: cur === v, onchange: () => { sounds.setChoice(kind, v); draw(); sounds.play(kind, v, false, true); } }),
               h('span', { dir: 'auto', text: label })),
-            v === 'none' ? null : h('button', { class: 'iconbtn', title: t('preview'), 'aria-label': t('preview') + ' ' + label, onclick: () => sounds.play(kind, v, false) }, icon('play')));
+            v === 'none' ? null : h('button', { class: 'iconbtn', title: t('preview'), 'aria-label': t('preview') + ' ' + label, onclick: () => sounds.play(kind, v, false, true) }, icon('play')));
           box.append(row);
         }
         const picks = h('div', { class: 'picks' });
         if (phone) picks.append(h('button', { class: 'btn', onclick: async () => { if (await sounds.pickOnPhone(kind, 'system')) draw(); } }, icon('music'), t('toneFromPhone')));
         const fileIn = h('input', { type: 'file', accept: 'audio/*', class: 'hidden', onchange: async e => {
           const f = e.target.files[0]; e.target.value = '';
-          try { await sounds.keepCustom(kind, f); draw(); sounds.play(kind, 'custom', false); }
+          try { await sounds.keepCustom(kind, f); draw(); sounds.play(kind, 'custom', false, true); }
           catch (err) { toast(t(err.message === 'too-big' ? 'toneTooBig' : 'toneNotAudio')); }
         } });
         picks.append(h('button', { class: 'btn', onclick: async () => {
@@ -762,7 +762,7 @@ const SECTION_BODY = {
           const ok = !!st[k];
           box.append(h('div', { class: 'perm' + (ok ? ' ok' : '') }, h('span', { class: 'pi' }, icon(ok ? 'circleCheck' : 'warn')),
             h('div', { class: 'pt' }, h('b', { text: t(title) }), h('span', { text: t(hint) })),
-            ok ? h('span', { class: 'okl', text: t('bgAllowed') }) : h('button', { class: 'btn gold', 'data-perm': k, onclick: () => native.background.ask(k) }, t('bgAllow'))));
+            ok ? h('span', { class: 'okl', text: t('bgAllowed') }) : h('button', { class: 'btn gold', 'data-perm': k, onclick: async () => { await native.background.ask(k); draw(); } }, t('bgAllow'))));
         }
       } else {
         for (const [k, title, hint] of [['tray', 'bgTray', 'bgTrayHint'], ['autostart', 'bgAutostart', 'bgAutostartHint']]) {

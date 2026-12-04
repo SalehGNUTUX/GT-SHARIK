@@ -9,6 +9,10 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.media.RingtoneManager
+import java.io.File
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -19,6 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
+    companion object { const val MAX_TONE = 8L * 1024 * 1024 }
 
     private var pendingPerm: PermissionRequest? = null
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -32,6 +37,16 @@ class MainActivity : ComponentActivity() {
         cb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data))
     }
     private val notifLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    // ringtone pickers and Android's settings pages: one at a time, the answer goes back to the page
+    private var resultCb: ((Intent?) -> Unit)? = null
+    private val resultLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val cb = resultCb; resultCb = null
+        cb?.invoke(if (r.resultCode == RESULT_OK) r.data else null)
+    }
+    private fun launch(i: Intent, cb: (Intent?) -> Unit) {
+        resultCb?.invoke(null); resultCb = cb
+        try { resultLauncher.launch(i) } catch (e: Exception) { resultCb = null; cb(null) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,11 +57,90 @@ class MainActivity : ComponentActivity() {
             return
         }
         setContentView(Engine.attach(this))
+        setCallMode(Engine.inCall)
         KeepAliveService.start(this)
         if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { Engine.back { handled -> if (!handled) moveTaskToBack(true) } }
         })
+        callFrom(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); callFrom(intent) }
+
+    /** "Answer" / "Answer with camera" pressed in the call notification. */
+    private fun callFrom(i: Intent?) {
+        val action = i?.getStringExtra(Notifier.EXTRA_CALL) ?: return
+        i.removeExtra(Notifier.EXTRA_CALL)
+        Engine.callAction(action)
+    }
+
+    /**
+     * Over the lock screen only while a call rings or is in progress: at any other time the phone's lock
+     * protects the conversations as usual.
+     */
+    fun setCallMode(on: Boolean) {
+        setShowWhenLocked(on)
+        setTurnScreenOn(on)
+    }
+
+    /** A ringtone from the phone's own list ("system") or any sound file ("file", copied into the app). */
+    fun pickTone(kind: String, from: String, done: (String?, String) -> Unit) {
+        val call = kind == "call"
+        if (from == "system") {
+            val type = if (call) RingtoneManager.TYPE_RINGTONE else RingtoneManager.TYPE_NOTIFICATION
+            val i = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, type)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            launch(i) { data ->
+                @Suppress("DEPRECATION") val u = data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+                if (u == null) done(null, "") else {
+                    val name = runCatching { RingtoneManager.getRingtone(this, u)?.getTitle(this) }.getOrNull() ?: "♪"
+                    done(u.toString(), name.take(60))
+                }
+            }
+        } else {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*")
+            launch(i) { data ->
+                val u = data?.data ?: return@launch done(null, "")
+                // a copy in the app's private folder: still rings if the file is moved, and no lasting access to the user's files
+                Thread {
+                    val r = runCatching {
+                        var name = "♪"; var size = -1L
+                        contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) { name = c.getString(0) ?: name; if (!c.isNull(1)) size = c.getLong(1) }
+                        }
+                        val type = contentResolver.getType(u) ?: ""
+                        require(type.startsWith("audio/") || type == "application/ogg") { "not audio" }
+                        require(size in 0..MAX_TONE) { "too big" }
+                        val dest = File(filesDir, "tone-$kind")
+                        contentResolver.openInputStream(u)!!.use { inp -> dest.outputStream().use { out ->
+                            val buf = ByteArray(65536); var total = 0L
+                            while (true) { val n = inp.read(buf); if (n < 0) break; total += n; require(total <= MAX_TONE) { "too big" }; out.write(buf, 0, n) }
+                        } }
+                        "file:" + dest.path to name.take(60)
+                    }.getOrNull()
+                    runOnUiThread { if (r == null) done(null, "") else done(r.first, r.second) }
+                }.start()
+            }
+        }
+    }
+
+    /** Opens Android's own page for one background permission; [done] when the user comes back. */
+    fun askBackground(what: String, done: () -> Unit) {
+        val pkg = Uri.parse("package:$packageName")
+        val i = when (what) {
+            "battery" -> @Suppress("BatteryLife") Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
+            "fullScreen" -> if (Build.VERSION.SDK_INT >= 34) Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg) else null
+            "notifications" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            else -> null
+        } ?: return done()
+        launch(i) { done() }
+    }
+
+    fun share(i: Intent) {
+        runCatching { startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
     }
 
     override fun onResume() { super.onResume(); Engine.foreground = true; Notifier.clear(this) }

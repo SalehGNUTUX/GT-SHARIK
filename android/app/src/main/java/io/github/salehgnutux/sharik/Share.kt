@@ -24,6 +24,7 @@ object Share {
     fun apkIntent(uri: android.net.Uri, text: String): Intent = Intent(Intent.ACTION_SEND).apply {
         type = "application/vnd.android.package-archive"
         putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = android.content.ClipData.newRawUri("", uri)
         putExtra(Intent.EXTRA_SUBJECT, "GT-SHARIK")
         putExtra(Intent.EXTRA_TEXT, text.take(4000))
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

@@ -149,6 +149,8 @@ object Engine {
         w.evaluateJavascript("(window.__sharikBack ? window.__sharikBack() : false)") { r -> done(r == "true") }
     }
 
+    private val KINDS = setOf("call", "msg")
+
     /** Answer / decline pressed in the call notification. */
     fun callAction(action: String) {
         if (action !in setOf("accept", "acceptVideo", "decline")) return
@@ -208,24 +210,26 @@ object Engine {
                     activity?.setCallMode(inCall)
                     if (o == null) releaseLocks()
                 }
-                "sndPlay" -> ringer.play(a.optString(0), a.optString(1), a.optBoolean(2), a.optBoolean(3))
+                "sndPlay" -> { val k = a.optString(0); if (k in KINDS) ringer.play(k, a.optString(1), a.optBoolean(2), a.optBoolean(3)) }
                 "sndStop" -> ringer.stop(a.optString(0))
-                "sndSet" -> ringer.set(a.optString(0), a.optString(1))
+                "sndSet" -> { val k = a.optString(0); if (k in KINDS || k == "vibrate") ringer.set(k, a.optString(1).take(16)) }
                 "sndPick" -> {
                     val kind = a.optString(0)
+                    if (kind !in KINDS) return fail(id, "kind")
                     val act = activity ?: return fail(id, "no window")
                     act.pickTone(kind, a.optString(1)) { uri, name ->
                         if (uri != null) { ringer.setCustom(kind, uri, name); answer(id, JSONObject().put("name", name)) } else answer(id, null)
                     }
                 }
                 "bgStatus" -> answer(id, JSONObject().put("battery", Background.battery(app)).put("fullScreen", Notifier.canFullScreen(app)).put("notifications", Notifier.enabled(app)))
-                "bgAsk" -> { activity?.askBackground(a.optString(0)); answer(id, null) }
+                "bgAsk" -> { val act = activity ?: return answer(id, null); act.askBackground(a.optString(0)) { answer(id, null) } }
                 "shareInstaller" -> {
                     val text = a.optString(0)
                     io.execute { call(id) { val u = Share.prepareApk(app); main.post { activity?.share(Share.apkIntent(u, text)) }; "shared" } }
                 }
                 "shareText" -> { activity?.share(Share.textIntent(a.optString(0))); answer(id, "shared") }
                 "focus" -> {}
+                "lang" -> {}
                 "callAudio" -> callAudio(a.optBoolean(0), a.optBoolean(1))
                 "updCheck" -> io.execute { call(id) { Updater.check(app) } }
                 "updInstall" -> io.execute { call(id) { Updater.install(app) { p -> main.post { proxy?.postMessage(JSONObject().put("ev", "updProgress").put("p", p).toString()) } } } }

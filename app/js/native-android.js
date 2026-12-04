@@ -66,6 +66,25 @@
     },
     attention: function (title, body, kind) { send('attention', title, body, kind || ''); },
     focus: function () { send('focus'); },
-    callAudio: function (active, video) { send('callAudio', !!active, !!video); },
+    callAudio: function (active, speaker) { send('callAudio', !!active, !!speaker); },
+    lang: function () {},
+    // ringtones: played by the phone itself (screen off, silent / vibrate mode respected)
+    sound: {
+      play: function (kind, tone, loop, preview) { send('sndPlay', kind, tone, !!loop, !!preview); },
+      stop: function (kind) { send('sndStop', kind); },
+      set: function (k, v) { send('sndSet', k, String(v)); },
+      pick: function (kind, from) { return call('sndPick', kind, from); },
+    },
+    // Android's call alert, with answer / decline (and "answer with camera") buttons
+    incomingCall: function (o) { send('incomingCall', o); },
+    callUi: function (o) { send('callUi', o || null); },
+    background: {
+      status: function () { return call('bgStatus'); },
+      ask: function (k) { return call('bgAsk', k); },
+    },
+    share: {
+      installer: function (text) { return call('shareInstaller', text); },
+      text: function (text) { return call('shareText', text); },
+    },
   };
 })();
