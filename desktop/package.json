@@ -1,7 +1,7 @@
 {
   "name": "gt-sharik",
   "productName": "GT-SHARIK",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "شارك — GT-SHARIK: family messenger and file sharing on the local network",
   "homepage": "https://salehgnutux.github.io/GT-SHARIK/",
   "author": {
@@ -33,7 +33,19 @@
       "executableName": "gt-sharik",
       "synopsis": "شارك — family messenger on the local network",
       "maintainer": "GNUTUX <gnutux.arabic@gmail.com>",
-      "syncDesktopName": true
+      "syncDesktopName": true,
+      "desktop": {
+        "entry": {
+          "Name": "Sharik",
+          "Name[ar]": "شارك",
+          "GenericName": "Family messenger",
+          "GenericName[ar]": "مراسلة عائلية",
+          "Comment": "Sharik (GT-SHARIK): messages, calls and files on your home network only",
+          "Comment[ar]": "شارك (GT-SHARIK): رسائل ومكالمات وملفات على شبكة بيتك فقط",
+          "Keywords": "messenger;chat;call;family;LAN;GT-SHARIK;",
+          "Keywords[ar]": "مراسلة;محادثة;مكالمة;عائلة;شارك;GT-SHARIK;"
+        }
+      }
     },
     "deb": {
       "depends": [

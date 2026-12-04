@@ -164,11 +164,13 @@ input, textarea { font: inherit; color: inherit; }
 /* ---------------------------------------------------------------- dialogs */
 .overlay { position: fixed; inset: 0; background: rgba(2,8,23,.6); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 50; padding: 1rem; animation: fade .15s; }
 @keyframes fade { from { opacity: 0; } }
-.dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); width: min(460px, 100%); max-height: calc(100vh - 2rem); display: flex; flex-direction: column; animation: pop .18s; }
+.dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); width: min(460px, 100%); min-width: 0; max-width: 100%; max-height: calc(100vh - 2rem); display: flex; flex-direction: column; animation: pop .18s; }
 @keyframes pop { from { transform: scale(.96); opacity: 0; } }
 .dialog > header { display: flex; align-items: center; gap: .5rem; padding: .9rem 1rem .5rem; }
 .dialog > header b { flex: 1; font-size: 1.1rem; }
-.dialog > .content { padding: .3rem 1.1rem 1rem; overflow-y: auto; }
+.dialog > .content { padding: .3rem 1.1rem 1rem; overflow-y: auto; overflow-x: hidden; min-width: 0; }
+/* a long word (a fingerprint, a link) in any text of a window wraps instead of widening it */
+.dialog > .content * { overflow-wrap: anywhere; }
 .dialog > footer { display: flex; gap: .5rem; justify-content: flex-end; padding: .7rem 1rem 1rem; flex-wrap: wrap; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; padding: .6rem 1.1rem; border-radius: 12px; font-weight: 700; border: 1px solid var(--line); background: var(--panel2); }
 .btn:hover { border-color: var(--accent); }
@@ -278,7 +280,7 @@ input, textarea { font: inherit; color: inherit; }
   .chip .txt { display: none; }
 }
 .seg + .seg { margin-top: .4rem; }
-.notes { white-space: pre-wrap; font: inherit; font-size: .85rem; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; max-height: 220px; overflow-y: auto; margin: .5rem 0; }
+.notes { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; font: inherit; font-size: .85rem; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; max-height: 220px; overflow-y: auto; margin: .5rem 0; }
 .dialog .prog { background: var(--line); height: 8px; margin: .6rem 0; }
 
 /* nothing may make the page wider than the screen */
