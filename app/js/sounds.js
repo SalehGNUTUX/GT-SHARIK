@@ -32,10 +32,10 @@ export function setChoice(kind, v, name) {
 export const file = (kind, tone) => `sounds/${kind === 'call' ? 'ring' : 'msg'}-${tone}.ogg`;
 
 /** Plays the chosen sound (or `tone`, for a preview). Calls loop until stop('call'). */
-export async function play(kind, tone = choice(kind), loop = kind === 'call') {
+export async function play(kind, tone = choice(kind), loop = kind === 'call', preview = false) {
   stop(kind);
   if (tone === 'none') return;
-  if (phone()) { native.sound.play(kind, tone, !!loop); return; }
+  if (phone()) { native.sound.play(kind, tone, !!loop, preview); return; }
   let src = file(kind, (kind === 'call' ? RINGS : MSGS).includes(tone) ? tone : (kind === 'call' ? 'oud' : 'ding'));
   if (tone === 'custom') {
     const c = await S.blobs.get('tone-' + kind).catch(() => null);

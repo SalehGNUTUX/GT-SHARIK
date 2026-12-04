@@ -33,6 +33,8 @@ const START_HIDDEN = process.argv.includes('--hidden');   // started with the co
 let win = null;
 let network = null;
 let tray = null;
+// app/mark.png travels inside the package (build/ does not)
+const ICON = path.join(__dirname, 'app', 'mark.png');
 let quitting = false;
 let uiLang = 'ar';
 
@@ -65,7 +67,7 @@ function buildTray() {
   if (!prefs.tray) { if (tray) { tray.destroy(); tray = null; } return; }
   const L = TRAY_TEXT[uiLang] || TRAY_TEXT.ar;
   if (!tray) {
-    const img = nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: 24, height: 24 });
+    const img = nativeImage.createFromPath(ICON).resize({ width: 24, height: 24 });
     tray = new Tray(img);
     tray.on('click', showWindow);
   }
@@ -163,7 +165,7 @@ function setupIpc() {
     if (!win.isFocused()) {
       win.flashFrame(true);
       if (Notification.isSupported()) {
-        const n = new Notification({ title: String(title).slice(0, 80), body: String(body).slice(0, 200), icon: path.join(__dirname, 'build', 'icon.png'), silent: false });
+        const n = new Notification({ title: String(title).slice(0, 80), body: String(body).slice(0, 200), icon: ICON, silent: false });
         n.on('click', () => { win.show(); win.focus(); });
         n.show();
       }
@@ -199,7 +201,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1100, height: 760, minWidth: 380, minHeight: 520,
     title: 'شارك — GT-SHARIK' + (profile ? ` (${profile})` : ''),
-    icon: path.join(__dirname, 'build', 'icon.png'),
+    icon: ICON,
     backgroundColor: '#081733',
     autoHideMenuBar: true,
     webPreferences: {

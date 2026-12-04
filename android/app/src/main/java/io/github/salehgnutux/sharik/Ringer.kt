@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
@@ -20,6 +21,7 @@ import android.os.VibratorManager
 class Ringer(private val ctx: Context) {
     private val prefs = ctx.getSharedPreferences("sounds", Context.MODE_PRIVATE)
     private val players = HashMap<String, MediaPlayer>()
+    private val tones = HashMap<String, Ringtone>()
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private val vibrator: Vibrator = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(VibratorManager::class.java).defaultVibrator
         else @Suppress("DEPRECATION") ctx.getSystemService(Vibrator::class.java)
@@ -42,14 +44,22 @@ class Ringer(private val ctx: Context) {
         val attrs = AudioAttributes.Builder()
             .setUsage(if (call) AudioAttributes.USAGE_NOTIFICATION_RINGTONE else AudioAttributes.USAGE_NOTIFICATION_EVENT)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        // the phone's own tones are played by Android's ringtone player (it may read them; this app may not)
+        val custom = prefs.getString("uri.$kind", null)
+        val phoneTone = when { tone == "system" -> systemUri(call); tone == "custom" && custom != null && !custom.startsWith("file:") -> Uri.parse(custom); else -> null }
+        if (phoneTone != null) {
+            val r = RingtoneManager.getRingtone(ctx, phoneTone)
+            if (r != null) { r.audioAttributes = attrs; r.isLooping = loop; r.play(); tones[kind] = r; return }
+            if (tone == "system") return
+        }
         val mp = MediaPlayer()
         try {
             mp.setAudioAttributes(attrs)
             when {
-                tone == "system" -> mp.setDataSource(ctx, systemUri(call) ?: return mp.release())
+                tone == "system" -> return mp.release()
                 tone == "custom" -> {
-                    val u = prefs.getString("uri.$kind", null)
-                    if (u != null) mp.setDataSource(ctx, Uri.parse(u)) else appTone(mp, call, if (call) "oud" else "ding")
+                    val f = custom?.removePrefix("file:")?.let { java.io.File(it) }
+                    if (f != null && f.isFile) mp.setDataSource(f.path) else appTone(mp, call, if (call) "oud" else "ding")
                 }
                 ok(tone) -> appTone(mp, call, tone)
                 else -> return mp.release()
@@ -84,8 +94,9 @@ class Ringer(private val ctx: Context) {
 
     fun stop(kind: String) {
         players.remove(kind)?.let { runCatching { it.stop() }; it.release() }
+        tones.remove(kind)?.let { runCatching { it.stop() } }
         if (kind == "call") vibrator.cancel()
     }
 
-    fun stopAll() { players.keys.toList().forEach { stop(it) }; vibrator.cancel() }
+    fun stopAll() { (players.keys + tones.keys).toList().forEach { stop(it) }; vibrator.cancel() }
 }
