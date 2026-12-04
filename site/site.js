@@ -16,6 +16,10 @@
   h.dataset.theme = theme; h.lang = lang; h.dir = lang === 'ar' ? 'rtl' : 'ltr';
   document.addEventListener('DOMContentLoaded', function () {
     apply();
+    // on the Codeberg copy of the site, downloads come from Codeberg too
+    if (/\.codeberg\.page$/.test(location.hostname)) document.querySelectorAll('a[href^="https://github.com/SalehGNUTUX/GT-SHARIK/releases"]').forEach(function (a) {
+      a.href = a.href.replace('https://github.com/SalehGNUTUX/GT-SHARIK', 'https://codeberg.org/gnutux/GT-SHARIK');
+    });
     document.getElementById('langBtn').onclick = function () { lang = lang === 'ar' ? 'en' : 'ar'; set('lang', lang); apply(); };
     document.getElementById('themeBtn').onclick = function () { theme = theme === 'dark' ? 'light' : 'dark'; set('theme', theme); apply(); };
   });

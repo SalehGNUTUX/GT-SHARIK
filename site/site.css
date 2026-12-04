@@ -53,6 +53,27 @@ ol.steps li::before { content: counter(s); flex: none; width: 30px; height: 30px
 .dlcard .ic { width: 28px; height: 28px; color: #fbbf24; margin-bottom: .3rem; }
 .dlcard b { font-size: 1.15rem; }
 .dlcard span { color: #d6e4fb; font-size: .9rem; }
+div.dlcard { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+div.dlcard > span { color: var(--muted); }
+div.dlcard > b span { color: var(--text); }
+.dl { align-items: start; }
+.pkg .pn b { color: #fff; }
+.pkg .pn small { overflow-wrap: anywhere; }
+.pkgs { display: flex; flex-direction: column; gap: .5rem; margin-top: .7rem; }
+.pkg { display: flex; align-items: center; gap: .7rem; padding: .65rem .85rem; border-radius: 12px; background: linear-gradient(135deg, var(--accent2), #0b3b7a); color: #fff; text-decoration: none; min-width: 0; }
+.pkg:hover { filter: brightness(1.12); }
+.pkg .logo { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 10px; background: #fff; }
+.pkg .logo .ic.sm { width: 24px; height: 24px; margin: 0; }
+.pkg.debian .logo .ic { color: #d70a53; }
+.pkg.fedora .logo .ic { color: #51a2da; }
+.pkg.linux .logo .ic { color: #1f2937; }
+.pkg.android .logo .ic { color: #3ddc84; }
+.pkg .pn { display: flex; flex-direction: column; min-width: 0; }
+.pkg .pn b { font-size: .95rem; }
+.pkg .pn small { color: #d6e4fb; font-size: .78rem; overflow-wrap: anywhere; text-align: start; }
+.ctas.center { justify-content: center; }
+/* Font Awesome Free brand logos (CC BY 4.0); the names and logos belong to their projects */
+.cta.ghost.rel { color: var(--text); border-color: var(--border); background: var(--card); margin-top: .4rem; }
 .dlcard.soon { background: var(--card); color: var(--text); border: 1px dashed var(--border); box-shadow: none; }
 .dlcard.soon span { color: var(--muted); }
 .note { color: var(--muted); font-size: .92rem; margin-top: .8rem; }
