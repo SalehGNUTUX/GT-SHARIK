@@ -21,6 +21,11 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Wi-Fi and CPU stay awake with the screen off; the screen turns off at the ear during a call -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- a short wake-up every minute, even with the phone idle: frozen apps are woken to receive (see Wake.kt) -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- back by itself after the phone restarts, if it was running -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- the user may leave Sharik out of battery saving (Android asks them) -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -79,6 +84,13 @@
                 android:value="Local-network family messenger: keeps the encrypted LAN connections open so messages and calls from family devices arrive." />
         </service>
         <receiver android:name=".CallActionReceiver" android:exported="false" />
+        <receiver android:name=".WakeReceiver" android:exported="false" />
+        <receiver android:name=".BootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- only the copy of the APK made for "share the app" -->
         <provider
             android:name="androidx.core.content.FileProvider"
