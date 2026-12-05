@@ -194,6 +194,9 @@ class LanNet(private val events: (JSONObject) -> Unit) {
         }
     }
 
+    /** Announce now and ask the others to answer (after the app was frozen or asleep). */
+    fun nudge() { thread(isDaemon = true) { announce(true) } }
+
     fun updateInfo(i: JSONObject) { info = i; thread(isDaemon = true) { announce(false) } }
 
     private val joined = mutableSetOf<String>()

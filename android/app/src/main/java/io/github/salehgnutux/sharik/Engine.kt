@@ -113,7 +113,7 @@ object Engine {
             if (screenOffAt > 0) nativeBeats++
             // a beat that comes far too late: the system froze Sharik (or put the processor to sleep) meanwhile
             val now = android.os.SystemClock.elapsedRealtime(); val gap = now - last; last = now
-            if (gap > TICK_MS * 4) noteFreeze(gap)
+            if (gap > TICK_MS * 4) { noteFreeze(gap); pulse() }       // thawed: catch up at once
         }
     }, "sharik-beat").apply { isDaemon = true }
     private fun noteFreeze(gap: Long) {
@@ -129,6 +129,18 @@ object Engine {
     lateinit var ringer: Ringer; private set
     /** a call is ringing or in progress: only then may the app show over the lock screen */
     @Volatile var inCall = false; private set
+
+    fun alive() = web != null
+
+    /** Woken by the minute alarm (or after a freeze): locks back, "here I am" on the network, reconnect now. */
+    fun pulse() {
+        main.post {
+            if (web == null) return@post
+            holdWifi(); holdMulticast(); if (awakeWanted()) setAwake(true)
+            runCatching { net.nudge() }
+            web?.evaluateJavascript("(window.__sharikTick ? window.__sharikTick() : 0)", null)
+        }
+    }
 
     fun supported() = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
 
@@ -246,6 +258,7 @@ object Engine {
     }
 
     fun shutdown() {
+        Wake.setRunning(app, false); Wake.cancel(app); Wake.keepVisible(app, false)
         main.removeCallbacks(tick)
         awakeLock?.let { if (it.isHeld) it.release() }
         runCatching { ringer.stopAll() }

@@ -32,6 +32,7 @@ class KeepAliveService : Service() {
             .onFailure { startForeground(Notifier.RUNNING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
         else startForeground(Notifier.RUNNING_ID, n)
         Engine.ensure(application as Application)
+        Wake.setRunning(this, true); Wake.schedule(this)
         return START_STICKY
     }
 
