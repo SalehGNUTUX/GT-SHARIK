@@ -28,7 +28,8 @@ class KeepAliveService : Service() {
             return START_NOT_STICKY
         }
         val n = Notifier.running(this)
-        if (Build.VERSION.SDK_INT >= 34) startForeground(Notifier.RUNNING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        if (Build.VERSION.SDK_INT >= 34) runCatching { startForeground(Notifier.RUNNING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) }
+            .onFailure { startForeground(Notifier.RUNNING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
         else startForeground(Notifier.RUNNING_ID, n)
         Engine.ensure(application as Application)
         return START_STICKY

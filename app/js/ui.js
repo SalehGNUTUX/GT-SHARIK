@@ -5,7 +5,8 @@ import { GroupCalls } from './gcalls.js';
 import { Games } from './games.js';
 import { initGameUi } from './game-ui.js';
 import * as S from './store.js';
-import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, SHARE_TEXT, SITE } from './i18n.js';
+import { emojiPanel, onlyEmojis, bigEmojis } from './emoji.js';
+import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, SHARE_TEXT, SITE, REPO } from './i18n.js';
 import { icon } from './icons.js';
 import * as sounds from './sounds.js';
 import { avatarUrl, builtin, AVATAR_COUNT, photoFromFile } from './avatars.js';
@@ -420,7 +421,9 @@ function stateIcon(m) {
 
 function bubble(m, mine) {
   const b = h('div', { class: 'bubble' });
-  if (m.kind === 'text') b.append(h('div', { class: 'text', dir: 'auto', text: m.text }));
+  const emo = m.kind === 'text' && onlyEmojis(m.text);
+  if (emo) { b.classList.add('emoonly'); b.append(bigEmojis(h, emo)); }
+  else if (m.kind === 'text') b.append(h('div', { class: 'text', dir: 'auto', text: m.text }));
   else if (m.kind === 'image' && (m.state !== 'receiving' && m.state !== 'failed' && m.state !== 'cancelled' || mine)) {
     b.classList.add('media');
     const img = h('img', { class: 'photo', alt: m.file.name, onclick: () => lightbox(img.src) });
@@ -574,8 +577,25 @@ function renderComposer() {
   ta.addEventListener('paste', e => { const fs = [...(e.clipboardData && e.clipboardData.files || [])]; if (fs.length) { e.preventDefault(); sendFiles(fs); } });
   action.addEventListener('click', () => { if (ta.value.trim()) send(); else startRecording(); });
   setAction();
-  el.append(h('div', { class: 'composer' },
-    h('button', { class: 'iconbtn', title: t('attach'), onclick: () => file.click() }, icon('attach')), file, ta, action));
+  // the emoji panel, above the box; a tap puts the emoji where the cursor is
+  const emoBtn = h('button', { class: 'iconbtn', id: 'emobtn', title: t('emojis'), 'aria-label': t('emojis'), 'aria-expanded': String(!!ui.emoOpen) }, icon('smile'));
+  const insert = e => {
+    const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
+    ta.value = ta.value.slice(0, a) + e + ta.value.slice(b);
+    const at = a + e.length; ta.setSelectionRange(at, at);
+    (ui.drafts ||= {})[id] = ta.value; autosize(); setAction();
+    if (window.innerWidth > 760) ta.focus();
+  };
+  const panelBox = h('div', { class: 'emowrap' });
+  const togglePanel = open => {
+    ui.emoOpen = open; emoBtn.setAttribute('aria-expanded', String(open)); emoBtn.classList.toggle('on', open);
+    panelBox.replaceChildren(...(open ? [emojiPanel(h, insert, { hint: t('emoHint'), recent: t('emoRecent'), faces: t('emoFaces'), hands: t('emoHands'), hearts: t('emoHearts'), nature: t('emoNature'), food: t('emoFood'), activity: t('emoActivity') })] : []));
+  };
+  emoBtn.addEventListener('click', () => togglePanel(!ui.emoOpen));
+  ta.addEventListener('focus', () => { if (ui.emoOpen && window.innerWidth <= 760) togglePanel(false); });   // phone: the keyboard or the panel, not both
+  el.append(panelBox, h('div', { class: 'composer' },
+    h('button', { class: 'iconbtn', title: t('attach'), onclick: () => file.click() }, icon('attach')), file, emoBtn, ta, action));
+  togglePanel(!!ui.emoOpen);
   // drag and drop files onto the chat
   const main = $('#main');
   main.ondragover = e => { e.preventDefault(); };
@@ -977,9 +997,13 @@ const SECTION_BODY = {
           h('span', {}, h('b', { text: t('bgAwake') }), h('small', { text: t('bgAwakeHint') }))));
         // the phone maker's own limits (Realme, Oppo, Xiaomi, Huawei…), which no permission above covers
         const strict = /realme|oppo|oneplus|xiaomi|redmi|poco|huawei|honor|vivo|samsung|tecno|infinix/.test(st.maker || '');
-        box.append(h('div', { class: 'perm' + (strict ? '' : ' ok') }, h('span', { class: 'pi' }, icon(strict ? 'warn' : 'info')),
-          h('div', { class: 'pt' }, h('b', { text: t('bgMaker') }), h('span', { text: t('bgMakerHint') })),
-          h('button', { class: 'btn', 'data-perm': 'appInfo', onclick: () => native.background.ask('appInfo') }, t('bgOpen'))));
+        const fz = st.freeze;
+        box.append(h('div', { class: 'perm col' + (strict ? '' : ' ok') },
+          h('div', { class: 'prow' }, h('span', { class: 'pi' }, icon(strict ? 'warn' : 'info')), h('b', { text: t('bgMaker') })),
+          h('p', { class: 'ptext', text: t('bgMakerHint') }),
+          h('ol', { class: 'psteps' }, ...t('bgMakerSteps').map(x => h('li', { text: x }))),
+          fz && fz.n ? h('p', { class: 'pwarn', text: t('bgFrozen', fz.n, Math.max(1, Math.round(fz.max / 60)), time(fz.last)) }) : null,
+          h('button', { class: 'btn gold', 'data-perm': 'appInfo', onclick: () => native.background.ask('appInfo') }, icon('gear'), t('bgOpen'))));
         // what really happened the last time the screen was off
         const d = st.diag;
         box.append(h('div', { class: 'perm' + (d && d.native >= 80 && d.page >= 80 ? ' ok' : '') }, h('span', { class: 'pi' }, icon(!d ? 'clock' : d.native >= 80 && d.page >= 80 ? 'circleCheck' : 'warn')),
@@ -1064,7 +1088,9 @@ const SECTION_BODY = {
       h('div', { class: 'about' }, h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('brand') + ' — GT-SHARIK' }), h('span', { text: 'v' + core.info.version })),
       h('p', { class: 'hint' }, icon('shield'), t('privacyText')),
       h('p', { class: 'hint', text: t('aboutText') }),
-      h('p', { class: 'hint ltr', text: SITE }),
+      h('div', { class: 'aboutlinks' },
+        h('a', { class: 'btn', id: 'aboutsite', href: SITE, target: '_blank', rel: 'noopener noreferrer' }, icon('globe'), t('aboutSite')),
+        h('a', { class: 'btn', id: 'aboutrepo', href: REPO, target: '_blank', rel: 'noopener noreferrer' }, icon('link'), t('aboutRepo'))),
     ]];
   },
 };

@@ -491,7 +491,12 @@ svg .pb, .gicon .pb { fill: var(--pb); } svg .stroke.pb { fill: none; stroke: va
 .mface { transform: rotateY(180deg); background: radial-gradient(circle at 30% 25%, color-mix(in srgb, #fff 55%, var(--c1)), var(--c1) 60%, color-mix(in srgb, #000 12%, var(--c1))); border: 3px solid #fff; box-shadow: 0 3px 8px rgba(0,0,0,.35); }
 .mpic { width: 62%; height: 62%; fill: var(--c2); filter: drop-shadow(0 2px 0 rgba(255,255,255,.6)) drop-shadow(0 3px 4px rgba(0,0,0,.25)); }
 .mcard.found .mface { border-color: var(--pc); box-shadow: 0 0 0 2px var(--pc), 0 3px 8px rgba(0,0,0,.3); }
-.mcard.found:not(.got) { opacity: .78; }
+/* found pairs stay face up. Never opacity on .mcard itself: below 1 it flattens the 3D flip and the back shows again */
+.mcard.found:not(.got) .mface { filter: saturate(.8) brightness(.92); }
+/* the side turned away disappears half-way through the flip, whatever the engine does with backface-visibility */
+.mcard .mback, .mcard .mface { transition: opacity 0s .19s; }
+.mcard.up .mback { opacity: 0; }
+.mcard:not(.up) .mface { opacity: 0; }
 .mcard.got .mface { animation: got .6s ease-out; }
 @keyframes got { 40% { transform: rotateY(180deg) scale(1.12); } }
 .mcard.miss .mface { animation: shake .4s ease-in-out .3s; }
@@ -603,3 +608,50 @@ body.frontlight .callscreen .tile.big, body.frontlight .callscreen .gcgrid { mar
 /* the call's small bar is at the top: the game window keeps its title visible below it */
 body.callsmall .gamewin > header { padding-top: max(3.6rem, calc(env(safe-area-inset-top) + 3.2rem)); }
 body.callsmall .gamepill { bottom: 5.2rem; }
+/* a permission card with long text: the text uses the whole width, the button goes below it */
+.perm.col { flex-direction: column; align-items: stretch; gap: .45rem; }
+.perm.col .prow { display: flex; align-items: center; gap: .6rem; }
+.perm.col .ptext { margin: 0; font-size: .85rem; color: var(--muted); line-height: 1.6; }
+.perm.col .psteps { margin: 0; padding-inline-start: 1.2rem; font-size: .85rem; line-height: 1.6; display: flex; flex-direction: column; gap: .25rem; }
+.perm.col .pwarn { margin: 0; font-size: .85rem; color: #f59e0b; font-weight: 700; }
+.perm.col > .btn { align-self: stretch; justify-content: center; }
+/* the About page's buttons to the website and the repository */
+.aboutlinks { display: flex; flex-direction: column; gap: .5rem; margin-top: .8rem; }
+.aboutlinks .btn { justify-content: center; text-decoration: none; }
+
+/* ---- 1.3.2: emoji panel under the messages, and messages of emojis only (large, animated) */
+#emobtn.on { color: var(--accent); }
+.emopanel { background: var(--panel); border-top: 1px solid var(--line); display: flex; flex-direction: column; height: min(260px, 38vh); }
+.emotabs { display: flex; gap: .15rem; padding: .3rem .4rem; border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; }
+.emotab { font-size: 1.25rem; line-height: 1; padding: .35rem .5rem; border-radius: 10px; background: none; border: 0; cursor: pointer; opacity: .6; }
+.emotab.on { opacity: 1; background: var(--panel2); box-shadow: inset 0 -2px 0 var(--accent); }
+.emogrid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr)); gap: .1rem; padding: .3rem .4rem; align-content: start; }
+.emogrid .emo { font-size: 1.6rem; line-height: 1; aspect-ratio: 1; border: 0; background: none; border-radius: 10px; cursor: pointer; padding: 0; }
+.emogrid .emo:hover, .emogrid .emo:focus-visible { background: var(--panel2); }
+.emogrid .emo:active { transform: scale(1.25); }
+.emohint { grid-column: 1 / -1; color: var(--muted); font-size: .85rem; text-align: center; padding: 1rem; margin: 0; }
+
+.bubble.emoonly { background: none !important; box-shadow: none !important; border: 0 !important; padding: .1rem .2rem .2rem; min-width: 0; }
+.bubble.emoonly .meta { background: var(--panel2); border-radius: 10px; padding: 0 .4rem; }
+.bigemo { display: flex; gap: .2rem; justify-content: center; cursor: pointer; user-select: none; padding: .2rem; }
+.bigemo .be { display: inline-block; font-size: 3.2rem; line-height: 1.15; transform-origin: 50% 70%; animation-duration: 1.2s; animation-timing-function: ease-in-out; animation-iteration-count: 3; }
+.bigemo.n2 .be { font-size: 2.7rem; } .bigemo.n3 .be { font-size: 2.3rem; }
+.be.a-bounce { animation-name: be-bounce; } .be.a-beat { animation-name: be-beat; } .be.a-laugh { animation-name: be-laugh; }
+.be.a-wave { animation-name: be-wave; transform-origin: 70% 85%; } .be.a-flame { animation-name: be-flame; } .be.a-party { animation-name: be-party; }
+.be.a-clap { animation-name: be-clap; } .be.a-cry { animation-name: be-cry; } .be.a-angry { animation-name: be-angry; animation-duration: .6s; animation-iteration-count: 5; }
+.be.a-shock { animation-name: be-shock; } .be.a-sleep { animation-name: be-sleep; animation-duration: 2s; } .be.a-spin { animation-name: be-spin; animation-timing-function: linear; }
+.be.play { animation-name: none; }
+.bigemo:active .be { filter: brightness(1.1); }
+@keyframes be-bounce { 0%, 100% { transform: translateY(0) } 30% { transform: translateY(-18%) scale(1.05, .95) } 50% { transform: translateY(0) scale(.95, 1.05) } 70% { transform: translateY(-6%) } }
+@keyframes be-beat { 0%, 40%, 100% { transform: scale(1) } 15% { transform: scale(1.25) } 30% { transform: scale(1.1) } 45% { transform: scale(1.22) } }
+@keyframes be-laugh { 0%, 100% { transform: rotate(0) } 15% { transform: rotate(-12deg) translateY(-4%) } 30% { transform: rotate(10deg) } 45% { transform: rotate(-10deg) translateY(-4%) } 60% { transform: rotate(8deg) } 75% { transform: rotate(-4deg) } }
+@keyframes be-wave { 0%, 100% { transform: rotate(0) } 15%, 45% { transform: rotate(18deg) } 30%, 60% { transform: rotate(-12deg) } 75% { transform: rotate(8deg) } }
+@keyframes be-flame { 0%, 100% { transform: scale(1) rotate(0); filter: brightness(1) } 25% { transform: scale(1.12, 1.18) rotate(-4deg); filter: brightness(1.25) } 50% { transform: scale(.96, 1.04) rotate(3deg) } 75% { transform: scale(1.08, 1.12) rotate(-2deg); filter: brightness(1.15) } }
+@keyframes be-party { 0%, 100% { transform: rotate(0) scale(1) } 20% { transform: rotate(-20deg) scale(1.2) } 40% { transform: rotate(15deg) scale(1.1) } 60% { transform: rotate(-8deg) scale(1.15) } 80% { transform: rotate(4deg) } }
+@keyframes be-clap { 0%, 100% { transform: scale(1) } 20%, 60% { transform: scale(.85) rotate(-6deg) } 40%, 80% { transform: scale(1.15) rotate(6deg) } }
+@keyframes be-cry { 0%, 100% { transform: translateY(0) } 25%, 75% { transform: translateY(4%) rotate(-3deg) } 50% { transform: translateY(6%) rotate(3deg) } }
+@keyframes be-angry { 0%, 100% { transform: translateX(0) } 25% { transform: translateX(-6%) } 75% { transform: translateX(6%) } }
+@keyframes be-shock { 0%, 100% { transform: scale(1) } 20% { transform: scale(1.3) translateY(-8%) } 40% { transform: scale(1.05) } 60% { transform: scale(1.18) } }
+@keyframes be-sleep { 0%, 100% { transform: rotate(0) translateY(0) } 50% { transform: rotate(-8deg) translateY(5%) } }
+@keyframes be-spin { from { transform: rotate(0) } to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { .bigemo .be { animation: none !important; } }

@@ -57,6 +57,7 @@ object Engine {
     private lateinit var wrapper: MutableContextWrapper
     var web: WebView? = null; private set
     var activity: MainActivity? = null; private set
+    private val OPEN_HOSTS = setOf("salehgnutux.github.io", "github.com", "codeberg.org", "gnutux.codeberg.page")
     @Volatile var foreground = false
 
     private val main = Handler(Looper.getMainLooper())
@@ -106,11 +107,24 @@ object Engine {
         }
     }
     private val beat = Thread({
+        var last = android.os.SystemClock.elapsedRealtime()
         while (true) {
             try { Thread.sleep(TICK_MS) } catch (e: InterruptedException) { break }
             if (screenOffAt > 0) nativeBeats++
+            // a beat that comes far too late: the system froze Sharik (or put the processor to sleep) meanwhile
+            val now = android.os.SystemClock.elapsedRealtime(); val gap = now - last; last = now
+            if (gap > TICK_MS * 4) noteFreeze(gap)
         }
     }, "sharik-beat").apply { isDaemon = true }
+    private fun noteFreeze(gap: Long) {
+        val p = prefs(); val o = runCatching { JSONObject(p.getString("freeze", "{}")!!) }.getOrDefault(JSONObject())
+        val day = System.currentTimeMillis() - 24 * 3600_000L
+        if (o.optLong("since") < day) { o.put("since", System.currentTimeMillis()); o.put("n", 0); o.put("max", 0) }
+        o.put("n", o.optInt("n") + 1).put("max", maxOf(o.optLong("max"), gap / 1000)).put("last", System.currentTimeMillis()).put("lastSecs", gap / 1000)
+            .put("screenOff", screenOffAt > 0)
+        p.edit().putString("freeze", o.toString()).apply()
+    }
+    fun freezes(): JSONObject? = prefs().getString("freeze", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     fun diag(): JSONObject? = prefs().getString("diag", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     lateinit var ringer: Ringer; private set
     /** a call is ringing or in progress: only then may the app show over the lock screen */
@@ -147,7 +161,14 @@ object Engine {
                 if (req.url.scheme == "https" && req.url.host == DOMAIN) return loader.shouldInterceptRequest(req.url)
                 return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
             }
-            override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean = req.url.host != DOMAIN
+            override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+                if (req.url.host == DOMAIN) return false
+                // only the project's own pages (the About page's buttons) open, in the phone's browser; nothing else leaves
+                val u = req.url
+                if (u.scheme == "https" && u.host in OPEN_HOSTS && req.hasGesture())
+                    runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                return true
+            }
         }
         w.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(req: PermissionRequest) {
@@ -295,7 +316,7 @@ object Engine {
                 }
                 "bgSet" -> { if (a.optString(0) == "awake") setAwake(a.optBoolean(1)); answer(id, null) }
                 "bgStatus" -> answer(id, JSONObject().put("awake", awakeWanted()).put("battery", Background.battery(app)).put("fullScreen", Notifier.canFullScreen(app)).put("notifications", Notifier.enabled(app))
-                    .put("overlay", Settings.canDrawOverlays(app)).put("diag", diag() ?: JSONObject.NULL).put("maker", Build.MANUFACTURER.lowercase()))
+                    .put("overlay", Settings.canDrawOverlays(app)).put("diag", diag() ?: JSONObject.NULL).put("freeze", freezes() ?: JSONObject.NULL).put("maker", Build.MANUFACTURER.lowercase()))
                 "bgAsk" -> { val act = activity ?: return answer(id, null); act.askBackground(a.optString(0)) { answer(id, null) } }
                 "shareInstaller" -> {
                     val text = a.optString(0)

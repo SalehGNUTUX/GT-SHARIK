@@ -160,9 +160,28 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     await A.page.click(`.mcard[data-i="${other}"]`); await A.page.click(`.mcard[data-i="${notTwin}"]`);
     check('no pair: the turn passes to B', await waitFor(async () => (await G(B.page)).st.turn === 1));
     check('B cannot tap while the wrong pair shows', await B.page.locator(`.mcard[data-i="${other}"]`).isDisabled());
+    await sleep(2200);    // the wrong pair turned back; the found pair must still show its picture
+    const faceUp = await B.page.evaluate(i => { const c = document.querySelector(`.mcard[data-i="${i}"]`), cs = x => getComputedStyle(x);
+      return c.classList.contains('found') && !c.classList.contains('got') && cs(c).opacity === '1' && cs(c.querySelector('.mback')).opacity === '0' && cs(c.querySelector('.mface')).opacity === '1'; }, pairIdx[0]);
+    check('cards: a found pair stays face up afterwards', faceUp);
+    await shot(B, 'mem-found');
     check('then B can play', await waitFor(async () => !(await B.page.locator(`.mcard[data-i="${other}"]`).isDisabled()), 3000));
     await A.page.click('#gameclose');
     await waitFor(async () => !(await G(A.page)) && !(await G(B.page)));
+
+    // ---------------------------------------------------------------- emojis
+    await A.page.click('#emobtn');
+    check('emojis: the panel opens with its categories', await A.page.locator('#emopanel .emotab').count() === 7 && await A.page.locator('#emopanel .emo').count() > 50);
+    await A.page.click('#emopanel .emotab[data-cat="hearts"]'); await A.page.click('#emopanel .emo >> nth=0');
+    check('emojis: a tap puts it in the box', (await A.page.inputValue('#composer textarea')) === '❤️');
+    await A.page.press('#composer textarea', 'Enter');
+    check('emojis: alone, it arrives large and animated', await waitFor(async () => (await B.page.locator('.bubble.emoonly .be.a-beat').count()) >= 1));
+    await A.page.fill('#composer textarea', 'مرحبا 😀'); await A.page.press('#composer textarea', 'Enter');
+    check('emojis: with words, the message stays normal', await waitFor(async () => (await B.page.locator('.bubble .text', { hasText: 'مرحبا 😀' }).count()) >= 1));
+    await A.page.click('#emopanel .emotab[data-cat="recent"]');
+    check('emojis: the recent ones are kept', (await A.page.locator('#emopanel .emo').first().textContent()) === '❤️');
+    await sleep(400); await shot(B, 'emoji'); await shot(A, 'emoji-panel');
+    await A.page.click('#emobtn');
 
     // ---------------------------------------------------------------- playing during a call
     await A.page.click('.head .iconbtn[title="مكالمة صوتية"]');
