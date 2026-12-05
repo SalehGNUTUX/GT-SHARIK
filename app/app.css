@@ -209,8 +209,11 @@ input, textarea { font: inherit; color: inherit; }
 .fp { direction: ltr; font-family: ui-monospace, monospace; font-size: .85rem; background: var(--panel2); padding: .5rem .7rem; border-radius: 10px; word-spacing: .3rem; text-align: center; }
 .section { margin-top: 1rem; }
 .section > b { display: block; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: .4rem; }
-.seg { display: flex; gap: .4rem; }
-.seg .btn { flex: 1; }
+.seg { display: flex; flex-wrap: wrap; gap: .4rem; }
+/* whole words in choice buttons: they wrap to a second row instead of breaking a word letter by letter */
+.seg .btn { flex: 1 1 auto; min-width: max-content; white-space: nowrap; }
+.dialog > .content .seg .btn, .dialog > .content .seg .btn *, .dialog > .content .gopt { overflow-wrap: normal; word-break: keep-all; }
+.gopt { white-space: nowrap; unicode-bidi: isolate; direction: ltr; }
 .seg .btn.on { border-color: var(--accent); color: var(--accent); }
 .pick { display: flex; align-items: center; gap: .6rem; padding: .45rem .3rem; border-radius: 10px; cursor: pointer; }
 .pick:hover { background: var(--hover); }
@@ -592,3 +595,11 @@ body.frontlight .callscreen .tile.big, body.frontlight .callscreen .gcgrid { mar
 .sharefile { display: flex; align-items: center; gap: .5rem; padding: .35rem .6rem; border-radius: 10px; background: var(--panel2); min-width: 0; }
 .sharefile span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sharefile small { color: var(--muted); }
+/* the four levels side by side, the four posting choices two by two, on a phone too */
+#ailevel { display: grid; grid-template-columns: repeat(4, 1fr); }
+#ailevel .btn { min-width: 0; padding-inline: .3rem; }
+#gmode { display: grid; grid-template-columns: repeat(2, 1fr); }
+#gmode .btn { min-width: 0; }
+/* the call's small bar is at the top: the game window keeps its title visible below it */
+body.callsmall .gamewin > header { padding-top: max(3.6rem, calc(env(safe-area-inset-top) + 3.2rem)); }
+body.callsmall .gamepill { bottom: 5.2rem; }

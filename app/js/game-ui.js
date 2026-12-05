@@ -101,7 +101,7 @@ const TX = {
 };
 
 export function initGameUi(x) {
-  const { core, games, h, icon, avatar, toast, sounds, native, getLang, clear, show, S, startCall, startGroupCall } = x;
+  const { core, games, h, icon, avatar, toast, sounds, native, getLang, clear, show, S, startCall, startGroupCall } = x;   // x.inCall: a call is going on
   const T = () => TX[getLang()] || TX.ar;
   const $ = s => document.querySelector(s);
   const ui = { min: false, sel: -1, promo: null, key: '', odd: null, tick: null, cardOff: '', fxKey: '', emo: false, rec: null, voices: [] };
@@ -288,7 +288,7 @@ export function initGameUi(x) {
     const o = OPTS[s.g]; if (!o) return '';
     const v = s.o[o.key];
     if (v === o.vals[0] && s.g !== 'odd' && s.g !== 'dots') return '';
-    return ' · ' + o.label(v, T());
+    return ' · \u2066' + o.label(v, T()) + '\u2069';      // isolated left-to-right: 7×6 stays 7×6 in Arabic
   }
 
   // ---------------------------------------------------------------- the group's waiting room
@@ -415,7 +415,7 @@ export function initGameUi(x) {
     if (s.kind === 'local') return null;
     const T_ = T(), chat = chatOf(s);
     const bar = h('div', { class: 'gcomm' },
-      h('button', { class: 'iconbtn', id: 'gcall', title: T_.call, 'aria-label': T_.call, onclick: () => s.kind === 'peer' ? startCall(chat, false) : startGroupCall(chat) }, icon('phone')),
+      x.inCall && x.inCall() ? null : h('button', { class: 'iconbtn', id: 'gcall', title: T_.call, 'aria-label': T_.call, onclick: () => s.kind === 'peer' ? startCall(chat, false) : startGroupCall(chat) }, icon('phone')),
       h('button', { class: 'iconbtn' + (ui.rec ? ' rec' : ''), id: 'gvoice', title: ui.rec ? T_.voiceStop : T_.voice, 'aria-label': ui.rec ? T_.voiceStop : T_.voice, onclick: () => ui.rec ? stopVoice(true) : startVoice(chat) }, icon(ui.rec ? 'send' : 'mic')),
       ui.rec ? h('span', { class: 'grec' }, h('i', { class: 'dot' }), T_.recording) : null,
       h('button', { class: 'iconbtn' + (ui.emo ? ' on' : ''), id: 'gemo', title: T_.emote, 'aria-label': T_.emote, onclick: () => { ui.emo = !ui.emo; render(); } }, icon('smile')));
