@@ -2,7 +2,10 @@ package io.github.salehgnutux.sharik
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.MutableContextWrapper
 import android.media.AudioManager
 import android.net.Uri
@@ -72,10 +75,43 @@ object Engine {
     /** The phone wakes the page every few seconds: with the screen off the page's own timers are slowed to once a minute or less. */
     private val tick = object : Runnable {
         override fun run() {
-            web?.evaluateJavascript("(window.__sharikTick ? window.__sharikTick() : 0)", null)
+            web?.evaluateJavascript("(window.__sharikTick ? window.__sharikTick() : 0)") { r -> if (r == "1" && screenOffAt > 0) jsBeats++ }
             main.postDelayed(this, TICK_MS)
         }
     }
+
+    // ---- with the screen off: how much did Sharik really run? (shown in "Run in the background")
+    // Some phones (Realme, Oppo, Xiaomi…) freeze apps after the screen goes off whatever the app asks; this measures it.
+    @Volatile private var screenOffAt = 0L
+    @Volatile private var nativeBeats = 0
+    @Volatile private var jsBeats = 0
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenOffAt = System.currentTimeMillis(); nativeBeats = 0; jsBeats = 0
+                    holdWifi(); holdMulticast(); if (awakeWanted()) setAwake(true)       // taken again: some phones drop them
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    val off = screenOffAt; screenOffAt = 0
+                    if (off == 0L) return
+                    val secs = (System.currentTimeMillis() - off) / 1000
+                    if (secs < 60) return
+                    val expect = (secs / (TICK_MS / 1000)).coerceAtLeast(1)
+                    val d = JSONObject().put("at", System.currentTimeMillis()).put("mins", secs / 60)
+                        .put("native", (100 * nativeBeats / expect).coerceAtMost(100)).put("page", (100 * jsBeats / expect).coerceAtMost(100))
+                    prefs().edit().putString("diag", d.toString()).apply()
+                }
+            }
+        }
+    }
+    private val beat = Thread({
+        while (true) {
+            try { Thread.sleep(TICK_MS) } catch (e: InterruptedException) { break }
+            if (screenOffAt > 0) nativeBeats++
+        }
+    }, "sharik-beat").apply { isDaemon = true }
+    fun diag(): JSONObject? = prefs().getString("diag", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     lateinit var ringer: Ringer; private set
     /** a call is ringing or in progress: only then may the app show over the lock screen */
     @Volatile var inCall = false; private set
@@ -140,6 +176,9 @@ object Engine {
         web = w
         setAwake(awakeWanted())
         main.removeCallbacks(tick); main.postDelayed(tick, TICK_MS)
+        holdMulticast()
+        runCatching { a.registerReceiver(screen, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) }) }
+        if (!beat.isAlive) runCatching { beat.start() }
         return w
     }
 
@@ -228,7 +267,13 @@ object Engine {
                     val o = a.optJSONObject(0) ?: JSONObject(); val l = o.optJSONObject("labels") ?: JSONObject()
                     inCall = true; activity?.setCallMode(true)
                     // in the app, its own call screen is enough; elsewhere Android's call alert
-                    if (!foreground) Notifier.incomingCall(app, o.optString("name"), o.optBoolean("video"), Notifier.Labels(l.optString("title"), l.optString("video")))
+                    if (!foreground) {
+                        Notifier.incomingCall(app, o.optString("name"), o.optBoolean("video"), Notifier.Labels(l.optString("title"), l.optString("video")))
+                        // allowed to show over other apps: the whole call screen comes up, not only Android's alert
+                        if (Settings.canDrawOverlays(app)) runCatching {
+                            app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                        }
+                    }
                 }
                 "callUi" -> {
                     val o = a.optJSONObject(0)
@@ -249,7 +294,8 @@ object Engine {
                     }
                 }
                 "bgSet" -> { if (a.optString(0) == "awake") setAwake(a.optBoolean(1)); answer(id, null) }
-                "bgStatus" -> answer(id, JSONObject().put("awake", awakeWanted()).put("battery", Background.battery(app)).put("fullScreen", Notifier.canFullScreen(app)).put("notifications", Notifier.enabled(app)))
+                "bgStatus" -> answer(id, JSONObject().put("awake", awakeWanted()).put("battery", Background.battery(app)).put("fullScreen", Notifier.canFullScreen(app)).put("notifications", Notifier.enabled(app))
+                    .put("overlay", Settings.canDrawOverlays(app)).put("diag", diag() ?: JSONObject.NULL).put("maker", Build.MANUFACTURER.lowercase()))
                 "bgAsk" -> { val act = activity ?: return answer(id, null); act.askBackground(a.optString(0)) { answer(id, null) } }
                 "shareInstaller" -> {
                     val text = a.optString(0)
@@ -294,7 +340,7 @@ object Engine {
     }
 
     private fun holdMulticast() {
-        if (multicast != null) return
+        multicast?.let { if (!it.isHeld) runCatching { it.acquire() }; return }
         val wm = app.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         multicast = wm.createMulticastLock("sharik-discovery").apply { setReferenceCounted(false); acquire() }
     }
@@ -329,7 +375,7 @@ object Engine {
     /** Wi-Fi stays fully on with the screen off, so messages and calls still arrive. */
     @Suppress("DEPRECATION")
     private fun holdWifi() {
-        if (wifiLock != null) return
+        wifiLock?.let { if (!it.isHeld) runCatching { it.acquire() }; return }
         val wm = app.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "sharik:lan").apply { setReferenceCounted(false); acquire() }
     }

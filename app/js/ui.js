@@ -84,7 +84,7 @@ async function boot() {
   calls = new Calls(core);
   gcalls = new GroupCalls(core);
   games = new Games(core);
-  gui = initGameUi({ core, games, h, icon, avatar, toast, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id) });
+  gui = initGameUi({ core, games, h, icon, avatar, toast, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), inCall: () => !!((calls && calls.call) || (gcalls && gcalls.call)) });
   if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
@@ -113,6 +113,7 @@ function wire() {
   core.on('refused', (chat, why) => toast(refusedText(why)));
   calls.on('state', c => {
     renderCall(c);
+    if (games.s && !!c !== !!ui.hadCall) { ui.hadCall = !!c; gui.render(); }
     // phones: the earpiece in voice calls, the speaker in video calls, or as the user switches it
     if (native.callAudio) {
       const live = !!(c && c.step !== 'ringing'), sp = !!(c && c.speaker), was = ui.callAudio || {};
@@ -122,8 +123,17 @@ function wire() {
   });
   calls.on('notice', n => toast(t(n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
   gcalls.isBusy = () => !!calls.call;
+  // a game comes during a call (an invitation, or it starts): the call becomes its small bar, once per game
+  games.on('state', s => {
+    if (!s || ui.callMinFor === s.gid || ui.callMin) return;
+    const live = (calls.call && calls.call.step === 'live') || (gcalls.call && gcalls.call.step === 'live');
+    if (!live || !['invited', 'ginvited', 'lobby', 'playing'].includes(s.step)) return;
+    ui.callMinFor = s.gid; ui.callMin = true;
+    if (calls.call) calls._state(); else renderGroupCall(gcalls._last);
+  });
   gcalls.on('state', c => {
     gcalls._last = c;
+    if (games.s && !!c !== !!ui.hadGCall) { ui.hadGCall = !!c; gui.render(); }
     if (!calls.call) renderGroupCall(c);
     if (native.callAudio && !calls.call) {
       const live = !!(c && c.step === 'live'), sp = !!(c && c.speaker), was = ui.callAudio || {};
@@ -956,7 +966,8 @@ const SECTION_BODY = {
       clear(box);
       if (native.platform === 'phone') {
         box.append(h('p', { class: 'muted', text: t('bgIntro') }));
-        for (const [k, title, hint] of [['battery', 'bgBattery', 'bgBatteryHint'], ['fullScreen', 'bgFull', 'bgFullHint'], ['notifications', 'bgNotif', 'bgNotifHint']]) {
+        for (const [k, title, hint] of [['battery', 'bgBattery', 'bgBatteryHint'], ['fullScreen', 'bgFull', 'bgFullHint'], ['notifications', 'bgNotif', 'bgNotifHint'], ['overlay', 'bgOverlay', 'bgOverlayHint']]) {
+          if (st[k] === undefined) continue;
           const ok = !!st[k];
           box.append(h('div', { class: 'perm' + (ok ? ' ok' : '') }, h('span', { class: 'pi' }, icon(ok ? 'circleCheck' : 'warn')),
             h('div', { class: 'pt' }, h('b', { text: t(title) }), h('span', { text: t(hint) })),
@@ -964,6 +975,16 @@ const SECTION_BODY = {
         }
         box.append(h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', 'data-opt': 'awake', checked: st.awake !== false, onchange: async e => { await native.background.set('awake', e.target.checked); draw(); } }),
           h('span', {}, h('b', { text: t('bgAwake') }), h('small', { text: t('bgAwakeHint') }))));
+        // the phone maker's own limits (Realme, Oppo, Xiaomi, Huawei…), which no permission above covers
+        const strict = /realme|oppo|oneplus|xiaomi|redmi|poco|huawei|honor|vivo|samsung|tecno|infinix/.test(st.maker || '');
+        box.append(h('div', { class: 'perm' + (strict ? '' : ' ok') }, h('span', { class: 'pi' }, icon(strict ? 'warn' : 'info')),
+          h('div', { class: 'pt' }, h('b', { text: t('bgMaker') }), h('span', { text: t('bgMakerHint') })),
+          h('button', { class: 'btn', 'data-perm': 'appInfo', onclick: () => native.background.ask('appInfo') }, t('bgOpen'))));
+        // what really happened the last time the screen was off
+        const d = st.diag;
+        box.append(h('div', { class: 'perm' + (d && d.native >= 80 && d.page >= 80 ? ' ok' : '') }, h('span', { class: 'pi' }, icon(!d ? 'clock' : d.native >= 80 && d.page >= 80 ? 'circleCheck' : 'warn')),
+          h('div', { class: 'pt' }, h('b', { text: t('bgDiag') }),
+            h('span', { text: !d ? t('bgDiagNone') : t('bgDiagRes', d.mins, d.native, d.page) + ' ' + (d.native >= 80 && d.page >= 80 ? t('bgDiagOk') : t('bgDiagBad')) }))));
       } else {
         for (const [k, title, hint] of [['tray', 'bgTray', 'bgTrayHint'], ['autostart', 'bgAutostart', 'bgAutostartHint']]) {
           box.append(h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', 'data-opt': k, checked: !!st[k], onchange: async e => { await native.background.set(k, e.target.checked); draw(); } }),
@@ -1126,6 +1147,7 @@ window.__sharikCall = action => {
 let ringingFor = null;
 function renderCall(c) {
   const el = $('#call');
+  document.body.classList.remove('callsmall');
   // the ringtone sounds only while a call is coming in
   const ringNow = !!(c && c.dir === 'in' && c.step === 'ringing');
   if (ringNow && ringingFor !== c.cid) { ringingFor = c.cid; sounds.play('call'); }
@@ -1175,6 +1197,8 @@ function renderCall(c) {
     if (c.video && c.canSwitch) ctl.append(btn('', 'camSwitch', t('switchCam'), () => calls.switchCam(), 'callswitch'));
     if (c.video && c.cam) ctl.append(btn(c.light ? 'on' : '', 'bulb', c.light ? t('lightOff') : t('lightOn'), () => calls.toggleLight(), 'calllight'));
     if (native.callAudio) ctl.append(btn(c.speaker ? 'on' : '', c.speaker ? 'speaker' : 'earpiece', c.speaker ? t('speakerOn') : t('speakerOff'), () => calls.toggleSpeaker(), 'callspeaker'));
+    // play while talking: the call becomes the small bar and the games open for the same person
+    ctl.append(btn('', 'gamepad', t('callPlay'), () => playInCall(c.peer, () => calls._state()), 'callplay'));
     ctl.append(btn('', 'minus', t('callMinimize'), () => { ui.callMin = true; calls._state(); }, 'callmin'));
     ctl.append(btn('end', 'hangup', t('hangup'), () => calls.hangup(), 'callend'));
   }
@@ -1186,6 +1210,13 @@ function renderCall(c) {
   if (cur && cur.remote) attachRemote(cur.remote);
   if (c.step === 'live') renderCall.timer = setInterval(() => { const s = $('#callstatus'); if (s && calls.call && calls.call.since) s.textContent = duration((Date.now() - calls.call.since) / 1000); }, 1000);
 }
+function playInCall(chat, redraw) {
+  ui.callMin = true; redraw();
+  if (ui.chat !== chat) openChat(chat);
+  if (games.s) { gui.render(); return; }
+  gui.pick(chat, dialog, closeDialog);
+}
+
 /** The front camera's light: a white frame around the screen and the screen at full brightness. */
 function frontLight(on) {
   document.body.classList.toggle('frontlight', on);
@@ -1200,6 +1231,7 @@ function callPill(el, name, c, hang, open) {
     h('button', { class: 'iconbtn end', title: t('hangup'), onclick: hang }, icon('hangup')));
   if (!c.grp) pill.append(h('audio', { class: 'remote', autoplay: true }));
   clear(el).append(pill);
+  document.body.classList.add('callsmall');
   if (!c.grp) { const cur = calls.call; if (cur && cur.remote) attachRemote(cur.remote); }
   else for (const p of c.peers) { const a = h('audio', { autoplay: true }); a.srcObject = p.stream; pill.append(a); }
   renderCall.timer = setInterval(() => { const s = $('#callstatus'); const since = c.grp ? (gcalls.call && gcalls.call.since) : (calls.call && calls.call.since); if (s && since) s.textContent = duration((Date.now() - since) / 1000); }, 1000);
@@ -1216,6 +1248,7 @@ async function startGroupCall(gid) {
 
 function renderGroupCall(c) {
   const el = $('#call');
+  document.body.classList.remove('callsmall');
   clearInterval(renderCall.timer);
   frontLight(!!(c && c.light && c.facing === 'user' && c.cam));
   const ringNow = !!(c && c.step === 'ringing');
@@ -1240,7 +1273,8 @@ function renderGroupCall(c) {
       btn(c.cam ? '' : 'off', c.cam ? 'video' : 'camOff', c.cam ? t('camOff') : t('camOn'), () => gcalls.toggleCam(), 'gcallcam'));
     if (c.cam) ctl.append(btn('', 'camSwitch', t('switchCam'), () => gcalls.switchCam(), 'gcallswitch'), btn(c.light ? 'on' : '', 'bulb', c.light ? t('lightOff') : t('lightOn'), () => gcalls.toggleLight(), 'gcalllight'));
     if (native.callAudio) ctl.append(btn(c.speaker ? 'on' : '', c.speaker ? 'speaker' : 'earpiece', c.speaker ? t('speakerOn') : t('speakerOff'), () => gcalls.toggleSpeaker(), 'gcallspeaker'));
-    ctl.append(btn('', 'minus', t('callMinimize'), () => { ui.callMin = true; renderGroupCall(gcalls._last); }, 'gcallmin'), btn('end', 'hangup', t('hangup'), () => gcalls.hangup(), 'gcallend'));
+    ctl.append(btn('', 'gamepad', t('callPlay'), () => playInCall(c.grp, () => renderGroupCall(gcalls._last)), 'gcallplay'),
+      btn('', 'minus', t('callMinimize'), () => { ui.callMin = true; renderGroupCall(gcalls._last); }, 'gcallmin'), btn('end', 'hangup', t('hangup'), () => gcalls.hangup(), 'gcallend'));
   }
   screen.append(ctl);
   clear(el).append(screen);

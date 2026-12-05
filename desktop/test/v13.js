@@ -164,6 +164,23 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     await A.page.click('#gameclose');
     await waitFor(async () => !(await G(A.page)) && !(await G(B.page)));
 
+    // ---------------------------------------------------------------- playing during a call
+    await A.page.click('.head .iconbtn[title="مكالمة صوتية"]');
+    await B.page.waitForSelector('#callaccept', { timeout: 10000 }); await B.page.click('#callaccept');
+    await waitFor(() => A.page.evaluate(() => window.__sharik.calls.call && window.__sharik.calls.call.step === 'live'), 15000);
+    await A.page.click('#callplay');
+    check('in a call: play makes the call small and shows the games', await A.page.locator('#callpill').isVisible() && await A.page.locator('#gpick-ttt').isVisible());
+    await A.page.click('#gpick-ttt .gmain');
+    await B.page.waitForSelector('#gameaccept', { timeout: 10000 }); await B.page.click('#gameaccept');
+    check('in a call: the game starts, the call goes on', await waitFor(async () => (await G(B.page))?.step === 'playing') && await A.page.evaluate(() => window.__sharik.calls.call?.step === 'live'));
+    await sleep(2500);
+    const ct = await A.page.textContent('#callpill #callstatus');
+    check('in a call: the small bar counts the time', /^\d+:\d\d$/.test(ct) && ct !== '0:00', ct);
+    await shot(A, 'play-in-call');
+    await A.page.click('#gameclose'); await waitFor(async () => !(await G(A.page)));
+    await A.page.evaluate(() => window.__sharik.calls.hangup());
+    await waitFor(() => B.page.evaluate(() => !window.__sharik.calls.call));
+
     // ---------------------------------------------------------------- group roles
     const bId = await B.page.evaluate(() => window.__sharik.core.myId), aId = await A.page.evaluate(() => window.__sharik.core.myId);
     const gid = await A.page.evaluate(async id => { const g = await window.__sharik.core.createGroup('العائلة', [id]); return g.id || g; }, bId);
