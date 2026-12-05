@@ -9,7 +9,7 @@ const W = 360, H = 780;
 async function launch(name, home) {
   fs.mkdirSync(home, { recursive: true });
   const app = await _electron.launch({ executablePath: ELECTRON, args: [DESK], cwd: DESK,
-    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DOWNLOAD_DIR: path.join(home, 'Downloads'), SHARIK_PROFILE: name, SHARIK_DEBUG: '1' } });
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DOWNLOAD_DIR: path.join(home, 'Downloads'), SHARIK_PROFILE: name, SHARIK_DEBUG: '1', SHARIK_TEST_NET: '1' } });
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
   return { app, page, name };

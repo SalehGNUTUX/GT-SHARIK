@@ -14,7 +14,7 @@ const errors = [];
 async function launch(name, home) {
   fs.mkdirSync(home, { recursive: true });
   const app = await _electron.launch({ executablePath: ELECTRON, args: [DESK], cwd: DESK,
-    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DOWNLOAD_DIR: path.join(home, 'Downloads'), SHARIK_PROFILE: name, SHARIK_DEBUG: '1', SHARIK_FAKE_MEDIA: '1' } });
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DOWNLOAD_DIR: path.join(home, 'Downloads'), SHARIK_PROFILE: name, SHARIK_DEBUG: '1', SHARIK_FAKE_MEDIA: '1', SHARIK_TEST_NET: '1' } });
   const page = await app.firstWindow();
   page.on('pageerror', e => { errors.push(name + ': ' + e.message); console.log(`[${name} pageerror]`, e.message); });
   page.on('console', m => { if (m.type() === 'error') { errors.push(name + ': ' + m.text()); console.log(`[${name} console]`, m.text()); } });
@@ -37,7 +37,7 @@ async function pair(a, b, bName) {
   await a.page.waitForSelector('.head'); await b.page.waitForSelector('.head');
 }
 const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await sleep(150); } return false; };
-const G = p => p.evaluate(() => { const s = window.__sharik.games.s; return s ? { step: s.step, g: s.g, round: s.round, score: s.score, me: s.me, st: s.st, wantMe: s.wantMe } : null; });
+const G = p => p.evaluate(() => { const s = window.__sharik.games.s; return s ? { step: s.step, g: s.g, round: s.round, score: s.score, me: window.__sharik.games.mySeat(s), st: s.st, wantMe: s.wantMe } : null; });
 const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
 
 (async () => {
@@ -70,7 +70,7 @@ const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
     console.log('\n1. tic-tac-toe');
     await A.page.click('#gamebtn');
     await A.page.waitForSelector('.gtiles');
-    check('six games to pick from', (await A.page.$$('.gtile')).length === 6);
+    check('eight games to pick from', (await A.page.$$('.gtile')).length === 8);
     await A.page.screenshot({ path: path.join(OUT, 'g-pick.png') });
     await A.page.click('#gpick-ttt .gmain');
     await A.page.waitForSelector('#gamecancel');
@@ -90,9 +90,9 @@ const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
     check('the score: 1–0 on both', a1.score.join() === '1,0' && b1.score.join() === '1,0');
     check('A is told it won, B that A won', (await A.page.textContent('#gamestatus')).includes('فزت') && (await B.page.textContent('#gamestatus')).includes('صالح'));
     await A.page.screenshot({ path: path.join(OUT, 'g-ttt.png') });
-    await A.page.click('#gameagain');
+    await A.page.click('#cardagain');
     check('one side asking is not enough', (await G(A.page)).st.over && (await G(A.page)).wantMe);
-    await B.page.click('#gameagain');
+    await B.page.click('#cardagain');
     check('round 2 starts when both ask', await waitFor(async () => (await G(A.page)).round === 2 && (await G(B.page)).round === 2 && !(await G(B.page)).st.over));
     check('the winner begins the next round', (await G(B.page)).st.turn === 0);
 
@@ -170,7 +170,7 @@ const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
     check('the white king is shown in check', !!(await A.page.$('#gameboard .sq.chk')));
     check('B sees the board from black\'s side', await B.page.$eval('#gameboard .sq', b => +b.dataset.i) === 63);
     await A.page.screenshot({ path: path.join(OUT, 'g-chess.png') });
-    await A.page.click('#gameagain'); await B.page.click('#gameagain');
+    await A.page.click('#cardagain'); await B.page.click('#cardagain');
     await waitFor(async () => (await G(A.page)).round === 2);
     check('round 2: the winner (B) has white', (await G(B.page)).st.white === 1 && (await G(B.page)).st.turn === 1);
     // promotion: a quick line where white (B) promotes, choosing a knight
@@ -188,28 +188,7 @@ const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
     await leave();
 
     // 7. odd one out: the same pictures on both screens, a hit scores, time running out passes the turn
-    console.log('\n7. odd one out');
-    check('started (easy)', await start('odd', 'سهل'));
-    const o1 = await G(A.page), o1b = await G(B.page);
-    check('the same pictures on both screens, from a seed made by both', JSON.stringify(o1.st.q) === JSON.stringify(o1b.st.q) && o1.st.seed === o1b.st.seed && o1.st.seed.length > 40);
-    check('9 pictures, one different', (await A.page.$$('#oddgrid .oddcell')).length === 9);
-    await A.page.screenshot({ path: path.join(OUT, 'g-odd.png') });
-    await A.page.click(`#oddgrid .oddcell[data-i="${o1.st.q.at}"]`);
-    check('A finds it: 1 point, B\'s turn', await waitFor(async () => (await G(B.page)).st.pts[0] === 1 && (await G(B.page)).st.turn === 1));
-    await sleep(300);
-    check('both see what the odd one was', await A.page.locator('.oddnote.ok').count() > 0 && await B.page.locator('.oddnote.ok').count() > 0);
-    check('B lets the time run out: the turn passes with no point', await waitFor(async () => (await G(A.page)).st.n === 2, 20000) && (await G(A.page)).st.pts[1] === 0 && (await G(A.page)).st.last.i === -1);
-    for (let k = 0; k < 12 && !(await G(A.page)).st.over; k++) {
-      const p = await turnPage(), s = await G(p.page);
-      await p.page.waitForSelector('#oddgrid .oddcell:not([disabled])', { timeout: 8000 });
-      await p.page.click(`#oddgrid .oddcell[data-i="${s.st.q.at}"]`);
-      await waitFor(async () => (await G(A.page)).st.n === s.st.n + 1 && (await G(B.page)).st.n === s.st.n + 1);
-    }
-    const o2 = await G(A.page);
-    check(`first to 5 wins (${o2.st.pts.join('–')})`, o2.st.over && Math.max(...o2.st.pts) === 5);
-    await leave();
-
-    // 8. the small window: play goes on while chatting
+    // 7. odd one out: no longer offered (1.3 replaced it with matching cards, tested in v13.js); still played if a 1.2 device invites
     console.log('\n8. the small window');
     check('started', await start('ttt'));
     await A.page.click('#gamemin');
@@ -232,10 +211,10 @@ const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
     // 10. the chat: tapping a game offers to play it again, tapping a call offers to call back
     console.log('\n10. tapping entries in the chat');
     await sleep(500);
-    await A.page.locator('.bubble.tap', { has: A.page.locator('.gamerow', { hasText: 'جِد المختلف' }) }).last().click();
+    await A.page.locator('.bubble.tap', { has: A.page.locator('.gamerow', { hasText: 'الشطرنج' }) }).last().click();
     check('a game: a confirmation first', !!(await A.page.waitForSelector('#askok', { timeout: 3000 }).catch(() => null)) && !(await G(A.page)));
     await A.page.click('#askok');
-    check('then the same game, same difficulty, is offered', await waitFor(async () => (await G(B.page))?.step === 'invited') && (await G(B.page)).g === 'odd');
+    check('then the same game is offered', await waitFor(async () => (await G(B.page))?.step === 'invited') && (await G(B.page)).g === 'chess');
     await B.page.click('#gamedecline'); await sleep(500);
     await A.page.click('.head .iconbtn[title="مكالمة صوتية"]');
     await B.page.waitForSelector('#callaccept', { timeout: 10000 }); await B.page.click('#callaccept');
@@ -255,8 +234,9 @@ const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
     console.log('\n11. phone width');
     for (const d of both) await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(380, 760));
     await sleep(500);
-    for (const g of ['chess', 'dots', 'odd', 'c4']) {
-      check(g + ' started', await start(g, g === 'odd' ? 'صعب' : g === 'dots' ? '5×5' : null));
+    const OPT = { dots: '5×5', mem: '6×6', rev: '10×10', c4: '9×8', ttt: '5×5', dama: '10×10' };
+    for (const g of ['chess', 'dots', 'mem', 'rev', 'man', 'c4', 'ttt', 'dama']) {
+      check(g + ' started', await start(g, OPT[g] || null));
       await sleep(600);
       const fits = await B.page.evaluate(() => { const w = document.querySelector('.gamewin'), b = document.querySelector('#gameboard').getBoundingClientRect(); return b.right <= innerWidth + 1 && b.left >= -1 && w.scrollWidth <= w.clientWidth + 1; });
       check(g + ': no part outside the phone screen', fits);

@@ -12,6 +12,7 @@ const MAX_TEXT = 8000;
 const PAIR_TIMEOUT = 120000;
 // a phone in the background may run timers only once a minute, so a link is dead only after 100 s of silence
 const PING = 15000, DEAD = 100000;
+const SLOW_MS = 5 * 60000;                 // a member on "slow" posts once every 5 minutes
 const ID_RE = /^[0-9a-f]{32}$/, MID_RE = /^[0-9a-f]{24}$/, GID_RE = /^g:[0-9a-f]{24}$/;
 
 export class Core {
@@ -30,6 +31,7 @@ export class Core {
     this.inFiles = new Map();      // `${peer}|${fid}` → incoming file state
     this.sending = new Map();      // `${peer}|${fid}` → {acked, cancelled, wake}
     this.lastTry = new Map();
+    this.lastPost = new Map();     // `${gid}|${member}` → when their last message arrived (the "slow" limit)
   }
 
   on(ev, fn) { (this.handlers[ev] ||= []).push(fn); }
@@ -176,7 +178,8 @@ export class Core {
       if (c.needsRepair) c.needsRepair = false;
       S.contacts.put(c);
     }
-    this._send(conn, { t: 'hi', name: this.profile.name, pv: this.profile.pv });
+    // app: this version, so the other side offers only what both know (1.2 did not send it)
+    this._send(conn, { t: 'hi', name: this.profile.name, pv: this.profile.pv, app: String(this.info.version || '') });
     this._syncGroups(peerId);
     this.flushOutbox(peerId);
     this.emit('presence', peerId, true);
@@ -194,6 +197,8 @@ export class Core {
   }
 
   isOnline(id) { return this.conns.has(id); }
+  /** The version a connected device said it runs ('' for 1.2 and older, or not connected). */
+  peerApp(id) { const c = this.conns.get(id); return c && c.app || ''; }
 
   _send(conn, obj) { conn.lastTx = Date.now(); return conn.channel.send(obj).catch(() => {}); }
   sendTo(peerId, obj) { const c = this.conns.get(peerId); if (!c) return false; this._send(c, obj); return true; }
@@ -320,64 +325,169 @@ export class Core {
     return g;
   }
 
-  async updateGroup(gid, { name, add = [] }) {
+  // Group rules (1.3). The creator ("owner") can name admins; owner and admins can add, remove and ban members and
+  // limit what a member posts (slow: one message every 5 minutes; muted: none). Only the owner chooses who may post
+  // at all (everyone / admins / only the owner / chosen members), names admins, and deletes the group (it then stays
+  // on the members' devices, read-only). Every device enforces the rules on what it receives, so a device cannot
+  // post around them; a device still on 1.2 does not know the rules (it only follows the owner's member list).
+  role(g, id) { return !g ? null : id === g.owner ? 'owner' : (g.admins || []).includes(id) ? 'admin' : g.members.includes(id) ? 'member' : null; }
+
+  /** May `id` post in group g now? {ok} or {ok: false, why: 'closed'|'removed'|'mode'|'muted'|'slow', wait}. */
+  canPost(gid, id = this.myId) {
     const g = this.groups.get(gid);
-    if (!g || g.owner !== this.myId) return;
-    if (name) g.name = cleanName(name) || g.name;
-    for (const id of add) if (this.contacts.has(id) && !g.members.includes(id)) g.members.push(id);
+    if (!g) return { ok: false, why: 'removed' };
+    if (g.closed) return { ok: false, why: 'closed' };
+    if (!g.members.includes(id) || (g.banned || []).includes(id)) return { ok: false, why: 'removed' };
+    const r = this.role(g, id);
+    if (r === 'owner') return { ok: true };
+    const mode = g.mode || 'all';
+    if (mode === 'owner') return { ok: false, why: 'mode' };
+    if (mode === 'admins' && r !== 'admin') return { ok: false, why: 'mode' };
+    if (mode === 'list' && r !== 'admin' && !(g.posters || []).includes(id)) return { ok: false, why: 'mode' };
+    if (r === 'admin') return { ok: true };
+    const lim = (g.limits || {})[id];
+    if (lim === 'mute') return { ok: false, why: 'muted' };
+    if (lim === 'slow') {
+      const last = this.lastPost.get(gid + '|' + id) || 0, wait = last + SLOW_MS - Date.now();
+      if (wait > 0) return { ok: false, why: 'slow', wait };
+    }
+    return { ok: true };
+  }
+
+  /**
+   * Changes a group: { name, add, remove, ban, unban, admin, unadmin, mode, posters, limit: {id: 'slow'|'mute'|''} }.
+   * Each change is checked against the role of this device; what it may not do is ignored.
+   */
+  async updateGroup(gid, ch = {}) {
+    const g = this.groups.get(gid);
+    const me = this.role(g, this.myId);
+    if (!g || g.closed || (me !== 'owner' && me !== 'admin')) return;
+    const owner = me === 'owner', before = [...g.members];
+    g.admins ||= []; g.banned ||= []; g.posters ||= []; g.limits ||= {};
+    const plain = id => id !== g.owner && (owner || !g.admins.includes(id));       // what an admin may touch
+    if (owner && ch.name) g.name = cleanName(ch.name) || g.name;
+    for (const id of ch.add || []) if (this.contacts.has(id) && !g.members.includes(id)) { g.members.push(id); g.banned = g.banned.filter(x => x !== id); }
+    for (const id of [...(ch.remove || []), ...(ch.ban || [])]) if (g.members.includes(id) && plain(id) && id !== this.myId) {
+      g.members = g.members.filter(x => x !== id); g.admins = g.admins.filter(x => x !== id); g.posters = g.posters.filter(x => x !== id); delete g.limits[id];
+    }
+    for (const id of ch.ban || []) if (plain(id) && id !== this.myId && !g.banned.includes(id)) g.banned.push(id);
+    for (const id of ch.unban || []) g.banned = g.banned.filter(x => x !== id);
+    if (owner) {
+      for (const id of ch.admin || []) if (g.members.includes(id) && id !== g.owner && !g.admins.includes(id)) { g.admins.push(id); delete g.limits[id]; }
+      for (const id of ch.unadmin || []) g.admins = g.admins.filter(x => x !== id);
+      if (['all', 'admins', 'owner', 'list'].includes(ch.mode)) g.mode = ch.mode;
+      if (Array.isArray(ch.posters)) g.posters = ch.posters.filter(id => g.members.includes(id));
+    }
+    for (const [id, v] of Object.entries(ch.limit || {})) if (g.members.includes(id) && plain(id)) { if (v === 'slow' || v === 'mute') g.limits[id] = v; else delete g.limits[id]; }
     g.v++;
     await S.groups.put(g);
-    for (const id of g.members) if (id !== this.myId) this._syncGroups(id);
+    const gone = before.filter(id => !g.members.includes(id));
+    for (const id of gone) await this.addSystem(g.id, (ch.ban || []).includes(id) ? 'member-banned' : 'member-removed', { who: id });
+    for (const id of g.members.filter(id => !before.includes(id))) await this.addSystem(g.id, 'member-added', { who: id });
+    // everyone, and those just removed (so they know)
+    for (const id of new Set([...g.members, ...gone])) if (id !== this.myId) this._sendGroup(id, g);
     this.emit('contacts');
   }
 
-  async leaveGroup(gid) {
+  /** The owner deletes the group: it stays on the members' devices, read-only, and is gone from this one. */
+  async deleteGroup(gid) {
     const g = this.groups.get(gid);
-    if (!g) return;
-    for (const id of g.members) if (id !== this.myId) this.sendTo(id, { t: 'g-leave', g: gid });
+    if (!g || g.owner !== this.myId) return;
+    g.closed = true; g.v++;
+    for (const id of g.members) if (id !== this.myId) this._sendGroup(id, g);
     this.groups.delete(gid);
     await S.groups.del(gid);
     await S.messages.deleteChat(gid);
     this.emit('contacts');
   }
 
-  /** The owner sends each member the group, with the other members' names and public keys. */
+  async leaveGroup(gid) {
+    const g = this.groups.get(gid);
+    if (!g) return;
+    if (!g.closed && !g.removed) for (const id of g.members) if (id !== this.myId) this.sendTo(id, { t: 'g-leave', g: gid });
+    this.groups.delete(gid);
+    await S.groups.del(gid);
+    await S.messages.deleteChat(gid);
+    this.emit('contacts');
+  }
+
+  _groupMsg(g) {
+    const members = g.members.map(id => id === this.myId
+      ? { id, name: this.profile.name, spki: C.b64(this.me.spki) }
+      : { id, name: this.displayName(id), spki: (this.contacts.get(id) || {}).spki }).filter(m => m.spki);
+    return { t: 'group', g: { id: g.id, name: g.name, v: g.v, owner: g.owner, members, admins: g.admins || [], banned: g.banned || [], mode: g.mode || 'all', posters: g.posters || [], limits: g.limits || {}, closed: !!g.closed } };
+  }
+  _sendGroup(peerId, g) { const conn = this.conns.get(peerId); if (conn) this._send(conn, this._groupMsg(g)); }
+
+  /** The owner and the admins send each member the group, with the other members' names and public keys. */
   _syncGroups(peerId) {
-    const conn = this.conns.get(peerId);
-    if (!conn) return;
+    if (!this.conns.has(peerId)) return;
     for (const g of this.groups.values()) {
-      if (g.owner !== this.myId || !g.members.includes(peerId)) continue;
-      const members = g.members.map(id => id === this.myId
-        ? { id, name: this.profile.name, spki: C.b64(this.me.spki) }
-        : { id, name: this.displayName(id), spki: (this.contacts.get(id) || {}).spki }).filter(m => m.spki);
-      this._send(conn, { t: 'group', g: { id: g.id, name: g.name, v: g.v, members } });
+      const r = this.role(g, this.myId);
+      if ((r !== 'owner' && r !== 'admin') || g.removed || !g.members.includes(peerId)) continue;
+      this._sendGroup(peerId, g);
     }
   }
 
   async _onGroup(from, gm) {
     if (!gm || !GID_RE.test(gm.id) || !Array.isArray(gm.members) || gm.members.length > 64) return;
     const prev = this.groups.get(gm.id);
-    if (prev && (prev.owner !== from || prev.v >= gm.v)) return;              // only the owner changes a group
+    const v = Number(gm.v) || 1;
+    if (prev && prev.v >= v) return;
+    const list = x => Array.isArray(x) ? x.filter(id => ID_RE.test(id)).slice(0, 64) : [];
     const ids = [];
+    for (const m of gm.members) if (m && ID_RE.test(m.id) && !ids.includes(m.id)) ids.push(m.id);
+    const nu = {
+      owner: prev ? prev.owner : (ID_RE.test(gm.owner || '') ? gm.owner : from),
+      admins: list(gm.admins).filter(id => ids.includes(id)), banned: list(gm.banned), posters: list(gm.posters).filter(id => ids.includes(id)),
+      mode: ['all', 'admins', 'owner', 'list'].includes(gm.mode) ? gm.mode : 'all', closed: !!gm.closed, limits: {},
+    };
+    if (gm.limits && typeof gm.limits === 'object') for (const [id, x] of Object.entries(gm.limits)) if (ids.includes(id) && (x === 'slow' || x === 'mute')) nu.limits[id] = x;
+    // who may send this change: the owner anything; an admin only members, bans and limits of plain members
+    if (prev) {
+      const r = this.role(prev, from);
+      if (r !== 'owner') {
+        if (r !== 'admin') return;
+        const same = (a, b) => JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
+        if (!same(nu.admins, prev.admins) || nu.mode !== (prev.mode || 'all') || !same(nu.posters, (prev.posters || []).filter(id => ids.includes(id))) || nu.closed !== !!prev.closed || cleanName(gm.name) !== prev.name) return;
+        const removed = prev.members.filter(id => !ids.includes(id));
+        if (removed.some(id => id === prev.owner || (prev.admins || []).includes(id))) return;
+        for (const id of [...new Set([...Object.keys(prev.limits || {}), ...Object.keys(nu.limits)])])
+          if ((id === prev.owner || (prev.admins || []).includes(id)) && (prev.limits || {})[id] !== nu.limits[id]) return;
+      }
+    } else if (nu.owner !== from && !nu.admins.includes(from)) return;          // a new group: from its owner or an admin
     for (const m of gm.members) {
-      if (!m || !ID_RE.test(m.id)) continue;
-      ids.push(m.id);
-      if (m.id === this.myId || this.contacts.has(m.id)) continue;
+      if (!m || !ID_RE.test(m.id) || m.id === this.myId || this.contacts.has(m.id)) continue;
       // a member I don't know yet: introduced by the group owner, a contact I added with a code
       let spki; try { spki = C.unb64(m.spki); } catch (e) { continue; }
       if (await C.fingerprint(spki) !== m.id) continue;
       const c = { id: m.id, spki: m.spki, name: cleanName(m.name) || '?', avatar: null, pv: 0, via: 'group', introducedBy: from, added: Date.now() };
       this.contacts.set(c.id, c); await S.contacts.put(c);
     }
-    if (!ids.includes(this.myId) || !ids.includes(from)) return;
-    const g = { id: gm.id, name: cleanName(gm.name) || '…', owner: from, members: ids, v: Number(gm.v) || 1, created: prev ? prev.created : Date.now() };
+    const inIt = ids.includes(this.myId);
+    if (!prev && (!inIt || nu.closed)) return;
+    if (!ids.includes(nu.owner) && !nu.closed) return;
+    const g = { id: gm.id, name: cleanName(gm.name) || '…', members: inIt ? ids : (prev ? prev.members : ids), v, created: prev ? prev.created : Date.now(), ...nu };
+    if (!inIt) { g.removed = true; g.members = prev.members.filter(id => id !== this.myId); }
     this.groups.set(g.id, g); await S.groups.put(g);
     if (!prev) await this.addSystem(g.id, 'group-joined');
+    else {
+      if (nu.closed && !prev.closed) await this.addSystem(g.id, 'group-closed');
+      else if (!inIt && !prev.removed) await this.addSystem(g.id, (nu.banned || []).includes(this.myId) ? 'you-banned' : 'you-removed');
+      else if (inIt) {
+        for (const id of ids.filter(id => !prev.members.includes(id))) await this.addSystem(g.id, 'member-added', { who: id });
+        for (const id of prev.members.filter(id => !ids.includes(id) && id !== this.myId)) await this.addSystem(g.id, nu.banned.includes(id) ? 'member-banned' : 'member-removed', { who: id });
+        if (nu.mode !== (prev.mode || 'all')) await this.addSystem(g.id, 'mode-' + nu.mode);
+        if (nu.admins.includes(this.myId) && !(prev.admins || []).includes(this.myId)) await this.addSystem(g.id, 'you-admin');
+        const lim = nu.limits[this.myId], was = (prev.limits || {})[this.myId];
+        if (lim !== was) await this.addSystem(g.id, lim === 'mute' ? 'you-muted' : lim === 'slow' ? 'you-slow' : 'you-free');
+      }
+    }
     this.emit('contacts');
   }
 
   recipients(chat) {
-    if (GID_RE.test(chat)) { const g = this.groups.get(chat); return g ? g.members.filter(id => id !== this.myId) : []; }
+    if (GID_RE.test(chat)) { const g = this.groups.get(chat); return g && !g.closed && !g.removed ? g.members.filter(id => id !== this.myId) : []; }
     return this.contacts.has(chat) ? [chat] : [];
   }
 
@@ -406,6 +516,11 @@ export class Core {
   async _newOutgoing(chat, body, blob) {
     const to = this.recipients(chat);
     if (!to.length) return null;
+    if (GID_RE.test(chat)) {
+      const may = this.canPost(chat);
+      if (!may.ok) { this.emit('refused', chat, may); return null; }
+      this.lastPost.set(chat + '|' + this.myId, Date.now());
+    }
     const m = { id: C.randomId(), chat, from: this.myId, ts: Date.now(), ...body, to, todo: [...to], acks: {}, state: 'pending' };
     if (blob) {
       if (m.file.inApp) await S.blobs.put(m.id, blob);
@@ -561,7 +676,9 @@ export class Core {
     switch (m.t) {
       case 'ping': return;
       case 'hi':
+        conn.app = typeof m.app === 'string' && /^\d+\.\d+(\.\d+)?$/.test(m.app) ? m.app : '';
         if (c && (c.pv || 0) !== Number(m.pv)) this._send(conn, { t: 'prof-req' });
+        this.emit('presence', from, true);
         return;
       case 'prof-req':
         this._send(conn, { t: 'prof', name: this.profile.name, avatar: this.profile.avatar, pv: this.profile.pv });
@@ -598,6 +715,7 @@ export class Core {
         const g = this.groups.get(m.g);
         if (!g || !g.members.includes(from)) return;
         g.members = g.members.filter(x => x !== from);
+        g.admins = (g.admins || []).filter(x => x !== from);
         await S.groups.put(g);
         await this.addSystem(g.id, 'member-left', { who: from });
         this.emit('contacts');
@@ -609,6 +727,7 @@ export class Core {
         return;
       default:
         if (m.t.startsWith('call')) this.emit('signal', from, m);
+        else if (m.t.startsWith('gcall-') && this.contacts.has(from)) this.emit('gsignal', from, m);
         else if (m.t.startsWith('game-') && this.contacts.has(from)) this.emit('game', from, m);
     }
   }
@@ -621,6 +740,12 @@ export class Core {
     let chat = from;
     if (m.g !== undefined) { if (!GID_RE.test(m.g) || !this._memberOf(m.g, from)) return; chat = m.g; }
     if (await S.messages.get(m.id)) { this._send(conn, { t: 'ack', id: m.id }); return; }       // already have it
+    if (chat !== from) {
+      // the group's rules, checked here whatever the sender's device allowed: refused = acknowledged, not kept
+      const may = this.canPost(chat, from);
+      if (!may.ok) { this._send(conn, { t: 'ack', id: m.id }); return; }
+      this.lastPost.set(chat + '|' + from, Date.now());
+    }
     const ts = Math.min(Number(m.ts) || Date.now(), Date.now() + 60000);
     if (m.kind === 'text') {
       if (typeof m.text !== 'string' || !m.text.length) return;

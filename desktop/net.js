@@ -7,6 +7,8 @@ const os = require('os');
 
 const GROUP = '239.255.77.77';
 const PORT = 53530;
+// automated tests (SHARIK_TEST_NET=1): copies under test only see each other, never the real devices on the network
+const MAGIC = process.env.SHARIK_TEST_NET ? 'GTSK-TEST' : 'GTSK';
 const MAX_SOCKETS = 48;
 const MAX_PACKET = 1500;
 
@@ -121,7 +123,7 @@ class Net {
 
   announce(askReply) {
     if (!this.disc || !this.info) return;
-    const pkt = Buffer.from(JSON.stringify({ m: 'GTSK', v: 1, k: askReply ? 2 : 1, ...this.info, port: this.port }));
+    const pkt = Buffer.from(JSON.stringify({ m: MAGIC, v: 1, k: askReply ? 2 : 1, ...this.info, port: this.port }));
     const ifs = this._ifaces();
     for (const addr of ifs.length ? ifs : [null]) {
       try { if (addr) this.disc.setMulticastInterface(addr); this.disc.send(pkt, PORT, GROUP); } catch (e) {}
@@ -132,7 +134,7 @@ class Net {
     if (buf.length > MAX_PACKET) return;
     let m;
     try { m = JSON.parse(buf.toString('utf8')); } catch (e) { return; }
-    if (!m || m.m !== 'GTSK' || m.v !== 1 || typeof m.id !== 'string' || !/^[0-9a-f]{32}$/.test(m.id)) return;
+    if (!m || m.m !== MAGIC || m.v !== 1 || typeof m.id !== 'string' || !/^[0-9a-f]{32}$/.test(m.id)) return;
     if (this.info && m.id === this.info.id) return;
     if (!isPrivate(rinfo.address)) return;
     const peer = { id: m.id, name: String(m.name || '').slice(0, 40), type: m.type === 'phone' ? 'phone' : 'desktop',
@@ -140,7 +142,7 @@ class Net {
     if (!(peer.port > 0 && peer.port < 65536)) return;
     this.emit('disc:peer', peer);
     if (m.k === 2 && this.disc && this.info) {      // a newcomer: answer it directly
-      const pkt = Buffer.from(JSON.stringify({ m: 'GTSK', v: 1, k: 1, ...this.info, port: this.port }));
+      const pkt = Buffer.from(JSON.stringify({ m: MAGIC, v: 1, k: 1, ...this.info, port: this.port }));
       try { this.disc.send(pkt, PORT, rinfo.address); } catch (e) {}
     }
   }
