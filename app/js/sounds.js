@@ -21,7 +21,7 @@ const key = kind => 'sharik.tone.' + kind;
 export function choice(kind) {
   const v = localStorage.getItem(key(kind));
   if (v && (v === 'custom' || v === 'none' || (v === 'system' && phone()) || (kind === 'call' ? RINGS : MSGS).includes(v))) return v;
-  return kind === 'call' ? (phone() ? 'system' : 'oud') : 'ding';
+  return kind === 'call' ? 'oud' : 'ding';       // Hijaz on the oud by default; the phone's own ringtone stays a choice
 }
 export function customName(kind) { return localStorage.getItem(key(kind) + '.name') || ''; }
 export function setChoice(kind, v, name) {
