@@ -12,6 +12,9 @@ const MAX_TEXT = 8000;
 const PAIR_TIMEOUT = 120000;
 // a phone in the background may run timers only once a minute, so a link is dead only after 100 s of silence
 const PING = 15000, DEAD = 100000;
+// a file cut off on the way (the other phone frozen, out of Wi-Fi…) goes back to the queue and is sent again
+// when the device is back, up to this many times; after that the user decides ("Retry")
+const AUTO_TRIES = 5, AUTO_WITHIN = 24 * 3600 * 1000;
 const SLOW_MS = 5 * 60000;                 // a member on "slow" posts once every 5 minutes
 const ID_RE = /^[0-9a-f]{32}$/, MID_RE = /^[0-9a-f]{24}$/, GID_RE = /^g:[0-9a-f]{24}$/;
 
@@ -123,8 +126,9 @@ export class Core {
     return s;
   }
 
-  trust() {
-    return { knows: async (id, spki) => { const c = this.contacts.get(id); return !!c && C.equal(C.unb64(c.spki), spki); } };
+  /** adding: when adding with the code, someone met only through a group counts as not known yet (so both see the code). */
+  trust(adding = false) {
+    return { knows: async (id, spki) => { const c = this.contacts.get(id); return !!c && (!adding || c.via !== 'group') && C.equal(C.unb64(c.spki), spki); } };
   }
 
   /** Calls a device. pair=true: to add it (shows a code); otherwise only for an existing contact. */
@@ -135,7 +139,7 @@ export class Core {
       const r = await this.native.net.connect(host, port);
       const sock = this._wrap(r.id, host);
       let res;
-      try { res = await initiate(sock, this.me, this.trust()); } catch (e) { sock.close(); throw e; }
+      try { res = await initiate(sock, this.me, this.trust(pair)); } catch (e) { sock.close(); throw e; }
       if (res.peer.id !== peerId) { sock.close(); throw new Error('wrong device'); }
       if (!res.needsCode) { this._register(res, sock, this.myId); return 'connected'; }
       if (!pair) {
@@ -197,6 +201,12 @@ export class Core {
   }
 
   isOnline(id) { return this.conns.has(id); }
+  /**
+   * Added by me with the code (not only met through a group). A member the group's owner or an admin introduced
+   * is known for the group (its messages, calls and games), but private messages, files, calls and games need
+   * adding them with the code first, on both sides.
+   */
+  isDirect(id) { const c = this.contacts.get(id); return !!c && c.via !== 'group'; }
   /** The version a connected device said it runs ('' for 1.2 and older, or not connected). */
   peerApp(id) { const c = this.conns.get(id); return c && c.app || ''; }
 
@@ -276,7 +286,7 @@ export class Core {
     if (prev && prev.spki !== c.spki) { c.keyChanged = Date.now(); }
     this.contacts.set(c.id, c);
     await S.contacts.put(c);
-    if (!prev) await this.addSystem(c.id, 'added');
+    if (!prev || prev.via === 'group') await this.addSystem(c.id, 'added');
     this.pairing = null;
     this._pairState({ ...p, step: 'done' });
     this.emit('contacts');
@@ -316,7 +326,7 @@ export class Core {
   }
 
   async createGroup(name, memberIds) {
-    const g = { id: 'g:' + C.randomId(), name: cleanName(name) || '…', owner: this.myId, members: [this.myId, ...memberIds.filter(id => this.contacts.has(id))], v: 1, created: Date.now() };
+    const g = { id: 'g:' + C.randomId(), name: cleanName(name) || '…', owner: this.myId, members: [this.myId, ...memberIds.filter(id => this.isDirect(id))], v: 1, created: Date.now() };
     this.groups.set(g.id, g);
     await S.groups.put(g);
     await this.addSystem(g.id, 'group-created');
@@ -366,7 +376,7 @@ export class Core {
     g.admins ||= []; g.banned ||= []; g.posters ||= []; g.limits ||= {};
     const plain = id => id !== g.owner && (owner || !g.admins.includes(id));       // what an admin may touch
     if (owner && ch.name) g.name = cleanName(ch.name) || g.name;
-    for (const id of ch.add || []) if (this.contacts.has(id) && !g.members.includes(id)) { g.members.push(id); g.banned = g.banned.filter(x => x !== id); }
+    for (const id of ch.add || []) if (this.isDirect(id) && !g.members.includes(id)) { g.members.push(id); g.banned = g.banned.filter(x => x !== id); }
     for (const id of [...(ch.remove || []), ...(ch.ban || [])]) if (g.members.includes(id) && plain(id) && id !== this.myId) {
       g.members = g.members.filter(x => x !== id); g.admins = g.admins.filter(x => x !== id); g.posters = g.posters.filter(x => x !== id); delete g.limits[id];
     }
@@ -516,6 +526,7 @@ export class Core {
   async _newOutgoing(chat, body, blob) {
     const to = this.recipients(chat);
     if (!to.length) return null;
+    if (!GID_RE.test(chat) && !this.isDirect(chat)) { this.emit('refused', chat, { why: 'pairFirst' }); return null; }
     if (GID_RE.test(chat)) {
       const may = this.canPost(chat);
       if (!may.ok) { this.emit('refused', chat, may); return null; }
@@ -532,9 +543,11 @@ export class Core {
     return m;
   }
 
-  async retry(mid) {
+  /** auto: from the queue when the device is back (keeps counting the tries); otherwise the user's "Retry". */
+  async retry(mid, auto = false) {
     const m = await S.messages.get(mid);
     if (!m || m.from !== this.myId || m.state !== 'failed') return;
+    if (!auto) m.tries = 0;
     if (m.file && !this.outFiles.has(m.id)) {
       const b = m.file.inApp ? await S.blobs.get(m.id) : null;
       if (!b) return;
@@ -550,6 +563,10 @@ export class Core {
     const list = await S.messages.byState('pending');
     list.sort((a, b) => a.ts - b.ts);
     for (const m of list) if (m.todo && m.todo.includes(peerId)) await this._deliver(m, peerId);
+    // files that failed on the way to this device lately (not cancelled): once more, if we still have them
+    const since = Date.now() - AUTO_WITHIN;
+    for (const m of await S.messages.byState('failed'))
+      if (m.from === this.myId && m.file && m.ts > since && (m.tries || 0) < AUTO_TRIES && m.todo && m.todo.includes(peerId) && this.conns.has(peerId)) await this.retry(m.id, true);
     // receipts that could not be sent while the other device was away
     const unsentReads = await S.messages.byState('read-unsent');
     const ids = unsentReads.filter(m => m.from === peerId).map(m => m.id);
@@ -560,6 +577,7 @@ export class Core {
     const conn = this.conns.get(peerId);
     if (!conn) return;
     const g = GID_RE.test(m.chat) ? m.chat : undefined;
+    if (!g && !this.isDirect(peerId)) return;                  // privately: only to someone added with the code
     const head = { t: 'msg', id: m.id, ts: m.ts, kind: m.kind, g };
     if (m.kind === 'text') {
       head.text = m.text;
@@ -593,7 +611,11 @@ export class Core {
       await this._markSent(m.id, peerId);
     } catch (e) {
       this.sending.delete(key);
-      await this._update(m.id, x => { x.state = st.userCancel ? 'cancelled' : 'failed'; });
+      await this._update(m.id, x => {
+        if (st.userCancel) x.state = 'cancelled';
+        else if ((x.tries || 0) < AUTO_TRIES) { x.state = 'pending'; x.tries = (x.tries || 0) + 1; }   // again when it is back
+        else x.state = 'failed';
+      });
     }
   }
 
@@ -601,6 +623,7 @@ export class Core {
     const m = await S.messages.get(mid);
     if (!m) return;
     if (m.from === this.myId) {
+      if (m.state === 'pending') { await this._update(mid, x => { if (x.state === 'pending') x.state = 'cancelled'; }); return; }
       for (const [k, st] of this.sending) if (k.endsWith('|' + mid)) { st.cancelled = true; st.userCancel = true; st.wake && st.wake(); this.sendTo(k.split('|')[0], { t: 'fcancel', id: mid }); }
     } else {
       const k = m.from + '|' + mid, f = this.inFiles.get(k);
@@ -726,8 +749,9 @@ export class Core {
         conn.channel.close();
         return;
       default:
-        if (m.t.startsWith('call')) this.emit('signal', from, m);
+        if (m.t.startsWith('call')) { if (this.isDirect(from)) this.emit('signal', from, m); }
         else if (m.t.startsWith('gcall-') && this.contacts.has(from)) this.emit('gsignal', from, m);
+        else if (m.t === 'game-inv' && !this.isDirect(from)) this.sendTo(from, { t: 'game-no', gid: m.gid });   // a private game: added with the code only
         else if (m.t.startsWith('game-') && this.contacts.has(from)) this.emit('game', from, m);
     }
   }
@@ -739,7 +763,15 @@ export class Core {
     if (!MID_RE.test(m.id || '')) return;
     let chat = from;
     if (m.g !== undefined) { if (!GID_RE.test(m.g) || !this._memberOf(m.g, from)) return; chat = m.g; }
-    if (await S.messages.get(m.id)) { this._send(conn, { t: 'ack', id: m.id }); return; }       // already have it
+    else if (!this.isDirect(from)) return;                     // privately: only someone I added with the code
+    const old = await S.messages.get(m.id);
+    if (old) {
+      // a file that was cut off on the way and is sent again: received anew; anything else we already have
+      const again = old.from === from && old.file && (old.state === 'failed' || old.state === 'receiving');
+      if (!again) { this._send(conn, { t: 'ack', id: m.id }); return; }
+      const k = from + '|' + m.id, f = this.inFiles.get(k);
+      if (f) await this._failIncoming(k, f);
+    }
     if (chat !== from) {
       // the group's rules, checked here whatever the sender's device allowed: refused = acknowledged, not kept
       const may = this.canPost(chat, from);

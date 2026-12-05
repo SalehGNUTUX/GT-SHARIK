@@ -49,13 +49,16 @@ class Ringer(private val ctx: Context) {
         val phoneTone = when { tone == "system" -> systemUri(call); tone == "custom" && custom != null && !custom.startsWith("file:") -> Uri.parse(custom); else -> null }
         if (phoneTone != null) {
             val r = RingtoneManager.getRingtone(ctx, phoneTone)
-            if (r != null) { r.audioAttributes = attrs; r.isLooping = loop; r.play(); tones[kind] = r; return }
-            if (tone == "system") return
+            // Android 8 cannot loop a Ringtone: a ringing call then plays the same tone through MediaPlayer below
+            val canLoop = Build.VERSION.SDK_INT >= 28
+            if (r != null && (canLoop || !loop)) { r.audioAttributes = attrs; if (canLoop) r.isLooping = loop; r.play(); tones[kind] = r; return }
+            if (tone == "system" && r == null) return
         }
         val mp = MediaPlayer()
         try {
             mp.setAudioAttributes(attrs)
             when {
+                phoneTone != null -> mp.setDataSource(ctx, phoneTone)
                 tone == "system" -> return mp.release()
                 tone == "custom" -> {
                     val f = custom?.removePrefix("file:")?.let { java.io.File(it) }

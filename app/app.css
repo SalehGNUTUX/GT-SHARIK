@@ -655,3 +655,4 @@ body.callsmall .gamepill { bottom: 5.2rem; }
 @keyframes be-sleep { 0%, 100% { transform: rotate(0) translateY(0) } 50% { transform: rotate(-8deg) translateY(5%) } }
 @keyframes be-spin { from { transform: rotate(0) } to { transform: rotate(360deg) } }
 @media (prefers-reduced-motion: reduce) { .bigemo .be { animation: none !important; } }
+.notice.col { display: flex; flex-direction: column; align-items: center; gap: .55rem; line-height: 1.6; }
