@@ -9,62 +9,82 @@
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const copy = o => JSON.parse(JSON.stringify(o));
 
-// ------------------------------------------------------------------ tic-tac-toe (3×3)
-const TTT_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+// ------------------------------------------------------------------ tic-tac-toe (3×3, or 4×4 / 5×5 with four in a line)
+// Size 3 is the classic game, identical to version 1.2 (devices that do not know the sizes play only that one).
+const LINES = new Map();
+function linesOf(N, K) {
+  const key = N + ':' + K;
+  if (LINES.has(key)) return LINES.get(key);
+  const out = [];
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+    const er = r + dr * (K - 1), ec = c + dc * (K - 1);
+    if (er < 0 || er >= N || ec < 0 || ec >= N) continue;
+    out.push(Array.from({ length: K }, (_, k) => (r + dr * k) * N + c + dc * k));
+  }
+  LINES.set(key, out);
+  return out;
+}
 const ttt = {
-  options: () => ({}),
-  init: (o, first) => ({ b: Array(9).fill(-1), turn: first, n: 0, over: false, winner: null, line: null, last: null }),
+  options: o => ({ size: [3, 4, 5].includes(o && o.size) ? o.size : 3 }),
+  init: (o, first) => { const N = ttt.options(o).size; return { N, K: N === 3 ? 3 : 4, b: Array(N * N).fill(-1), turn: first, n: 0, over: false, winner: null, line: null, last: null }; },
+  lines: s => linesOf(s.N || 3, s.K || 3),
   move(s, p, m) {
-    if (s.over || p !== s.turn || !m || !int(m.i, 0, 8) || s.b[m.i] !== -1) return null;
+    const N = s.N || 3;
+    if (s.over || p !== s.turn || !m || !int(m.i, 0, N * N - 1) || s.b[m.i] !== -1) return null;
     const n = copy(s);
     n.b[m.i] = p; n.n++; n.last = m.i;
-    const line = TTT_LINES.find(l => l.every(i => n.b[i] === p));
+    const line = ttt.lines(n).find(l => l.includes(m.i) && l.every(i => n.b[i] === p));
     if (line) Object.assign(n, { over: true, winner: p, line });
-    else if (n.n === 9) Object.assign(n, { over: true, winner: -1 });
+    else if (n.n === N * N) Object.assign(n, { over: true, winner: -1 });
     else n.turn = 1 - p;
     return n;
   },
 };
 
-// ------------------------------------------------------------------ four in a row (7 columns × 6 rows)
+// ------------------------------------------------------------------ four in a row (7×6, 8×7 or 9×8)
 const C4_W = 7, C4_H = 6;
 const c4 = {
-  options: () => ({}),
-  init: (o, first) => ({ b: Array(C4_W * C4_H).fill(-1), turn: first, n: 0, over: false, winner: null, line: null, last: null }),
+  options: o => ({ size: [7, 8, 9].includes(o && o.size) ? o.size : 7 }),
+  init: (o, first) => { const W = c4.options(o).size, H = W - 1; return { W, H, b: Array(W * H).fill(-1), turn: first, n: 0, over: false, winner: null, line: null, last: null }; },
+  /** The square a disc dropped in column c lands on, or -1 if the column is full. */
+  drop(s, c) { const W = s.W || C4_W; let r = (s.H || C4_H) - 1; while (r >= 0 && s.b[r * W + c] !== -1) r--; return r < 0 ? -1 : r * W + c; },
   move(s, p, m) {
-    if (s.over || p !== s.turn || !m || !int(m.c, 0, C4_W - 1)) return null;
-    let r = C4_H - 1;
-    while (r >= 0 && s.b[r * C4_W + m.c] !== -1) r--;
-    if (r < 0) return null;                                   // the column is full
-    const n = copy(s), at = r * C4_W + m.c;
+    const W = s.W || C4_W, H = s.H || C4_H;
+    if (s.over || p !== s.turn || !m || !int(m.c, 0, W - 1)) return null;
+    const at = c4.drop(s, m.c);
+    if (at < 0) return null;                                  // the column is full
+    const n = copy(s), r = Math.floor(at / W);
     n.b[at] = p; n.n++; n.last = at;
     for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
       const line = [at];
       for (const k of [1, -1]) {
         let rr = r + dr * k, cc = m.c + dc * k;
-        while (rr >= 0 && rr < C4_H && cc >= 0 && cc < C4_W && n.b[rr * C4_W + cc] === p) { line.push(rr * C4_W + cc); rr += dr * k; cc += dc * k; }
+        while (rr >= 0 && rr < H && cc >= 0 && cc < W && n.b[rr * W + cc] === p) { line.push(rr * W + cc); rr += dr * k; cc += dc * k; }
       }
       if (line.length >= 4) { Object.assign(n, { over: true, winner: p, line }); return n; }
     }
-    if (n.n === C4_W * C4_H) Object.assign(n, { over: true, winner: -1 });
+    if (n.n === W * H) Object.assign(n, { over: true, winner: -1 });
     else n.turn = 1 - p;
     return n;
   },
 };
 
-// ------------------------------------------------------------------ dots and boxes (3×3, 4×4 or 5×5 boxes)
+// The winner of a game played for points by two or more players: the only one with the most, else a draw (-1).
+function topOf(pts) { const best = Math.max(...pts); const who = pts.map((v, i) => v === best ? i : -1).filter(i => i >= 0); return who.length === 1 ? who[0] : -1; }
+
+// ------------------------------------------------------------------ dots and boxes (3×3, 4×4 or 5×5 boxes; 2 to 6 players)
 // H[r][c]: the line above box (r, c) (r up to N); V[r][c]: the line left of it (c up to N). -1 = not drawn yet.
 // Closing a box scores it and the same player plays again.
 const dots = {
   options: o => ({ size: [3, 4, 5].includes(o && o.size) ? o.size : 4 }),
-  init: (o, first) => {
+  init: (o, first, seed, np = 2) => {
     const N = dots.options(o).size;
-    return { N, H: Array.from({ length: N + 1 }, () => Array(N).fill(-1)), V: Array.from({ length: N }, () => Array(N + 1).fill(-1)),
-      own: Array(N * N).fill(-1), pts: [0, 0], turn: first, n: 0, over: false, winner: null, last: null };
+    return { N, np, H: Array.from({ length: N + 1 }, () => Array(N).fill(-1)), V: Array.from({ length: N }, () => Array(N + 1).fill(-1)),
+      own: Array(N * N).fill(-1), pts: Array(np).fill(0), turn: first, n: 0, over: false, winner: null, last: null };
   },
   move(s, p, m) {
     if (s.over || p !== s.turn || !m || (m.k !== 'h' && m.k !== 'v')) return null;
-    const N = s.N;
+    const N = s.N, np = s.np || 2;
     if (m.k === 'h' ? !(int(m.r, 0, N) && int(m.c, 0, N - 1)) : !(int(m.r, 0, N - 1) && int(m.c, 0, N))) return null;
     if ((m.k === 'h' ? s.H : s.V)[m.r][m.c] !== -1) return null;
     const n = copy(s);
@@ -75,44 +95,46 @@ const dots = {
       if (n.own[i] === -1 && n.H[r][c] !== -1 && n.H[r + 1][c] !== -1 && n.V[r][c] !== -1 && n.V[r][c + 1] !== -1) { n.own[i] = p; gained++; }
     }
     n.pts[p] += gained;
-    if (n.pts[0] + n.pts[1] === N * N) Object.assign(n, { over: true, winner: n.pts[0] === n.pts[1] ? -1 : n.pts[0] > n.pts[1] ? 0 : 1 });
-    else if (!gained) n.turn = 1 - p;
+    if (n.pts.reduce((a, b) => a + b, 0) === N * N) Object.assign(n, { over: true, winner: topOf(n.pts) });
+    else if (!gained) n.turn = (p + 1) % np;
     return n;
   },
 };
 
-// ------------------------------------------------------------------ checkers (8×8)
-// 12 pieces each on the dark squares. Player 0 starts on the bottom rows and moves up; player 1 the other way.
-// A piece steps or jumps diagonally forward; a king ("dama") in all four directions. A jump captures and,
+// ------------------------------------------------------------------ checkers (8×8, or 10×10 with 20 pieces each)
+// 12 pieces each (20 on 10×10) on the dark squares. Player 0 starts on the bottom rows and moves up; player 1 the
+// other way. A piece steps or jumps diagonally forward; a king ("dama") in all four directions. A jump captures and,
 // if the same piece can jump again, it must go on (unless it has just been crowned). Capturing is not forced,
 // as in Mishkat. Whoever takes all the other's pieces, or leaves them no move, wins.
 // 80 moves in a row with no capture is a draw (two kings could otherwise chase each other forever).
 const DM = 8;
 const rc = i => [Math.floor(i / DM), i % DM];
 const inside = (r, c) => r >= 0 && r < DM && c >= 0 && c < DM;
+const dmN = b => Math.round(Math.sqrt(b.length));
 const dirs = pc => pc.k ? [[-1, -1], [-1, 1], [1, -1], [1, 1]] : pc.p === 0 ? [[-1, -1], [-1, 1]] : [[1, -1], [1, 1]];
 function dmJumps(b, i) {
   const pc = b[i]; if (!pc) return [];
-  const [r, c] = rc(i), out = [];
+  const N = dmN(b), r = Math.floor(i / N), c = i % N, out = [], ins = (rr, cc) => rr >= 0 && rr < N && cc >= 0 && cc < N;
   for (const [dr, dc] of dirs(pc)) {
     const mr = r + dr, mc = c + dc, lr = r + 2 * dr, lc = c + 2 * dc;
-    if (inside(lr, lc) && b[mr * DM + mc] && b[mr * DM + mc].p !== pc.p && !b[lr * DM + lc]) out.push({ t: lr * DM + lc, cap: mr * DM + mc });
+    if (ins(lr, lc) && b[mr * N + mc] && b[mr * N + mc].p !== pc.p && !b[lr * N + lc]) out.push({ t: lr * N + lc, cap: mr * N + mc });
   }
   return out;
 }
 function dmSteps(b, i) {
   const pc = b[i]; if (!pc) return [];
-  const [r, c] = rc(i), out = [];
-  for (const [dr, dc] of dirs(pc)) { const nr = r + dr, nc = c + dc; if (inside(nr, nc) && !b[nr * DM + nc]) out.push({ t: nr * DM + nc, cap: null }); }
+  const N = dmN(b), r = Math.floor(i / N), c = i % N, out = [];
+  for (const [dr, dc] of dirs(pc)) { const nr = r + dr, nc = c + dc; if (nr >= 0 && nr < N && nc >= 0 && nc < N && !b[nr * N + nc]) out.push({ t: nr * N + nc, cap: null }); }
   return out;
 }
 function dmHasMoves(b, p) { for (let i = 0; i < b.length; i++) if (b[i] && b[i].p === p && (dmJumps(b, i).length || dmSteps(b, i).length)) return true; return false; }
 const dama = {
-  options: () => ({}),
+  options: o => ({ size: [8, 10].includes(o && o.size) ? o.size : 8 }),
   init: (o, first) => {
-    const b = Array(DM * DM).fill(null);
-    for (let r = 0; r < DM; r++) for (let c = 0; c < DM; c++) if ((r + c) % 2 === 1) { if (r < 3) b[r * DM + c] = { p: 1, k: false }; else if (r > 4) b[r * DM + c] = { p: 0, k: false }; }
-    return { b, turn: first, chain: -1, quiet: 0, n: 0, over: false, winner: null, last: null };
+    const N = dama.options(o).size, R = N === 10 ? 4 : 3;
+    const b = Array(N * N).fill(null);
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if ((r + c) % 2 === 1) { if (r < R) b[r * N + c] = { p: 1, k: false }; else if (r >= N - R) b[r * N + c] = { p: 0, k: false }; }
+    return { N, b, turn: first, chain: -1, quiet: 0, n: 0, over: false, winner: null, last: null };
   },
   /** Where the piece on square i may go now, for the player whose turn it is. */
   targets(s, i) {
@@ -121,15 +143,16 @@ const dama = {
     return [...dmJumps(s.b, i), ...dmSteps(s.b, i)];
   },
   move(s, p, m) {
-    if (s.over || p !== s.turn || !m || !int(m.f, 0, DM * DM - 1) || !int(m.t, 0, DM * DM - 1)) return null;
+    const N = dmN(s.b);
+    if (s.over || p !== s.turn || !m || !int(m.f, 0, N * N - 1) || !int(m.t, 0, N * N - 1)) return null;
     const go = dama.targets(s, m.f).find(x => x.t === m.t);
     if (!go) return null;
     const n = copy(s), pc = n.b[m.t] = n.b[m.f];
     n.b[m.f] = null; n.n++; n.last = { f: m.f, t: m.t };
     if (go.cap !== null) { n.b[go.cap] = null; n.quiet = 0; } else n.quiet++;
-    const [tr] = rc(m.t);
+    const tr = Math.floor(m.t / N);
     let crowned = false;
-    if (!pc.k && ((pc.p === 0 && tr === 0) || (pc.p === 1 && tr === DM - 1))) { pc.k = true; crowned = true; }
+    if (!pc.k && ((pc.p === 0 && tr === 0) || (pc.p === 1 && tr === N - 1))) { pc.k = true; crowned = true; }
     if (go.cap !== null && !crowned && dmJumps(n.b, m.t).length) { n.chain = m.t; return n; }   // the same piece jumps again
     n.chain = -1;
     const foe = 1 - p;
@@ -282,23 +305,132 @@ function oddPicture(seed, diff, k) {
 }
 const odd = {
   options: o => ({ diff: ODD_CFG[o && o.diff] ? o.diff : 'medium' }),
-  init: (o, first, seed) => {
+  init: (o, first, seed, np = 2) => {
     const diff = odd.options(o).diff;
-    return { diff, seed: String(seed || ''), k: 0, q: oddPicture(String(seed || ''), diff, 0), pts: [0, 0], turn: first, n: 0, over: false, winner: null, last: null };
+    return { diff, np, seed: String(seed || ''), k: 0, q: oddPicture(String(seed || ''), diff, 0), pts: Array(np).fill(0), turn: first, n: 0, over: false, winner: null, last: null };
   },
   move(s, p, m) {
     if (s.over || p !== s.turn || !m || !int(m.i, -1, s.q.n - 1)) return null;
-    const hit = m.i === s.q.at;
-    const n = { ...s, pts: s.pts.slice(), n: s.n + 1, k: s.k + 1, turn: 1 - p, last: { p, i: m.i, hit, at: s.q.at, kind: s.q.kind, q: s.q } };
+    const np = s.np || 2, hit = m.i === s.q.at;
+    const n = { ...s, pts: s.pts.slice(), n: s.n + 1, k: s.k + 1, turn: (p + 1) % np, last: { p, i: m.i, hit, at: s.q.at, kind: s.q.kind, q: s.q } };
     if (hit) n.pts[p]++;
     if (n.pts[p] >= ODD_TARGET) Object.assign(n, { over: true, winner: p });
-    else if (n.k >= ODD_MAX) Object.assign(n, { over: true, winner: n.pts[0] === n.pts[1] ? -1 : n.pts[0] > n.pts[1] ? 0 : 1 });
+    else if (n.k >= (np === 2 ? ODD_MAX : 15 * np)) Object.assign(n, { over: true, winner: topOf(n.pts) });
     else n.q = oddPicture(s.seed, s.diff, n.k);
     return n;
   },
 };
 
-export const GAMES = { ttt, c4, dots, dama, chess, odd };
+// ------------------------------------------------------------------ reversi (6×6, 8×8 or 10×10)
+// Place a disc so that it closes a line of the other's discs, which all turn to your colour. A player with no
+// such move passes (the other plays again); when neither can move, the most discs wins.
+const RV_D = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+function rvFlips(b, N, i, p) {
+  if (b[i] !== -1) return [];
+  const r = Math.floor(i / N), c = i % N, out = [];
+  for (const [dr, dc] of RV_D) {
+    const run = []; let rr = r + dr, cc = c + dc;
+    while (rr >= 0 && rr < N && cc >= 0 && cc < N && b[rr * N + cc] === 1 - p) { run.push(rr * N + cc); rr += dr; cc += dc; }
+    if (run.length && rr >= 0 && rr < N && cc >= 0 && cc < N && b[rr * N + cc] === p) out.push(...run);
+  }
+  return out;
+}
+const rvMoves = (b, N, p) => { const out = []; for (let i = 0; i < b.length; i++) if (b[i] === -1 && rvFlips(b, N, i, p).length) out.push(i); return out; };
+const rev = {
+  options: o => ({ size: [6, 8, 10].includes(o && o.size) ? o.size : 8 }),
+  init: (o, first) => {
+    const N = rev.options(o).size, b = Array(N * N).fill(-1), h = N / 2;
+    b[(h - 1) * N + h - 1] = 1 - first; b[h * N + h] = 1 - first; b[(h - 1) * N + h] = first; b[h * N + h - 1] = first;
+    return { N, b, pts: [2, 2], turn: first, n: 0, over: false, winner: null, last: null, flipped: [], pass: -1 };
+  },
+  moves: s => s.over ? [] : rvMoves(s.b, s.N, s.turn),
+  move(s, p, m) {
+    if (s.over || p !== s.turn || !m || !int(m.i, 0, s.N * s.N - 1)) return null;
+    const fl = rvFlips(s.b, s.N, m.i, p);
+    if (!fl.length) return null;
+    const n = copy(s);
+    n.b[m.i] = p; for (const i of fl) n.b[i] = p;
+    n.n++; n.last = m.i; n.flipped = fl; n.pass = -1;
+    n.pts = [n.b.filter(x => x === 0).length, n.b.filter(x => x === 1).length];
+    if (rvMoves(n.b, n.N, 1 - p).length) n.turn = 1 - p;
+    else if (rvMoves(n.b, n.N, p).length) n.pass = 1 - p;          // the other has no move: same player again
+    else Object.assign(n, { over: true, winner: topOf(n.pts) });
+    return n;
+  },
+};
+
+// ------------------------------------------------------------------ mancala (Kalah: 6 pits each, 3 to 6 seeds a pit)
+// b[0..5] are player 0's pits and b[6] its store; b[7..12] player 1's pits and b[13] its store. A move takes all
+// the seeds of one of your pits (m.i = 0..5, from your left) and sows them one by one counter-clockwise, skipping
+// the other's store. Last seed in your store: play again. Last seed in an empty pit of yours with seeds opposite:
+// both go to your store. When one side is empty, each takes what is left on its side; the fuller store wins.
+const man = {
+  options: o => ({ seeds: [3, 4, 5, 6].includes(o && o.seeds) ? o.seeds : 4 }),
+  init: (o, first) => { const k = man.options(o).seeds, b = Array(14).fill(k); b[6] = 0; b[13] = 0; return { b, pts: [0, 0], turn: first, n: 0, over: false, winner: null, last: null }; },
+  pit: (p, i) => p === 0 ? i : 7 + i,
+  move(s, p, m) {
+    if (s.over || p !== s.turn || !m || !int(m.i, 0, 5)) return null;
+    const from = man.pit(p, m.i);
+    if (!s.b[from]) return null;
+    const n = copy(s), b = n.b, mine = p === 0 ? 6 : 13, theirs = p === 0 ? 13 : 6;
+    let seeds = b[from], at = from;
+    b[from] = 0;
+    while (seeds) { at = (at + 1) % 14; if (at === theirs) continue; b[at]++; seeds--; }
+    let captured = 0;
+    const ownPit = p === 0 ? at >= 0 && at <= 5 : at >= 7 && at <= 12;
+    if (ownPit && b[at] === 1 && b[12 - at] > 0) { captured = b[12 - at] + 1; b[mine] += captured; b[at] = 0; b[12 - at] = 0; }
+    n.n++; n.last = { f: from, t: at, cap: captured ? 12 - at : -1 };
+    const side = q => q === 0 ? b.slice(0, 6) : b.slice(7, 13);
+    if (side(0).every(x => !x) || side(1).every(x => !x)) {
+      for (let i = 0; i < 6; i++) { b[6] += b[i]; b[i] = 0; b[13] += b[7 + i]; b[7 + i] = 0; }
+      n.pts = [b[6], b[13]];
+      Object.assign(n, { over: true, winner: topOf(n.pts) });
+      return n;
+    }
+    n.pts = [b[6], b[13]];
+    if (at !== mine) n.turn = 1 - p;
+    return n;
+  },
+};
+
+// ------------------------------------------------------------------ matching cards (memory): 8, 12 or 18 pairs; 2 to 6 players
+// The cards lie face down, laid out from the seed both devices made together. A turn: turn one card, then another.
+// A pair: it is yours, and you play again. Not a pair: both turn back and the next player plays.
+// The most pairs wins. Every device sees every card turned, as the players do at a real table.
+export const MEM_PICS = 32;                                    // pictures to choose from (cards.js)
+const mem = {
+  options: o => ({ size: [8, 12, 18].includes(o && o.size) ? o.size : 8 }),
+  init: (o, first, seed, np = 2) => {
+    const pairs = mem.options(o).size, R = rng(String(seed || '') + '/mem/' + pairs);
+    const pool = Array.from({ length: MEM_PICS }, (_, i) => i);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    const cards = [...pool.slice(0, pairs), ...pool.slice(0, pairs)];
+    for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
+    return { pairs, np, cards, found: Array(cards.length).fill(-1), seen: Array(cards.length).fill(false), open: [], pts: Array(np).fill(0), turn: first, n: 0, over: false, winner: null, last: null };
+  },
+  move(s, p, m) {
+    if (s.over || p !== s.turn || !m || !int(m.i, 0, s.cards.length - 1) || s.found[m.i] !== -1 || s.open.includes(m.i)) return null;
+    const n = copy(s);
+    n.n++; n.seen[m.i] = true;
+    if (!n.open.length) { n.open = [m.i]; n.last = { p, a: m.i, b: -1 }; return n; }
+    const a = n.open[0], match = n.cards[a] === n.cards[m.i];
+    n.open = [];
+    n.last = { p, a, b: m.i, match };
+    if (match) {
+      n.found[a] = n.found[m.i] = p; n.pts[p]++;
+      if (n.found.every(x => x !== -1)) Object.assign(n, { over: true, winner: topOf(n.pts) });
+    } else n.turn = (p + 1) % (s.np || 2);
+    return n;
+  },
+};
+
+export const GAMES = { ttt, c4, dots, dama, chess, odd, rev, man, mem };
+/** Games more than two can play at once (in a group); the others are played two at a time, in turns. */
+export const MULTI = new Set(['dots', 'odd', 'mem']);
+/** What version 1.2 knows: a device that has not said it knows more is only offered these, at these sizes. */
+export const LEGACY = { ttt: o => o.size === 3, c4: o => o.size === 7, dots: () => true, dama: o => o.size === 8, chess: () => true, odd: () => true };
+/** Inside parts for the computer player (game-ai.js). */
+export const INNER = { linesOf, rvFlips, rvMoves, dmJumps, dmSteps, chLegal: (s, i) => chLegal(s, i), chApply: (s, f, mv, pr) => chApply(s, f, mv, pr), chInCheck: (b, p) => chInCheck(b, p), topOf };
 export const GAME_IDS = Object.keys(GAMES);
 export const C4 = { W: C4_W, H: C4_H };
 export const DAMA_N = DM;

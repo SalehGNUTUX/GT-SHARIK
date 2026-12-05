@@ -12,7 +12,7 @@ const check = (label, ok, extra = '') => { console.log(`${ok ? 'OK  ' : 'FAIL'} 
 async function launch(name, home) {
   fs.mkdirSync(home, { recursive: true });
   const app = await _electron.launch({ executablePath: ELECTRON, args: [DESK], cwd: DESK,
-    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DOWNLOAD_DIR: path.join(home, 'Downloads'), SHARIK_PROFILE: name, SHARIK_DEBUG: '1', SHARIK_FAKE_MEDIA: '1' } });
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DOWNLOAD_DIR: path.join(home, 'Downloads'), SHARIK_PROFILE: name, SHARIK_DEBUG: '1', SHARIK_FAKE_MEDIA: '1', SHARIK_TEST_NET: '1' } });
   const page = await app.firstWindow();
   page.on('pageerror', e => console.log(`[${name} pageerror]`, e.message));
   page.on('console', m => { if (m.type() === 'error') console.log(`[${name} console]`, m.text()); });

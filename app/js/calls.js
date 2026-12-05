@@ -39,7 +39,7 @@ export class Calls {
     try { this.cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput').length; } catch (e) {}
   }
 
-  _fresh(o) { return { muted: false, cam: false, mic: false, facing: 'user', remoteCam: false, speaker: !!o.video, ...o }; }
+  _fresh(o) { return { light: false, muted: false, cam: false, mic: false, facing: 'user', remoteCam: false, speaker: !!o.video, ...o }; }
 
   async start(peer, video) {
     if (this.call) return 'busy';
@@ -79,7 +79,7 @@ export class Calls {
     const c = this.call;
     if (!c || !c.video || !c.local) return;
     if (c.cam) {
-      c.cam = false;
+      c.cam = false; c.light = false;
       if (c.vTx) await c.vTx.sender.replaceTrack(null).catch(() => {});
       c.local.getVideoTracks().forEach(t => { t.stop(); c.local.removeTrack(t); });
     } else {
@@ -106,6 +106,18 @@ export class Calls {
     if (on !== c.remoteCam) { c.remoteCam = on; this._state(); }
   }
 
+  /**
+   * The light, in both cameras: the back camera's torch (when the phone allows it), and for the front camera the
+   * screen itself, lit white at full brightness around the picture (the screen does that part).
+   */
+  async toggleLight() {
+    const c = this.call;
+    if (!c || !c.cam) return;
+    c.light = !c.light;
+    if (!(await torch(c, c.light)) && c.light && c.facing !== 'user') { c.light = false; this.emit('notice', 'no-torch'); }
+    this._state();
+  }
+
   /** Front / back camera. The old one is closed first: many phones cannot open both at once. */
   async switchCam() {
     const c = this.call;
@@ -130,6 +142,7 @@ export class Calls {
     if (tr) { c.local.addTrack(tr); if (tr.getSettings().facingMode !== c.facing) c.facing = tr.getSettings().facingMode || want; }
     else { c.cam = false; this._sendCam(c); }
     if (c.vTx) await c.vTx.sender.replaceTrack(tr).catch(() => {});
+    if (c.light) { if (!(await torch(c, true)) && c.facing !== 'user') c.light = false; }    // the light follows to the other camera
     this.emit('local', c.local);
     this._state();
   }
@@ -239,3 +252,14 @@ export class Calls {
 }
 
 function stop(s) { if (s) s.getTracks().forEach(t => t.stop()); }
+
+/** The back camera's torch; true when done (the front camera's "light" is the screen, so always true there). */
+async function torch(c, on) {
+  if (c.facing === 'user') return true;
+  const tr = c.local && c.local.getVideoTracks()[0];
+  try {
+    if (!tr || !tr.getCapabilities || !tr.getCapabilities().torch) return false;
+    await tr.applyConstraints({ advanced: [{ torch: !!on }] });
+    return true;
+  } catch (e) { return false; }
+}

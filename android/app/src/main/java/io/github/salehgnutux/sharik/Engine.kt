@@ -66,6 +66,16 @@ object Engine {
     private var wifiLock: WifiManager.WifiLock? = null
     private var cpuLock: PowerManager.WakeLock? = null
     private var proximity: PowerManager.WakeLock? = null
+    /** with the screen off: the CPU stays available so the page keeps its connections (a setting, on by default) */
+    private var awakeLock: PowerManager.WakeLock? = null
+    private const val TICK_MS = 5000L
+    /** The phone wakes the page every few seconds: with the screen off the page's own timers are slowed to once a minute or less. */
+    private val tick = object : Runnable {
+        override fun run() {
+            web?.evaluateJavascript("(window.__sharikTick ? window.__sharikTick() : 0)", null)
+            main.postDelayed(this, TICK_MS)
+        }
+    }
     lateinit var ringer: Ringer; private set
     /** a call is ringing or in progress: only then may the app show over the lock screen */
     @Volatile var inCall = false; private set
@@ -97,6 +107,7 @@ object Engine {
         val loader = WebViewAssetLoader.Builder().setDomain(DOMAIN).addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(a)).build()
         w.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
+                if (req.url.scheme == "https" && req.url.host == DOMAIN && req.url.path?.startsWith("/share/") == true) return ShareIn.serve(app, req.url)
                 if (req.url.scheme == "https" && req.url.host == DOMAIN) return loader.shouldInterceptRequest(req.url)
                 return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
             }
@@ -123,8 +134,12 @@ object Engine {
             if (isMainFrame && origin.toString().trimEnd('/') == ORIGIN) onMessage(message, reply)
         }
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+        // the page's process stays important even when nothing is on screen (else Android may slow or drop it)
+        w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         w.loadUrl(START)
         web = w
+        setAwake(awakeWanted())
+        main.removeCallbacks(tick); main.postDelayed(tick, TICK_MS)
         return w
     }
 
@@ -160,7 +175,19 @@ object Engine {
         }
     }
 
+    private fun prefs() = app.getSharedPreferences("sharik", Context.MODE_PRIVATE)
+    fun awakeWanted() = prefs().getBoolean("awake", true)
+    fun setAwake(on: Boolean) {
+        prefs().edit().putBoolean("awake", on).apply()
+        if (on) {
+            if (awakeLock == null) awakeLock = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sharik:lan").apply { setReferenceCounted(false) }
+            awakeLock?.let { if (!it.isHeld) it.acquire() }
+        } else awakeLock?.let { if (it.isHeld) it.release() }
+    }
+
     fun shutdown() {
+        main.removeCallbacks(tick)
+        awakeLock?.let { if (it.isHeld) it.release() }
         runCatching { ringer.stopAll() }
         releaseLocks()
         wifiLock?.let { if (it.isHeld) it.release() }
@@ -221,7 +248,8 @@ object Engine {
                         if (uri != null) { ringer.setCustom(kind, uri, name); answer(id, JSONObject().put("name", name)) } else answer(id, null)
                     }
                 }
-                "bgStatus" -> answer(id, JSONObject().put("battery", Background.battery(app)).put("fullScreen", Notifier.canFullScreen(app)).put("notifications", Notifier.enabled(app)))
+                "bgSet" -> { if (a.optString(0) == "awake") setAwake(a.optBoolean(1)); answer(id, null) }
+                "bgStatus" -> answer(id, JSONObject().put("awake", awakeWanted()).put("battery", Background.battery(app)).put("fullScreen", Notifier.canFullScreen(app)).put("notifications", Notifier.enabled(app)))
                 "bgAsk" -> { val act = activity ?: return answer(id, null); act.askBackground(a.optString(0)) { answer(id, null) } }
                 "shareInstaller" -> {
                     val text = a.optString(0)
@@ -229,6 +257,10 @@ object Engine {
                 }
                 "shareText" -> { activity?.share(Share.textIntent(a.optString(0))); answer(id, "shared") }
                 "focus" -> {}
+                "sharePending" -> answer(id, ShareIn.pending())
+                "shareDone" -> { ShareIn.done(); answer(id, null) }
+                // the front camera's light: the screen at full brightness while it is on (back to normal after)
+                "screenLight" -> { val on = a.optBoolean(0); activity?.runOnUiThread { activity?.window?.let { w -> val lp = w.attributes; lp.screenBrightness = if (on) 1f else -1f; w.attributes = lp } } }
                 "lang" -> {}
                 "callAudio" -> callAudio(a.optBoolean(0), a.optBoolean(1))
                 "updCheck" -> io.execute { call(id) { Updater.check(app) } }
@@ -237,6 +269,9 @@ object Engine {
             }
         } catch (e: Exception) { if (id > 0) fail(id, e.message ?: "error") }
     }
+
+    /** Something was shared with Sharik while the page is open: it asks for it at once. */
+    fun shareArrived() { main.post { proxy?.postMessage(JSONObject().put("ev", "share").toString()) } }
 
     private fun call(id: Int, f: () -> Any?) {
         try { answer(id, f()) } catch (e: Exception) { fail(id, e.message ?: "error") }

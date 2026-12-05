@@ -5,10 +5,13 @@ const { GAMES } = await import(new URL('../js/game-rules.js', import.meta.url));
 let fails = 0; const ok = (l, c, x = '') => { if (!c) { fails++; console.log('FAIL', l, x); } };
 function legal(g, s) {
   const out = [];
-  if (g === 'ttt') for (let i = 0; i < 9; i++) out.push({ i });
-  if (g === 'c4') for (let c = 0; c < 7; c++) out.push({ c });
+  if (g === 'ttt') for (let i = 0; i < s.N * s.N; i++) out.push({ i });
+  if (g === 'c4') for (let c = 0; c < s.W; c++) out.push({ c });
+  if (g === 'rev') for (let i = 0; i < s.N * s.N; i++) out.push({ i });
+  if (g === 'man') for (let i = 0; i < 6; i++) out.push({ i });
+  if (g === 'mem') for (let i = 0; i < s.cards.length; i++) out.push({ i });
   if (g === 'dots') { for (let r = 0; r <= s.N; r++) for (let c = 0; c < s.N; c++) out.push({ k: 'h', r, c }); for (let r = 0; r < s.N; r++) for (let c = 0; c <= s.N; c++) out.push({ k: 'v', r, c }); }
-  if (g === 'dama' || g === 'chess') for (let f = 0; f < 64; f++) for (const x of GAMES[g].targets(s, f)) {
+  if (g === 'dama' || g === 'chess') for (let f = 0; f < s.b.length; f++) for (const x of GAMES[g].targets(s, f)) {
     const promo = g === 'chess' && s.b[f].t === 'p' && (x.t < 8 || x.t >= 56);
     out.push(promo ? { f, t: x.t, pr: 'qrbn'[Math.floor(Math.random() * 4)] } : { f, t: x.t });
   }
@@ -17,12 +20,14 @@ function legal(g, s) {
 }
 const tally = {};
 for (const g of Object.keys(GAMES)) for (let k = 0; k < (g === 'chess' ? 20 : 150); k++) {
-  let s = GAMES[g].init({ size: [3, 4, 5][k % 3], diff: ['easy', 'medium', 'hard'][k % 3] }, k % 2, 'seed' + k), plies = 0;
-  ok(g + ' first player', s.turn === k % 2);
+  const sizes = { ttt: [3, 4, 5], c4: [7, 8, 9], dots: [3, 4, 5], dama: [8, 10, 8], rev: [6, 8, 10], mem: [8, 12, 18] }[g] || [0, 0, 0];
+  const np = (g === 'dots' || g === 'odd' || g === 'mem') && k % 5 === 4 ? 2 + (k % 4) : 2;
+  let s = GAMES[g].init({ size: sizes[k % 3], seeds: 3 + k % 4, diff: ['easy', 'medium', 'hard'][k % 3] }, k % np, 'seed' + k, np), plies = 0;
+  ok(g + ' first player', s.turn === k % np);
   while (!s.over && plies < 3000) {
     const ms = legal(g, s); ok(g + ' has a move', ms.length > 0); if (!ms.length) break;
     const m = ms[Math.floor(Math.random() * ms.length)];
-    ok(g + ' wrong player refused', GAMES[g].move(s, 1 - s.turn, m) === null);
+    ok(g + ' wrong player refused', GAMES[g].move(s, (s.turn + 1) % np, m) === null);
     s = GAMES[g].move(s, s.turn, m); plies++;
   }
   ok(g + ' ends', s.over); tally[g + ':' + (s.why || s.winner)] = (tally[g + ':' + (s.why || s.winner)] || 0) + 1;

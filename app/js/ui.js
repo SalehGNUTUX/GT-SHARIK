@@ -1,6 +1,7 @@
 // The messenger interface. Only DOM calls and textContent: nothing a peer sends is ever parsed as HTML.
 import { Core } from './core.js';
 import { Calls } from './calls.js';
+import { GroupCalls } from './gcalls.js';
 import { Games } from './games.js';
 import { initGameUi } from './game-ui.js';
 import * as S from './store.js';
@@ -10,12 +11,51 @@ import * as sounds from './sounds.js';
 import { avatarUrl, builtin, AVATAR_COUNT, photoFromFile } from './avatars.js';
 
 // ------------------------------------------------------------------ tiny DOM helper
+// Event handlers go through one listener per type that calls el.__on[type], so morph() below can hand an element
+// kept on screen the handlers of the newer copy (they see the newer state).
+function listen(el, type, fn) {
+  if (!el.__on) el.__on = {};
+  if (!(type in el.__on)) el.addEventListener(type, e => { const f = el.__on[type]; if (f) f.call(el, e); });
+  el.__on[type] = fn;
+}
+/**
+ * Brings the element on screen (old) in line with a freshly built copy (nu), changing only what differs: nothing
+ * is torn down and rebuilt, so nothing blinks (pictures are not decoded again, animations do not start again).
+ */
+function morph(old, nu) {
+  if (old.nodeType !== nu.nodeType || old.nodeName !== nu.nodeName || old.nodeType !== 1 && old.nodeType !== 3) { old.replaceWith(nu); return nu; }
+  if (old.nodeType === 3) { if (old.nodeValue !== nu.nodeValue) old.nodeValue = nu.nodeValue; return old; }
+  for (const a of [...old.attributes]) if (a.name !== 'style' && !nu.hasAttribute(a.name)) old.removeAttribute(a.name);
+  for (const a of nu.attributes) if (a.name !== 'style' && old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
+  if (old.style.cssText !== nu.style.cssText) old.style.cssText = nu.style.cssText;     // CSSOM, allowed by the CSP
+  if ('value' in nu && nu.tagName !== 'BUTTON' && old.value !== nu.value) old.value = nu.value;
+  if ('checked' in nu && old.checked !== nu.checked) old.checked = nu.checked;
+  if (old.__on) for (const k of Object.keys(old.__on)) if (!nu.__on || !(k in nu.__on)) old.__on[k] = null;
+  if (nu.__on) for (const [k, f] of Object.entries(nu.__on)) listen(old, k, f);
+  const oc = [...old.childNodes], nc = [...nu.childNodes];
+  for (let i = 0; i < nc.length; i++) { if (i < oc.length) morph(oc[i], nc[i]); else old.appendChild(nc[i]); }
+  for (let i = nc.length; i < oc.length; i++) oc[i].remove();
+  return old;
+}
+/** Makes box's children match `kids`, morphing the ones already there. */
+function morphKids(box, kids) {
+  const oc = [...box.childNodes];
+  kids.forEach((k, i) => { if (i < oc.length) morph(oc[i], k); else box.appendChild(k); });
+  for (let i = kids.length; i < oc.length; i++) oc[i].remove();
+}
+/** Shows `nu` as the only content of `box`, morphing what is already there. */
+function show(box, nu) {
+  const cur = box.firstChild;
+  if (cur && !cur.nextSibling) return morph(cur, nu);
+  clear(box).append(nu); return nu;
+}
+
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
-    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k.startsWith('on')) listen(el, k.slice(2), v);
     else if (k === 'text') el.textContent = v;
     else if (k === 'muted') { el.muted = true; el.defaultMuted = true; }   // the attribute alone does not mute an element made in code
     else if (k === 'css') for (const [p, x] of Object.entries(v)) el.style.setProperty(p, x);   // CSSOM: allowed by the CSP, unlike style=""
@@ -29,7 +69,7 @@ const clear = el => { while (el.firstChild) el.firstChild.remove(); return el; }
 const put = (el, ...kids) => { for (const k of kids.flat()) if (k != null && k !== false) el.append(k); return el; };
 
 const native = window.sharikNative;
-let core, calls, games, gui;
+let core, calls, gcalls, games, gui;
 const ui = { chat: null, filter: '', typing: new Map(), urls: new Map(), rec: null, dialog: null };
 
 // ------------------------------------------------------------------ start
@@ -42,11 +82,15 @@ async function boot() {
   core = new Core(native);
   await core.init();
   calls = new Calls(core);
+  gcalls = new GroupCalls(core);
   games = new Games(core);
-  gui = initGameUi({ core, games, h, icon, avatar, toast, sounds, native, getLang, clear });
-  if (core.info.debug) window.__sharik = { core, calls, games, S, sounds };
+  gui = initGameUi({ core, games, h, icon, avatar, toast, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id) });
+  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds };
+  // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
+  window.__sharikTick = () => { core._tick(); return 1; };
   wire();
   if (!core.profile) onboarding(); else render();
+  if (native.shareIn) { native.shareIn.onArrive(() => takeShare()); takeShare(); }
   setTimeout(() => autoCheck(), 8000);
   setInterval(() => autoCheck(), 6 * 3600 * 1000);
 }
@@ -66,6 +110,7 @@ function wire() {
     setTimeout(() => { renderList(); if (ui.chat === chat) renderTyping(); }, 5100);
   });
   core.on('pair', p => pairDialog(p));
+  core.on('refused', (chat, why) => toast(refusedText(why)));
   calls.on('state', c => {
     renderCall(c);
     // phones: the earpiece in voice calls, the speaker in video calls, or as the user switches it
@@ -75,7 +120,20 @@ function wire() {
     }
     if (native.callUi) native.callUi(c ? { cid: c.cid, step: c.step, dir: c.dir, video: c.video } : null);
   });
-  calls.on('notice', n => toast(t(n === 'no-cam' ? 'noCam' : 'noMic')));
+  calls.on('notice', n => toast(t(n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
+  gcalls.isBusy = () => !!calls.call;
+  gcalls.on('state', c => {
+    gcalls._last = c;
+    if (!calls.call) renderGroupCall(c);
+    if (native.callAudio && !calls.call) {
+      const live = !!(c && c.step === 'live'), sp = !!(c && c.speaker), was = ui.callAudio || {};
+      if (live !== !!was.live || (live && sp !== was.sp)) { ui.callAudio = { live, sp }; native.callAudio(live, sp); }
+    }
+    if (ui.chat && core.groups.has(ui.chat)) renderHead();
+  });
+  gcalls.on('notice', n => toast(t(n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
+  gcalls.on('incoming', c => { const g = core.groups.get(c.grp); native.attention(t('brand'), t('groupCallFrom', core.displayName(c.from)) + (g ? ' — ' + g.name : ''), 'call'); native.focus && native.focus(); });
+  gcalls.on('activity', gid => { if (ui.chat === gid) renderHead(); });
   calls.on('local', s => { const v = $('#call video.local'); if (v) { v.muted = true; v.srcObject = s; } });
   calls.on('remote', s => attachRemote(s));
   calls.on('incoming', c => {
@@ -180,6 +238,7 @@ function renderMe() {
   clear($('#me')).append(
     h('button', { title: t('tipSettings'), onclick: () => settingsDialog() }, avatar(core.myId, 'sm')),
     h('div', { class: 'who' }, h('b', { text: core.profile.name }), h('span', {}, icon('wifi'), t('online'))),
+    h('button', { class: 'iconbtn', id: 'playalone', title: t('tipPlay'), 'aria-label': t('tipPlay'), onclick: () => gui.pickLocal(dialog, closeDialog) }, icon('gamepad')),
     h('button', { class: 'iconbtn', title: t('tipGroup'), onclick: groupDialog }, icon('group')),
     h('button', { class: 'iconbtn primary', title: t('tipAdd'), onclick: addDialog }, icon('personAdd')));
 }
@@ -191,14 +250,17 @@ async function renderList() {
   const items = await core.chatList();
   if (seq !== listSeq) return;
   const near = [...core.nearby.values()].filter(p => !core.contacts.has(p.id) || core.contacts.get(p.id).needsRepair);
-  const nb = clear($('#nearby'));
-  if (ui.update && ui.update.available) nb.append(h('button', { class: 'banner', id: 'updbanner', onclick: updateDialog }, icon('download'), h('span', { text: t('updBanner', ui.update.latest) })));
-  if (near.length) nb.append(h('button', { class: 'banner', onclick: addDialog }, icon('house'), h('span', { text: t('nearbyBanner', near.length) })));
-  clear(el);
+  // rebuilt in memory, then only what changed is touched on screen (no blinking pictures on every presence change)
+  const banners = [];
+  if (ui.share) banners.push(h('button', { class: 'banner share', id: 'sharebanner', onclick: () => shareDialog() }, icon('share'), h('span', { text: t('shareInBanner', ui.share.items.length + (ui.share.text ? 1 : 0)) })));
+  if (ui.update && ui.update.available) banners.push(h('button', { class: 'banner', id: 'updbanner', onclick: updateDialog }, icon('download'), h('span', { text: t('updBanner', ui.update.latest) })));
+  if (near.length) banners.push(h('button', { class: 'banner', onclick: addDialog }, icon('house'), h('span', { text: t('nearbyBanner', near.length) })));
+  morphKids($('#nearby'), banners);
+  const rows = [];
   const f = ui.filter.trim().toLowerCase();
   const shown = items.filter(i => !f || i.name.toLowerCase().includes(f));
   if (!items.length) {
-    el.append(h('div', { class: 'empty' }, h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('noChats') }), h('p', { text: t('noChatsHint') }),
+    rows.push(h('div', { class: 'empty' }, h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('noChats') }), h('p', { text: t('noChatsHint') }),
       h('button', { class: 'btn primary', onclick: addDialog }, icon('personAdd'), t('addFirst'))));
   }
   for (const it of shown) {
@@ -206,12 +268,13 @@ async function renderList() {
     const prev = typing && typing.until > Date.now()
       ? h('span', { class: 'prev typing', text: it.type === 'group' ? t('typingIn', core.displayName(typing.from)) : t('typing') })
       : previewOf(it);
-    el.append(h('button', { class: 'row' + (ui.chat === it.id ? ' active' : '') + (it.unread ? ' unread' : ''), 'data-chat': it.id, onclick: () => openChat(it.id) },
+    rows.push(h('button', { class: 'row' + (ui.chat === it.id ? ' active' : '') + (it.unread ? ' unread' : ''), 'data-chat': it.id, onclick: () => openChat(it.id) },
       avatar(it.id),
       h('div', { class: 'mid' },
-        h('div', { class: 'l1' }, h('span', { class: 'name', text: it.name }), it.last ? h('span', { class: 'when', text: shortWhen(it.last.ts) }) : null),
+        h('div', { class: 'l1' }, h('span', { class: 'name', dir: 'auto', text: it.name }), it.last ? h('span', { class: 'when', text: shortWhen(it.last.ts) }) : null),
         h('div', { class: 'l2' }, prev, it.unread ? h('span', { class: 'badge', text: String(it.unread) }) : null))));
   }
+  morphKids(el, rows);
   updateTitle(items);
 }
 
@@ -279,14 +342,18 @@ function renderHead() {
   if (g) status = h('span', { text: g.members.map(m => m === core.myId ? t('you') : core.displayName(m)).join('، ') });
   else if (core.isOnline(id)) status = h('span', { class: 'on', text: t('online') });
   else status = h('span', { text: c && c.lastSeen ? t('lastSeen', shortWhen(c.lastSeen)) : t('offline') });
+  // two lines on a phone: who (name and status, full width) above the action buttons
   put(clear(el),
-    h('button', { class: 'iconbtn backbtn', onclick: closeChat, title: '←' }, icon('back')),
-    avatar(id, 'sm'),
-    h('div', { class: 'mid', onclick: () => infoDialog(id) }, h('b', { text: g ? g.name : core.displayName(id) }), status),
-    g ? null : h('button', { class: 'iconbtn', title: t('voiceCall'), onclick: () => startCall(id, false) }, icon('phone')),
-    g ? null : h('button', { class: 'iconbtn', title: t('videoCall'), onclick: () => startCall(id, true) }, icon('video')),
-    g ? null : h('button', { class: 'iconbtn', id: 'gamebtn', title: gui.title(), 'aria-label': gui.title(), onclick: () => gui.pick(id, dialog, closeDialog) }, icon('gamepad')),
-    h('button', { class: 'iconbtn', title: t('contactInfo'), onclick: () => infoDialog(id) }, icon('info')));
+    h('div', { class: 'hwho' },
+      h('button', { class: 'iconbtn backbtn', onclick: closeChat, title: '←' }, icon('back')),
+      avatar(id, 'sm'),
+      h('div', { class: 'mid', onclick: () => infoDialog(id) }, h('b', { dir: 'auto', text: g ? g.name : core.displayName(id) }), status)),
+    h('div', { class: 'hacts' },
+      g && !g.closed ? h('button', { class: 'iconbtn', id: 'gcallbtn', title: t('groupCall'), 'aria-label': t('groupCall'), onclick: () => startGroupCall(id) }, icon('phone')) : null,
+      g ? null : h('button', { class: 'iconbtn', title: t('voiceCall'), 'aria-label': t('voiceCall'), onclick: () => startCall(id, false) }, icon('phone')),
+      g ? null : h('button', { class: 'iconbtn', title: t('videoCall'), 'aria-label': t('videoCall'), onclick: () => startCall(id, true) }, icon('video')),
+      g && g.closed ? null : h('button', { class: 'iconbtn', id: 'gamebtn', title: gui.title(), 'aria-label': gui.title(), onclick: () => gui.pick(id, dialog, closeDialog) }, icon('gamepad')),
+      h('button', { class: 'iconbtn', title: t('contactInfo'), 'aria-label': t('contactInfo'), onclick: () => infoDialog(id) }, icon('info'))));
   renderTyping();
 }
 
@@ -428,11 +495,23 @@ function sysText(m) {
     case 'group-created': return t('groupCreated');
     case 'group-joined': return t('groupCreated');
     case 'member-left': return t('memberLeft', core.displayName(m.who));
+    case 'member-added': return t('memberAdded', core.displayName(m.who));
+    case 'member-removed': return t('memberRemoved', core.displayName(m.who));
+    case 'member-banned': return t('memberBanned', core.displayName(m.who));
+    case 'group-closed': return t('groupClosed');
+    case 'you-removed': return t('youRemoved');
+    case 'you-banned': return t('youBanned');
+    case 'you-admin': return t('youAdmin');
+    case 'you-muted': return t('youMuted');
+    case 'you-slow': return t('youSlow');
+    case 'you-free': return t('youFree');
+    case 'mode-all': case 'mode-admins': case 'mode-owner': case 'mode-list': return t('modeNote', t('modes')[m.text.slice(5)]);
     default: return '';
   }
 }
 
 function onMessage(m, notify) {
+  if (m.kind === 'voice' && m.state === 'unread') gui.voiceIn(m);      // heard from inside a game too
   if (ui.chat === m.chat) {
     const el = $('#msgs');
     const old = document.getElementById('m-' + m.id);
@@ -464,6 +543,10 @@ function renderComposer() {
   const id = ui.chat;
   const c = core.contacts.get(id);
   if (c && c.needsRepair) { el.append(h('div', { class: 'notice', text: t('needsRepair') })); return; }
+  if (core.groups.has(id)) {
+    const may = core.canPost(id);
+    if (!may.ok && may.why !== 'slow') { el.append(h('div', { class: 'notice', id: 'nopost', text: refusedText(may) })); return; }
+  }
   if (ui.rec) return renderRecording(el);
   const ta = h('textarea', { rows: 1, placeholder: t('writeMsg'), dir: 'auto', maxlength: 8000 });
   ta.value = ui.drafts && ui.drafts[id] || '';
@@ -488,6 +571,57 @@ function renderComposer() {
   main.ondragover = e => { e.preventDefault(); };
   main.ondrop = e => { e.preventDefault(); const fs = [...e.dataTransfer.files]; if (fs.length) sendFiles(fs); };
   setTimeout(() => { autosize(); if (window.innerWidth > 760) ta.focus(); }, 0);
+}
+
+// ------------------------------------------------------------------ shared from another app (Android)
+/** A file another app shared: read in pieces when sent, never loaded whole (except photos kept in the chat). */
+function sharedFile(f) {
+  const piece = (o, n) => ({ arrayBuffer: async () => { const r = await fetch(native.shareIn.url(f.t, o, n), { cache: 'no-store' }); if (!r.ok) throw new Error('share ' + r.status); return r.arrayBuffer(); } });
+  return { name: f.name, size: f.size, type: f.type, slice: (a, b) => piece(a, Math.min(b, f.size) - a) };
+}
+async function wholeFile(f) {
+  const parts = [];
+  for (let o = 0; o < f.size; o += 4 << 20) parts.push(await sharedFile(f).slice(o, o + (4 << 20)).arrayBuffer());
+  return new File(parts, f.name, { type: f.type });
+}
+async function takeShare() {
+  let p = null;
+  try { p = await native.shareIn.pending(); } catch (e) { return; }
+  if (!p || (!(p.files || []).length && !p.text)) return;
+  ui.share = { items: p.files || [], text: p.text || '' };
+  if (core.profile) { if (ui.chat) closeChat(); renderList(); shareDialog(); }
+}
+function shareDialog() {
+  const sh = ui.share; if (!sh) return;
+  const chosen = new Set();
+  const chats = [...core.contacts.values()].filter(c => !c.needsRepair).map(c => ({ id: c.id, name: c.nick || c.name }))
+    .concat([...core.groups.values()].filter(g => !g.closed && !g.removed && core.canPost(g.id).ok).map(g => ({ id: g.id, name: g.name })));
+  const send = h('button', { class: 'btn primary', id: 'sharesend', disabled: true, onclick: async () => {
+    const list = [...chosen], s = ui.share; ui.share = null; closeDialog(); renderList();
+    for (const id of list) {
+      if (s.text) await core.sendText(id, s.text);
+      for (const f of s.items) {
+        const img = /^image\/(jpeg|png|webp|gif)$/.test(f.type) && f.size <= 25 * 1024 * 1024;
+        try { await core.sendFile(id, img ? await wholeFile(f) : sharedFile(f), img ? 'image' : 'file', f.name); } catch (e) { toast(t('stFailed')); }
+      }
+    }
+    toast(t('shareSent'));
+    if (list.length === 1) openChat(list[0]);
+  } }, icon('send'), t('shareSend', 0));
+  const rows = chats.map(c => h('label', { class: 'pick' }, h('input', { type: 'checkbox', value: c.id, onchange: e => {
+    if (e.target.checked) chosen.add(c.id); else chosen.delete(c.id);
+    send.disabled = !chosen.size; send.lastChild.textContent = t('shareSend', chosen.size);
+  } }), avatar(c.id, 'sm'), h('span', { dir: 'auto', text: c.name }), core.isOnline(c.id) || c.id.startsWith('g:') ? null : h('small', { class: 'muted', text: t('offline') })));
+  const what = h('div', { class: 'sharewhat' }, sh.items.map(f => h('div', { class: 'sharefile' }, icon(/^image\//.test(f.type) ? 'image' : 'file'), h('span', { dir: 'auto', text: f.name }), h('small', { text: size(f.size) }))),
+    sh.text ? h('div', { class: 'sharefile' }, icon('comments'), h('span', { dir: 'auto', text: sh.text.slice(0, 200) })) : null);
+  dialog('share', t('shareTitle'), [what, h('div', { class: 'section' }, rows.length ? rows : h('p', { class: 'muted', text: t('shareNone') }))],
+    [h('button', { class: 'btn', onclick: () => { ui.share = null; native.shareIn.done(); closeDialog(); renderList(); } }, t('shareCancel')), send]);
+}
+
+function refusedText(may) {
+  if (!may) return '';
+  if (may.why === 'slow') return t('slowWait', Math.ceil((may.wait || 0) / 60000));
+  return t({ closed: 'groupClosed', removed: 'youRemoved', mode: 'onlyPosters', muted: 'youMuted' }[may.why] || 'stFailed');
 }
 
 function sendFiles(files) {
@@ -650,21 +784,72 @@ function infoDialog(id) {
 }
 
 function groupInfo(g) {
-  const owner = g.owner === core.myId;
-  const name = h('input', { type: 'text', maxlength: 40, value: g.name, disabled: !owner });
-  const members = g.members.map(id => h('div', { class: 'pick' }, avatar(id, 'sm'), h('span', { text: id === core.myId ? t('you') : core.displayName(id) }), id === g.owner ? icon('shield') : null));
-  const addable = owner ? [...core.contacts.values()].filter(c => !g.members.includes(c.id) && !c.needsRepair) : [];
+  const myRole = core.role(g, core.myId), owner = myRole === 'owner', admin = myRole === 'admin', manage = (owner || admin) && !g.closed && !g.removed;
+  const name = h('input', { type: 'text', maxlength: 40, value: g.name, disabled: !owner || g.closed });
+  const rolesOf = id => id === g.owner ? t('roleOwner') : (g.admins || []).includes(id) ? t('roleAdmin') : '';
+  const limitOf = id => ({ slow: t('limitSlow'), mute: t('limitMute') })[(g.limits || {})[id]] || '';
+  const again = () => { const fresh = core.groups.get(g.id); if (fresh) groupInfo(fresh); else closeDialog(); };
+  const act = async ch => { await core.updateGroup(g.id, ch); again(); };
+  // a member's own menu: what this device may do to them
+  const memberMenu = (e, id) => {
+    e.stopPropagation(); closeMenu();
+    const items = [];
+    const plainTarget = id !== g.owner && (owner || !(g.admins || []).includes(id)) && id !== core.myId;
+    if (owner && id !== g.owner) items.push((g.admins || []).includes(id) ? ['shield', t('unmakeAdmin'), () => act({ unadmin: [id] })] : ['shield', t('makeAdmin'), () => act({ admin: [id] })]);
+    if (plainTarget) {
+      const lim = (g.limits || {})[id];
+      if (lim !== 'slow') items.push(['clock', t('limitSlowDo'), () => act({ limit: { [id]: 'slow' } })]);
+      if (lim !== 'mute') items.push(['micOff', t('limitMuteDo'), () => act({ limit: { [id]: 'mute' } })]);
+      if (lim) items.push(['check', t('limitFree'), () => act({ limit: { [id]: '' } })]);
+      items.push(['leave', t('removeMember'), () => { if (confirm(t('confirmRemoveMember', core.displayName(id)))) act({ remove: [id] }); }, 'danger']);
+      items.push(['ban', t('banMember'), () => { if (confirm(t('confirmBan', core.displayName(id)))) act({ ban: [id] }); }, 'danger']);
+    }
+    if (!items.length) return;
+    const menu = h('div', { class: 'menu', id: 'menu' }, items.map(([ic, label, fn, cls]) => h('button', { class: cls || '', onclick: ev => { ev.stopPropagation(); closeMenu(); fn(); } }, icon(ic), label)));
+    document.body.append(menu);
+    const r = menu.getBoundingClientRect(), x = e.clientX || innerWidth / 2, y = e.clientY || innerHeight / 2;
+    menu.style.left = Math.min(x, innerWidth - r.width - 8) + 'px';
+    menu.style.top = Math.min(y, innerHeight - r.height - 8) + 'px';
+  };
+  const members = g.members.map(id => h('div', { class: 'pick member' },
+    avatar(id, 'sm'), h('span', { class: 'mn' }, h('b', { dir: 'auto', text: id === core.myId ? t('you') : core.displayName(id) }), h('small', { text: [rolesOf(id), limitOf(id)].filter(Boolean).join(' · ') })),
+    manage && id !== core.myId && id !== g.owner && (owner || !(g.admins || []).includes(id)) ? h('button', { class: 'iconbtn', title: t('memberActions'), 'aria-label': t('memberActions'), 'data-member': id, onclick: e => memberMenu(e, id) }, icon('dots')) : (id === g.owner ? icon('shield') : null)));
+  const addable = manage ? [...core.contacts.values()].filter(c => !g.members.includes(c.id) && !c.needsRepair) : [];
   const boxes = addable.map(c => h('label', { class: 'pick' }, h('input', { type: 'checkbox', value: c.id }), avatar(c.id, 'sm'), h('span', { text: c.nick || c.name })));
+  // who may post: everyone / admins / only the owner / chosen members (the owner chooses)
+  let mode = g.mode || 'all';
+  const posters = new Set(g.posters || []);
+  const posterBox = h('div', { class: 'posters' });
+  const drawPosters = () => {
+    clear(posterBox);
+    if (mode !== 'list') return;
+    for (const id of g.members) if (id !== g.owner && !(g.admins || []).includes(id))
+      posterBox.append(h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: posters.has(id), onchange: e => { if (e.target.checked) posters.add(id); else posters.delete(id); } }), avatar(id, 'sm'), h('span', { text: core.displayName(id) })));
+  };
+  drawPosters();
+  const modes = owner && !g.closed ? h('div', { class: 'section' }, h('b', { text: t('whoPosts') }),
+    h('div', { class: 'seg wrap', id: 'gmode' }, ['all', 'admins', 'owner', 'list'].map(m => h('button', { class: 'btn' + (mode === m ? ' on' : ''), 'data-mode': m, onclick: e => { mode = m; e.currentTarget.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); drawPosters(); } }, t('modes')[m]))),
+    posterBox, h('p', { class: 'hint', text: t('rulesHint') })) : h('p', { class: 'hint', text: t('modeNow', t('modes')[mode]) });
+  const banned = (g.banned || []).filter(id => !g.members.includes(id));
+  const bannedBox = manage && banned.length ? h('div', { class: 'section' }, h('b', { text: t('bannedList') }), banned.map(id => h('div', { class: 'pick' }, avatar(id, 'sm'), h('span', { text: core.displayName(id) }), h('button', { class: 'btn', onclick: () => act({ unban: [id] }) }, t('unban'))))) : null;
+  const closedNote = g.closed ? h('p', { class: 'notice', text: t('groupClosed') }) : g.removed ? h('p', { class: 'notice', text: t('youRemoved') }) : null;
   dialog('info', t('contactInfo'), [
-    h('div', { class: 'profilehead' }, avatar(g.id, 'lg'), h('b', { text: g.name }), h('span', { text: t('members', g.members.length) })),
+    h('div', { class: 'profilehead' }, avatar(g.id, 'lg'), h('b', { dir: 'auto', text: g.name }), h('span', { text: t('members', g.members.length) + (myRole === 'owner' || myRole === 'admin' ? ' · ' + rolesOf(core.myId) : '') })),
+    closedNote,
     h('label', { class: 'field' }, h('span', { text: t('groupName') }), name),
+    modes,
     h('div', { class: 'section' }, h('b', { text: t('groupMembers') }), members),
     boxes.length ? h('div', { class: 'section' }, h('b', { text: t('addMembers') }), boxes) : null,
+    bannedBox,
     h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (confirm(t('confirmClear'))) { await core.clearChat(g.id); closeDialog(); } } }, icon('trash'), t('clearChat'))),
-    h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (confirm(t('confirmLeave'))) { await core.leaveGroup(g.id); closeDialog(); closeChat(); render(); toast(t('leftGroup')); } } }, icon('leave'), t('leaveGroup'))),
-  ], owner ? [h('button', { class: 'btn primary', onclick: async () => {
+    owner && !g.closed
+      ? h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'gdelete', onclick: async () => { if (confirm(t('confirmDeleteGroup'))) { await core.deleteGroup(g.id); closeDialog(); closeChat(); render(); toast(t('groupDeleted')); } } }, icon('trash'), t('deleteGroup')))
+      : h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (confirm(g.closed || g.removed ? t('confirmRemoveGroup') : t('confirmLeave'))) { await core.leaveGroup(g.id); closeDialog(); closeChat(); render(); if (!g.closed && !g.removed) toast(t('leftGroup')); } } }, icon('leave'), g.closed || g.removed ? t('removeGroup') : t('leaveGroup'))),
+  ], manage ? [h('button', { class: 'btn primary', id: 'gsave', onclick: async () => {
     const add = boxes.map(b => b.querySelector('input')).filter(i => i.checked).map(i => i.value);
-    await core.updateGroup(g.id, { name: name.value, add }); closeDialog(); renderHead(); toast(t('saved'));
+    const ch = { add };
+    if (owner) { ch.name = name.value; ch.mode = mode; ch.posters = [...posters]; }
+    await core.updateGroup(g.id, ch); closeDialog(); renderHead(); renderComposer(); toast(t('saved'));
   } }, t('save'))] : null);
 }
 
@@ -777,6 +962,8 @@ const SECTION_BODY = {
             h('div', { class: 'pt' }, h('b', { text: t(title) }), h('span', { text: t(hint) })),
             ok ? h('span', { class: 'okl', text: t('bgAllowed') }) : h('button', { class: 'btn gold', 'data-perm': k, onclick: async () => { await native.background.ask(k); draw(); } }, t('bgAllow'))));
         }
+        box.append(h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', 'data-opt': 'awake', checked: st.awake !== false, onchange: async e => { await native.background.set('awake', e.target.checked); draw(); } }),
+          h('span', {}, h('b', { text: t('bgAwake') }), h('small', { text: t('bgAwakeHint') }))));
       } else {
         for (const [k, title, hint] of [['tray', 'bgTray', 'bgTrayHint'], ['autostart', 'bgAutostart', 'bgAutostartHint']]) {
           box.append(h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', 'data-opt': k, checked: !!st[k], onchange: async e => { await native.background.set(k, e.target.checked); draw(); } }),
@@ -922,6 +1109,7 @@ function ask(title, text, ic, okLabel, onOk) {
 }
 
 async function startCall(id, video) {
+  if (gcalls.call) { toast(t('gameBusy')); return; }
   if (!core.isOnline(id)) { toast(t('callOffline')); return; }
   await calls.start(id, video);
 }
@@ -943,8 +1131,10 @@ function renderCall(c) {
   if (ringNow && ringingFor !== c.cid) { ringingFor = c.cid; sounds.play('call'); }
   if (!ringNow && ringingFor) { ringingFor = null; sounds.stop('call'); }
   clearInterval(renderCall.timer);
-  if (!c) { clear(el); ui.pip = null; return; }
+  frontLight(!!(c && c.light && c.facing === 'user' && c.cam));
+  if (!c) { clear(el); ui.pip = null; ui.callMin = false; if (gcalls && gcalls.call) renderGroupCall(gcalls._last); return; }
   if (!ui.pip || ui.pip.cid !== c.cid) ui.pip = { cid: c.cid, swapped: false, corner: document.documentElement.dir === 'rtl' ? 'tl' : 'tr' };
+  if (ui.callMin && c.step !== 'ringing') { callPill(el, core.displayName(c.peer), c, () => calls.hangup(), () => { ui.callMin = false; calls._state(); }); return; }
 
   const name = core.displayName(c.peer);
   const status = { calling: t('calling'), ringing: c.dir === 'in' ? (c.video ? t('incomingVideo') : t('incomingVoice')) : t('ringing'), connecting: t('connecting'), live: '' }[c.step] || '';
@@ -983,7 +1173,9 @@ function renderCall(c) {
     ctl.append(btn(c.muted ? 'off' : '', c.muted ? 'micOff' : 'mic', c.muted ? t('unmute') : t('mute'), () => calls.toggleMute(), 'callmute'));
     if (c.video) ctl.append(btn(c.cam ? '' : 'off', c.cam ? 'video' : 'camOff', c.cam ? t('camOff') : t('camOn'), () => calls.toggleCam(), 'callcam'));
     if (c.video && c.canSwitch) ctl.append(btn('', 'camSwitch', t('switchCam'), () => calls.switchCam(), 'callswitch'));
+    if (c.video && c.cam) ctl.append(btn(c.light ? 'on' : '', 'bulb', c.light ? t('lightOff') : t('lightOn'), () => calls.toggleLight(), 'calllight'));
     if (native.callAudio) ctl.append(btn(c.speaker ? 'on' : '', c.speaker ? 'speaker' : 'earpiece', c.speaker ? t('speakerOn') : t('speakerOff'), () => calls.toggleSpeaker(), 'callspeaker'));
+    ctl.append(btn('', 'minus', t('callMinimize'), () => { ui.callMin = true; calls._state(); }, 'callmin'));
     ctl.append(btn('end', 'hangup', t('hangup'), () => calls.hangup(), 'callend'));
   }
   screen.append(ctl);
@@ -994,6 +1186,70 @@ function renderCall(c) {
   if (cur && cur.remote) attachRemote(cur.remote);
   if (c.step === 'live') renderCall.timer = setInterval(() => { const s = $('#callstatus'); if (s && calls.call && calls.call.since) s.textContent = duration((Date.now() - calls.call.since) / 1000); }, 1000);
 }
+/** The front camera's light: a white frame around the screen and the screen at full brightness. */
+function frontLight(on) {
+  document.body.classList.toggle('frontlight', on);
+  if (on !== !!ui.frontLight) { ui.frontLight = on; if (native.screenLight) native.screenLight(on); }
+}
+
+/** A call made small (to play or chat meanwhile): a pill at the top; the sound goes on in a hidden element. */
+function callPill(el, name, c, hang, open) {
+  const pill = h('div', { class: 'callpill', id: 'callpill' },
+    h('button', { class: 'cpopen', onclick: open, title: t('callOpen') }, icon(c.video ? 'video' : 'phone'), h('b', { dir: 'auto', text: name }), h('span', { id: 'callstatus', text: c.since ? duration((Date.now() - c.since) / 1000) : t('connecting') })),
+    h('button', { class: 'iconbtn' + (c.muted ? ' off' : ''), title: c.muted ? t('unmute') : t('mute'), onclick: () => c.grp ? gcalls.toggleMute() : calls.toggleMute() }, icon(c.muted ? 'micOff' : 'mic')),
+    h('button', { class: 'iconbtn end', title: t('hangup'), onclick: hang }, icon('hangup')));
+  if (!c.grp) pill.append(h('audio', { class: 'remote', autoplay: true }));
+  clear(el).append(pill);
+  if (!c.grp) { const cur = calls.call; if (cur && cur.remote) attachRemote(cur.remote); }
+  else for (const p of c.peers) { const a = h('audio', { autoplay: true }); a.srcObject = p.stream; pill.append(a); }
+  renderCall.timer = setInterval(() => { const s = $('#callstatus'); const since = c.grp ? (gcalls.call && gcalls.call.since) : (calls.call && calls.call.since); if (s && since) s.textContent = duration((Date.now() - since) / 1000); }, 1000);
+}
+
+// ------------------------------------------------------------------ group calls
+async function startGroupCall(gid) {
+  if (calls.call) { toast(t('gameBusy')); return; }
+  const g = core.groups.get(gid);
+  if (!g || g.closed || g.removed) return;
+  const r = await gcalls.start(gid, false);
+  if (r === 'offline') toast(t('noneOnlineCall')); else if (r === 'busy') toast(t('gameBusy'));
+}
+
+function renderGroupCall(c) {
+  const el = $('#call');
+  clearInterval(renderCall.timer);
+  frontLight(!!(c && c.light && c.facing === 'user' && c.cam));
+  const ringNow = !!(c && c.step === 'ringing');
+  if (ringNow && ringingFor !== c.cid) { ringingFor = c.cid; sounds.play('call'); }
+  if (!ringNow && ringingFor && (!c || ringingFor === c.cid)) { ringingFor = null; sounds.stop('call'); }
+  if (!c) { if (!calls.call) { clear(el); ui.callMin = false; } return; }
+  const g = core.groups.get(c.grp), gname = g ? g.name : '';
+  if (ui.callMin && c.step === 'live') { callPill(el, gname, { ...c, grp: c.grp }, () => gcalls.hangup(), () => { ui.callMin = false; renderGroupCall(gcalls._last); }); return; }
+  const screen = h('div', { class: 'callscreen group' + (c.step === 'live' ? ' live' : '') });
+  const btn = (cls, ic, label, onclick, id) => h('div', { class: 'cb' }, h('button', { class: cls, title: label, 'aria-label': label, id, onclick }, icon(ic)), h('span', { class: 'lbl', text: label }));
+  const ctl = h('div', { class: 'callctl' });
+  if (c.step === 'ringing') {
+    screen.append(h('div', { class: 'who' }, h('div', { class: 'ring' }, avatar(c.grp, 'xl')), h('b', { dir: 'auto', text: gname }), h('span', { text: t('groupCallFrom', core.displayName(c.from)) })));
+    ctl.append(btn('end', 'hangup', t('decline'), () => gcalls.decline(), 'gcalldecline'), btn('ok', 'phone', t('join'), () => gcalls.join(c.grp, c.cid), 'gcalljoin'));
+  } else {
+    // one tile per person: their camera when it is on, their picture otherwise; mine is the first
+    const tiles = [h('div', { class: 'tile me' + (c.cam ? '' : ' novid') }, h('video', { class: 'local' + (c.facing === 'user' ? ' mirror' : ''), autoplay: true, playsinline: true, muted: true }), h('div', { class: 'novid-av' }, avatar(core.myId, 'md')), h('span', { class: 'tn', text: t('you') }))];
+    for (const p of c.peers) tiles.push(h('div', { class: 'tile' + (p.cam ? '' : ' novid') + (p.state === 'connected' ? '' : ' wait'), 'data-peer': p.id }, h('video', { autoplay: true, playsinline: true }), h('div', { class: 'novid-av' }, avatar(p.id, 'md')), h('span', { class: 'tn', dir: 'auto', text: core.displayName(p.id) })));
+    const grid = h('div', { class: 'gcgrid n' + Math.min(tiles.length, 9) }, tiles);
+    screen.append(h('div', { class: 'who small' }, h('b', { dir: 'auto', text: gname }), h('span', { id: 'callstatus', text: c.peers.length ? '' : t('gcallWaiting') })), grid);
+    ctl.append(btn(c.muted ? 'off' : '', c.muted ? 'micOff' : 'mic', c.muted ? t('unmute') : t('mute'), () => gcalls.toggleMute(), 'gcallmute'),
+      btn(c.cam ? '' : 'off', c.cam ? 'video' : 'camOff', c.cam ? t('camOff') : t('camOn'), () => gcalls.toggleCam(), 'gcallcam'));
+    if (c.cam) ctl.append(btn('', 'camSwitch', t('switchCam'), () => gcalls.switchCam(), 'gcallswitch'), btn(c.light ? 'on' : '', 'bulb', c.light ? t('lightOff') : t('lightOn'), () => gcalls.toggleLight(), 'gcalllight'));
+    if (native.callAudio) ctl.append(btn(c.speaker ? 'on' : '', c.speaker ? 'speaker' : 'earpiece', c.speaker ? t('speakerOn') : t('speakerOff'), () => gcalls.toggleSpeaker(), 'gcallspeaker'));
+    ctl.append(btn('', 'minus', t('callMinimize'), () => { ui.callMin = true; renderGroupCall(gcalls._last); }, 'gcallmin'), btn('end', 'hangup', t('hangup'), () => gcalls.hangup(), 'gcallend'));
+  }
+  screen.append(ctl);
+  clear(el).append(screen);
+  const cur = gcalls.call;
+  if (cur && cur.local) { const v = el.querySelector('video.local'); if (v) v.srcObject = cur.local; }
+  for (const p of c.peers) { const v = el.querySelector(`[data-peer="${p.id}"] video`); if (v && p.stream) { v.srcObject = p.stream; v.play().catch(() => {}); } }
+  if (c.step === 'live') renderCall.timer = setInterval(() => { const s = $('#callstatus'); if (s && gcalls.call && gcalls.call.since && gcalls.call.peers.size) s.textContent = duration((Date.now() - gcalls.call.since) / 1000); }, 1000);
+}
+
 function attachRemote(s) { const m = $('#call .remote'); if (m && m.srcObject !== s) { m.srcObject = s; m.play && m.play().catch(() => {}); } }
 
 /** The small view: drag it anywhere (it settles in the nearest corner); a tap without moving swaps the two views. */

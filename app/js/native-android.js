@@ -5,7 +5,7 @@
   if (!A || window.sharikNative) return;
 
   var seq = 1, pending = new Map();
-  var L = { data: [], conn: [], closed: [], peer: [], upd: [] };
+  var L = { data: [], conn: [], closed: [], peer: [], upd: [], share: [] };
 
   function b64(u8) { var s = ''; for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
   function unb64(s) { var bin = atob(s), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
@@ -24,6 +24,7 @@
     else if (m.ev === 'closed') fire(L.closed, [m.id]);
     else if (m.ev === 'peer') fire(L.peer, [m.p]);
     else if (m.ev === 'updProgress') fire(L.upd, [m.p]);
+    else if (m.ev === 'share') fire(L.share, []);
   };
 
   function call(c) {
@@ -67,6 +68,14 @@
     attention: function (title, body, kind) { send('attention', title, body, kind || ''); },
     focus: function () { send('focus'); },
     callAudio: function (active, speaker) { send('callAudio', !!active, !!speaker); },
+    screenLight: function (on) { send('screenLight', !!on); },
+    // what another app shared with Sharik: { files: [{t, name, size, type}], text } or null; files are read in pieces
+    shareIn: {
+      pending: function () { return call('sharePending'); },
+      done: function () { return call('shareDone'); },
+      onArrive: function (f) { L.share.push(f); },
+      url: function (tok, o, n) { return '/share/' + encodeURIComponent(tok) + '?o=' + o + '&n=' + n; },
+    },
     lang: function () {},
     // ringtones: played by the phone itself (screen off, silent / vibrate mode respected)
     sound: {
@@ -81,6 +90,7 @@
     background: {
       status: function () { return call('bgStatus'); },
       ask: function (k) { return call('bgAsk', k); },
+      set: function (k, v) { return call('bgSet', k, !!v); },
     },
     share: {
       installer: function (text) { return call('shareInstaller', text); },

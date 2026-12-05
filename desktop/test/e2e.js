@@ -14,7 +14,7 @@ const quit = async d => { const done = new Promise(r => d.app.once('close', r));
 async function launch(name, home) {
   fs.mkdirSync(home, { recursive: true });
   const app = await _electron.launch({ executablePath: ELECTRON, args: [DESK], cwd: DESK,
-    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DOWNLOAD_DIR: path.join(home, 'Downloads'), SHARIK_PROFILE: name, SHARIK_DEBUG: '1', SHARIK_FAKE_MEDIA: '1', LANG: 'ar_DZ.UTF-8' } });
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DOWNLOAD_DIR: path.join(home, 'Downloads'), SHARIK_PROFILE: name, SHARIK_DEBUG: '1', SHARIK_FAKE_MEDIA: '1', LANG: 'ar_DZ.UTF-8', SHARIK_TEST_NET: '1' } });
   const page = await app.firstWindow();
   page.on('console', m => { if (m.type() === 'error') log(`[${name} console]`, m.text()); });
   page.on('pageerror', e => log(`[${name} pageerror]`, e.message));

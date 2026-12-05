@@ -34,7 +34,16 @@ class MainActivity : ComponentActivity() {
     private var fileCb: ValueCallback<Array<Uri>>? = null
     private val fileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val cb = fileCb; fileCb = null
-        cb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data))
+        cb?.onReceiveValue(pickedUris(r.resultCode, r.data))
+    }
+
+    /** FileChooserParams.parseResult reads only getData(): several picked files come in the ClipData. */
+    private fun pickedUris(code: Int, data: Intent?): Array<Uri>? {
+        if (code != RESULT_OK || data == null) return null
+        val out = ArrayList<Uri>()
+        data.clipData?.let { c -> for (i in 0 until c.itemCount) c.getItemAt(i).uri?.let { out.add(it) } }
+        if (out.isEmpty()) data.data?.let { out.add(it) }
+        return if (out.isEmpty()) null else out.toTypedArray()
     }
     private val notifLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     // ringtone pickers and Android's settings pages: one at a time, the answer goes back to the page
@@ -64,9 +73,13 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() { Engine.back { handled -> if (!handled) moveTaskToBack(true) } }
         })
         callFrom(intent)
+        if (savedInstanceState == null && ShareIn.take(this, intent)) Engine.shareArrived()
     }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); callFrom(intent) }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent); setIntent(intent); callFrom(intent)
+        if (ShareIn.take(this, intent)) Engine.shareArrived()
+    }
 
     /** "Answer" / "Answer with camera" pressed in the call notification. */
     private fun callFrom(i: Intent?) {
@@ -171,6 +184,8 @@ class MainActivity : ComponentActivity() {
         fileCb = cb
         val i = p.createIntent()
         if (p.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        // an empty accept list gives a picker some phones refuse to open with several files: any type
+        if (i.type.isNullOrEmpty() || i.type == "*/*") i.type = "*/*"
         try { fileLauncher.launch(i) } catch (e: ActivityNotFoundException) { fileCb = null; cb.onReceiveValue(null) }
     }
 
