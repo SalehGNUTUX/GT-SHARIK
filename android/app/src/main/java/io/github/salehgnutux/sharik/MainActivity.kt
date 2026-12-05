@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.media.RingtoneManager
@@ -69,6 +70,8 @@ class MainActivity : ComponentActivity() {
         setCallMode(Engine.inCall)
         KeepAliveService.start(this)
         if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        // Android 8–9: received files go to Download/GT-SHARIK only with this permission (else to the app's own folder)
+        if (Build.VERSION.SDK_INT < 29 && !granted(Manifest.permission.WRITE_EXTERNAL_STORAGE)) notifLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { Engine.back { handled -> if (!handled) moveTaskToBack(true) } }
         })
@@ -93,8 +96,11 @@ class MainActivity : ComponentActivity() {
      * protects the conversations as usual.
      */
     fun setCallMode(on: Boolean) {
-        setShowWhenLocked(on)
-        setTurnScreenOn(on)
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on) }
+        else @Suppress("DEPRECATION") {
+            val f = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (on) window.addFlags(f) else window.clearFlags(f)
+        }
     }
 
     /** A ringtone from the phone's own list ("system") or any sound file ("file", copied into the app). */

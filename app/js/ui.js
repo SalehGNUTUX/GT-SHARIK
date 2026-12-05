@@ -349,6 +349,7 @@ function closeChat() { ui.chat = null; $('#app').classList.remove('chatting'); r
 function renderHead() {
   const id = ui.chat, el = $('#head'); if (!el) return;
   const g = core.groups.get(id), c = core.contacts.get(id);
+  const direct = !g && core.isDirect(id);
   let status;
   if (g) status = h('span', { text: g.members.map(m => m === core.myId ? t('you') : core.displayName(m)).join('، ') });
   else if (core.isOnline(id)) status = h('span', { class: 'on', text: t('online') });
@@ -361,9 +362,9 @@ function renderHead() {
       h('div', { class: 'mid', onclick: () => infoDialog(id) }, h('b', { dir: 'auto', text: g ? g.name : core.displayName(id) }), status)),
     h('div', { class: 'hacts' },
       g && !g.closed ? h('button', { class: 'iconbtn', id: 'gcallbtn', title: t('groupCall'), 'aria-label': t('groupCall'), onclick: () => startGroupCall(id) }, icon('phone')) : null,
-      g ? null : h('button', { class: 'iconbtn', title: t('voiceCall'), 'aria-label': t('voiceCall'), onclick: () => startCall(id, false) }, icon('phone')),
-      g ? null : h('button', { class: 'iconbtn', title: t('videoCall'), 'aria-label': t('videoCall'), onclick: () => startCall(id, true) }, icon('video')),
-      g && g.closed ? null : h('button', { class: 'iconbtn', id: 'gamebtn', title: gui.title(), 'aria-label': gui.title(), onclick: () => gui.pick(id, dialog, closeDialog) }, icon('gamepad')),
+      !direct ? null : h('button', { class: 'iconbtn', title: t('voiceCall'), 'aria-label': t('voiceCall'), onclick: () => startCall(id, false) }, icon('phone')),
+      !direct ? null : h('button', { class: 'iconbtn', title: t('videoCall'), 'aria-label': t('videoCall'), onclick: () => startCall(id, true) }, icon('video')),
+      (g && g.closed) || (!g && !direct) ? null : h('button', { class: 'iconbtn', id: 'gamebtn', title: gui.title(), 'aria-label': gui.title(), onclick: () => gui.pick(id, dialog, closeDialog) }, icon('gamepad')),
       h('button', { class: 'iconbtn', title: t('contactInfo'), 'aria-label': t('contactInfo'), onclick: () => infoDialog(id) }, icon('info'))));
   renderTyping();
 }
@@ -452,9 +453,10 @@ function fileCard(m, mine) {
   const f = m.file || {};
   const busy = m.state === 'sending' || m.state === 'receiving' || (mine && m.state === 'pending');
   const status = m.state === 'receiving' ? t('receiving') : m.state === 'sending' ? t('sending') : m.state === 'cancelled' ? t('cancelled')
+    : mine && m.state === 'pending' ? t('stPending')
     : m.state === 'failed' ? (m.error === 'space' ? t('noSpace') : t('stFailed')) : '';
   const acts = h('div', { class: 'acts' });
-  if (busy && m.state !== 'pending') acts.append(h('button', { title: t('cancel'), onclick: () => core.cancelTransfer(m.id) }, icon('close')));
+  if (busy) acts.append(h('button', { title: t('cancel'), onclick: () => core.cancelTransfer(m.id) }, icon('close')));
   if (!mine && f.path && !busy) {
     acts.append(h('button', { title: t('open'), onclick: () => native.files.openFile(f.path) }, icon('download')),
       h('button', { title: t('showFolder'), onclick: () => native.files.show(f.path) }, icon('folder')));
@@ -490,7 +492,7 @@ function voicePlayer(m) {
 
 function callLabel(m) {
   const c = m.call || {};
-  const st = { missed: t('callMissed'), declined: t('callDeclined'), noanswer: t('callNoAnswer'), busy: t('callBusy'), failed: t('callFailed'), cancelled: t('callNoAnswer') }[c.status];
+  const st = { missed: t('callMissed'), declined: t('callDeclined'), noanswer: t('callNoAnswer'), unreachable: t('callUnreachable'), busy: t('callBusy'), failed: t('callFailed'), cancelled: t('callNoAnswer') }[c.status];
   return st || ((c.video ? t('videoCall') : t('voiceCall')) + (c.dur ? ' · ' + duration(c.dur) : ''));
 }
 function callRow(m) {
@@ -556,6 +558,12 @@ function renderComposer() {
   const id = ui.chat;
   const c = core.contacts.get(id);
   if (c && c.needsRepair) { el.append(h('div', { class: 'notice', text: t('needsRepair') })); return; }
+  if (c && !core.groups.has(id) && !core.isDirect(id)) {
+    // met through a group only: privately, after adding with the code
+    el.append(h('div', { class: 'notice col', id: 'pairfirst' }, h('span', { text: t('pairFirstChat', core.displayName(id)) }),
+      h('button', { class: 'btn primary', onclick: addDialog }, icon('personAdd'), t('add'))));
+    return;
+  }
   if (core.groups.has(id)) {
     const may = core.canPost(id);
     if (!may.ok && may.why !== 'slow') { el.append(h('div', { class: 'notice', id: 'nopost', text: refusedText(may) })); return; }
@@ -624,7 +632,7 @@ async function takeShare() {
 function shareDialog() {
   const sh = ui.share; if (!sh) return;
   const chosen = new Set();
-  const chats = [...core.contacts.values()].filter(c => !c.needsRepair).map(c => ({ id: c.id, name: c.nick || c.name }))
+  const chats = [...core.contacts.values()].filter(c => !c.needsRepair && core.isDirect(c.id)).map(c => ({ id: c.id, name: c.nick || c.name }))
     .concat([...core.groups.values()].filter(g => !g.closed && !g.removed && core.canPost(g.id).ok).map(g => ({ id: g.id, name: g.name })));
   const send = h('button', { class: 'btn primary', id: 'sharesend', disabled: true, onclick: async () => {
     const list = [...chosen], s = ui.share; ui.share = null; closeDialog(); renderList();
@@ -651,7 +659,7 @@ function shareDialog() {
 function refusedText(may) {
   if (!may) return '';
   if (may.why === 'slow') return t('slowWait', Math.ceil((may.wait || 0) / 60000));
-  return t({ closed: 'groupClosed', removed: 'youRemoved', mode: 'onlyPosters', muted: 'youMuted' }[may.why] || 'stFailed');
+  return t({ closed: 'groupClosed', removed: 'youRemoved', mode: 'onlyPosters', muted: 'youMuted', pairFirst: 'pairFirst' }[may.why] || 'stFailed');
 }
 
 function sendFiles(files) {
@@ -741,10 +749,10 @@ function renderAddList() {
   if (!list.length) { el.append(h('p', { class: 'hint', text: t('noneNearby') })); return; }
   for (const p of list) {
     const c = core.contacts.get(p.id);
-    const known = c && !c.needsRepair;
+    const known = c && !c.needsRepair && c.via !== 'group';      // met through a group: still to be added with the code
     el.append(h('div', { class: 'dev' },
       h('div', { class: 'di' }, icon(p.type === 'phone' ? 'smartphone' : 'computer')),
-      h('div', { class: 'mid' }, h('b', { text: p.name || '?' }), h('span', { text: (p.type === 'phone' ? t('phone') : t('computer')) + ' · ' + p.host })),
+      h('div', { class: 'mid' }, h('b', { text: p.name || '?' }), h('span', { text: (p.type === 'phone' ? t('phone') : t('computer')) + ' · ' + p.host + (c && c.via === 'group' ? ' · ' + t('viaGroup') : '') })),
       known ? h('span', { class: 'muted', text: t('added') }) : h('button', { class: 'btn primary', onclick: async ev => {
         ev.currentTarget.disabled = true;
         pairDialog({ role: 'out', peer: p, step: 'wait' });
@@ -781,7 +789,7 @@ function pairDialog(p) {
 
 function groupDialog() {
   const name = h('input', { type: 'text', maxlength: 40, placeholder: t('groupNamePh') });
-  const picks = [...core.contacts.values()].filter(c => !c.needsRepair);
+  const picks = [...core.contacts.values()].filter(c => !c.needsRepair && core.isDirect(c.id));   // I vouch only for whom I added
   const boxes = picks.map(c => { const cb = h('input', { type: 'checkbox', value: c.id }); return h('label', { class: 'pick' }, cb, avatar(c.id, 'sm'), h('span', { text: c.nick || c.name })); });
   dialog('group', t('newGroup'), [h('label', { class: 'field' }, h('span', { text: t('groupName') }), name), h('div', { class: 'field' }, h('span', { text: t('groupMembers') }), boxes.length ? boxes : h('p', { class: 'hint', text: t('noChatsHint') }))],
     [h('button', { class: 'btn primary', onclick: async () => {
@@ -844,7 +852,7 @@ function groupInfo(g) {
   const members = g.members.map(id => h('div', { class: 'pick member' },
     avatar(id, 'sm'), h('span', { class: 'mn' }, h('b', { dir: 'auto', text: id === core.myId ? t('you') : core.displayName(id) }), h('small', { text: [rolesOf(id), limitOf(id)].filter(Boolean).join(' · ') })),
     manage && id !== core.myId && id !== g.owner && (owner || !(g.admins || []).includes(id)) ? h('button', { class: 'iconbtn', title: t('memberActions'), 'aria-label': t('memberActions'), 'data-member': id, onclick: e => memberMenu(e, id) }, icon('dots')) : (id === g.owner ? icon('shield') : null)));
-  const addable = manage ? [...core.contacts.values()].filter(c => !g.members.includes(c.id) && !c.needsRepair) : [];
+  const addable = manage ? [...core.contacts.values()].filter(c => !g.members.includes(c.id) && !c.needsRepair && core.isDirect(c.id)) : [];
   const boxes = addable.map(c => h('label', { class: 'pick' }, h('input', { type: 'checkbox', value: c.id }), avatar(c.id, 'sm'), h('span', { text: c.nick || c.name })));
   // who may post: everyone / admins / only the owner / chosen members (the owner chooses)
   let mode = g.mode || 'all';
@@ -1147,7 +1155,7 @@ function playAgain(m) {
   if (!core.isOnline(m.chat)) { toast(t('callOffline')); return; }
   ask(gui.logLabel(m), t('playAgainQ', who), 'gamepad', t('playAgain'), async () => {
     const r = await games.invite(m.chat, g.g, g.o || {});
-    if (r === 'busy') toast(t('gameBusy')); else if (r === 'offline') toast(t('callOffline'));
+    if (r === 'busy') toast(t('gameBusy')); else if (r === 'offline') toast(t('callOffline')); else if (r === 'pairFirst') toast(t('pairFirst'));
   });
 }
 function ask(title, text, ic, okLabel, onOk) {
@@ -1157,8 +1165,8 @@ function ask(title, text, ic, okLabel, onOk) {
 
 async function startCall(id, video) {
   if (gcalls.call) { toast(t('gameBusy')); return; }
-  if (!core.isOnline(id)) { toast(t('callOffline')); return; }
-  await calls.start(id, video);
+  const r = await calls.start(id, video);     // not connected: the call waits a little for the device to wake
+  if (r === 'pairFirst') toast(t('pairFirst'));
 }
 
 // Android: the answer / decline buttons of the call notification
@@ -1185,7 +1193,7 @@ function renderCall(c) {
   if (ui.callMin && c.step !== 'ringing') { callPill(el, core.displayName(c.peer), c, () => calls.hangup(), () => { ui.callMin = false; calls._state(); }); return; }
 
   const name = core.displayName(c.peer);
-  const status = { calling: t('calling'), ringing: c.dir === 'in' ? (c.video ? t('incomingVideo') : t('incomingVoice')) : t('ringing'), connecting: t('connecting'), live: '' }[c.step] || '';
+  const status = { waking: t('callWaking'), calling: t('calling'), ringing: c.dir === 'in' ? (c.video ? t('incomingVideo') : t('incomingVoice')) : t('ringing'), connecting: t('connecting'), live: '' }[c.step] || '';
   const ringingIn = c.dir === 'in' && c.step === 'ringing';
   const screen = h('div', { class: 'callscreen' + (c.video ? ' video' : '') + (c.step === 'live' ? ' live' : '') });
 

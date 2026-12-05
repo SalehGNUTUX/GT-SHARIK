@@ -63,6 +63,7 @@ export class Games {
   async invite(peer, g, opts) {
     if (this.s) return 'busy';
     if (!known(g)) return 'bad';
+    if (!this.core.isDirect(peer)) return 'pairFirst';
     if (!this.core.isOnline(peer)) return 'offline';
     const secret = hex(random(16));
     const s = this.s = { kind: 'peer', gid: randomId(), peer, players: [this.core.myId, peer], seats: [0, 1], g, o: GAMES[g].options(opts), me: 0, step: 'inviting', secret, score: [0, 0], rounds: 0 };

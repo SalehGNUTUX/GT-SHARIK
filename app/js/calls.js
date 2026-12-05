@@ -9,6 +9,9 @@
 import { randomId } from './crypto.js';
 
 const RING_TIMEOUT = 45000;
+// Calling a device that is not connected: phones that freeze apps in the background (Realme, Oppo, Xiaomi…) wake
+// Sharik about once a minute (android Wake.kt); the call waits that long, then rings as soon as the device is back.
+const WAKE_WAIT = 95000;
 const CID_RE = /^[0-9a-f]{24}$/;
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 const CAM = facing => ({ width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: facing });
@@ -20,7 +23,19 @@ export class Calls {
     this.handlers = {};
     this.cams = 0;                     // cameras on this device (for the switch button)
     core.on('signal', (from, m) => this._signal(from, m));
-    core.on('conn-lost', id => { if (this.call && this.call.peer === id) this._finish(this.call.connected ? 'done' : 'failed'); });
+    core.on('presence', (id, up) => { const c = this.call; if (up && c && c.step === 'waking' && c.peer === id) this._ring(c); });
+    core.on('conn-lost', id => {
+      const c = this.call;
+      if (!c || c.peer !== id || c.step === 'waking') return;
+      // frozen again before it could ring: wait for its next wake, within the same time limit
+      const left = c.ts + WAKE_WAIT - Date.now();
+      if (c.dir === 'out' && c.step === 'calling' && !c.connected && left > 0) {
+        clearTimeout(c.timer); c.step = 'waking'; this._state();
+        c.timer = setTimeout(() => { if (this.call === c && c.step === 'waking') this._finish('unreachable'); }, left);
+        return;
+      }
+      this._finish(c.connected ? 'done' : 'failed');
+    });
   }
   on(ev, fn) { (this.handlers[ev] ||= []).push(fn); }
   emit(ev, ...a) { for (const f of this.handlers[ev] || []) f(...a); }
@@ -43,16 +58,29 @@ export class Calls {
 
   async start(peer, video) {
     if (this.call) return 'busy';
-    if (!this.core.isOnline(peer)) return 'offline';
-    const c = this.call = this._fresh({ cid: randomId(), peer, video: !!video, dir: 'out', step: 'calling', ts: Date.now() });
+    if (!this.core.isDirect(peer)) return 'pairFirst';
+    const away = !this.core.isOnline(peer);
+    const c = this.call = this._fresh({ cid: randomId(), peer, video: !!video, dir: 'out', step: away ? 'waking' : 'calling', ts: Date.now() });
     this._state();
     await this._media(c, c.video);
     if (this.call !== c) { stop(c.local); return 'cancelled'; }
     this.emit('local', c.local);
+    if (c.step === 'waking' && this.core.isOnline(peer)) c.step = 'calling';     // came back meanwhile
     this._state();
-    this.core.sendTo(peer, { t: 'call', cid: c.cid, video: c.video, cam: c.cam });
-    c.timer = setTimeout(() => { if (this.call === c && !c.connected) { this.core.sendTo(peer, { t: 'call-end', cid: c.cid }); this._finish('noanswer'); } }, RING_TIMEOUT);
+    if (c.step === 'waking') {
+      c.timer = setTimeout(() => { if (this.call === c && c.step === 'waking') this._finish('unreachable'); }, WAKE_WAIT);
+      return 'waiting';
+    }
+    this._ring(c);
     return 'ok';
+  }
+
+  /** The call itself: it rings on the other device. */
+  _ring(c) {
+    clearTimeout(c.timer);
+    if (c.step === 'waking') { c.step = 'calling'; this._state(); }
+    this.core.sendTo(c.peer, { t: 'call', cid: c.cid, video: c.video, cam: c.cam });
+    c.timer = setTimeout(() => { if (this.call === c && !c.connected) { this.core.sendTo(c.peer, { t: 'call-end', cid: c.cid }); this._finish('noanswer'); } }, RING_TIMEOUT);
   }
 
   /** withVideo: in a video call, also switch this side's camera on (false = answer by voice, still see them). */
@@ -69,7 +97,7 @@ export class Calls {
   }
 
   decline() { const c = this.call; if (!c) return; this.core.sendTo(c.peer, { t: 'call-no', cid: c.cid }); this._finish('declined'); }
-  hangup() { const c = this.call; if (!c) return; this.core.sendTo(c.peer, { t: 'call-end', cid: c.cid }); this._finish(c.connected ? 'done' : (c.dir === 'out' ? 'cancelled' : 'declined')); }
+  hangup() { const c = this.call; if (!c) return; if (c.step !== 'waking') this.core.sendTo(c.peer, { t: 'call-end', cid: c.cid }); this._finish(c.connected ? 'done' : (c.dir === 'out' ? 'cancelled' : 'declined')); }
 
   toggleMute() { const c = this.call; if (!c || !c.local) return; c.muted = !c.muted; c.local.getAudioTracks().forEach(t => { t.enabled = !c.muted; }); this._state(); }
   toggleSpeaker() { const c = this.call; if (!c) return; c.speaker = !c.speaker; this._state(); }

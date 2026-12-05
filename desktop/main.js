@@ -91,6 +91,20 @@ function downloadsDir() {
   return dir;
 }
 
+/** Half-received files left by a run that was stopped mid-way (".sharik-<pid>-<n>.part" of a process that is gone). */
+function cleanParts() {
+  try {
+    const d = downloadsDir();
+    for (const f of fs.readdirSync(d)) {
+      const m = /^\.sharik-(\d+)-\d+\.part$/.exec(f);
+      if (!m) continue;
+      let alive = Number(m[1]) === process.pid;
+      if (!alive) try { process.kill(Number(m[1]), 0); alive = true; } catch (e) { alive = e.code === 'EPERM'; }
+      if (!alive) fs.rmSync(path.join(d, f), { force: true });
+    }
+  } catch (e) {}
+}
+
 function safeName(n) {
   n = String(n || 'file').split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '').replace(/^\.+/, '').trim();
   if (!n) n = 'file';
@@ -120,6 +134,7 @@ function on(ch, fn) { ipcMain.on(ch, (e, ...a) => { if (fromApp(e)) fn(...a); })
 
 function setupIpc() {
   network = new Net(emit);
+  cleanParts();
 
   handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, host: os.hostname(), user: os.userInfo().username, debug: !!process.env.SHARIK_DEBUG,
     profile, downloads: downloadsDir() }));

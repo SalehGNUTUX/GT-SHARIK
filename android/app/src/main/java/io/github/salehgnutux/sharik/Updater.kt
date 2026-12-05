@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -121,12 +122,11 @@ object Updater {
         if (sha != want) { file.delete(); throw IOException("checksum mismatch") }
 
         // same package, same signing key, newer version
-        val archive = pm.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: throw IOException("not an app")
-        val mine = pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val archive = pm.getPackageArchiveInfo(file.path, 0) ?: throw IOException("not an app")
+        val mine = pm.getPackageInfo(ctx.packageName, 0)
         if (archive.packageName != ctx.packageName) throw IOException("other app")
-        val certs = { s: android.content.pm.SigningInfo? -> s?.apkContentsSigners?.map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } }?.toSet() ?: emptySet() }
-        if (certs(archive.signingInfo) != certs(mine.signingInfo) || certs(mine.signingInfo).isEmpty()) throw IOException("signature mismatch")
-        if (archive.longVersionCode <= mine.longVersionCode) throw IOException("not newer")
+        if (signerCerts(ctx, file.path) != signerCerts(ctx, null) || signerCerts(ctx, null).isEmpty()) throw IOException("signature mismatch")
+        if (versionOf(archive) <= versionOf(mine)) throw IOException("not newer")
         progress(1.0)
 
         val installer = pm.packageInstaller
@@ -141,6 +141,24 @@ object Updater {
         file.delete()
         return "ok"
     }
+
+    /** SHA-256 of the signing certificates of [apk], or of this installed app when null (Android 8 has no SigningInfo). */
+    private fun signerCerts(ctx: Context, apk: String?): Set<String> {
+        val pm = ctx.packageManager
+        val hex = { b: ByteArray -> MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) } }
+        return if (Build.VERSION.SDK_INT >= 28) {
+            val info = if (apk != null) pm.getPackageArchiveInfo(apk, PackageManager.GET_SIGNING_CERTIFICATES)
+                       else pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            info?.signingInfo?.apkContentsSigners?.map { hex(it.toByteArray()) }?.toSet() ?: emptySet()
+        } else @Suppress("DEPRECATION") {
+            val info = if (apk != null) pm.getPackageArchiveInfo(apk, PackageManager.GET_SIGNATURES)
+                       else pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNATURES)
+            info?.signatures?.map { hex(it.toByteArray()) }?.toSet() ?: emptySet()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun versionOf(p: android.content.pm.PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) p.longVersionCode else p.versionCode.toLong()
 }
 
 /** Android's answer to the install session: it usually needs the user to confirm. */
@@ -151,4 +169,5 @@ class InstallReceiver : BroadcastReceiver() {
             ctx.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
+
 }
