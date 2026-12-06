@@ -45,15 +45,67 @@ async function shoot(p, frac = 0.55) {
     // ---- against the computer
     await A.page.click('#playalone'); await A.page.waitForSelector('#ailevel');
     await A.page.locator('#ailevel button', { hasText: 'محترف' }).click();
-    check('a billiards tile, marked beta', (await A.page.textContent('#gpick-pool')).includes('تجريبية'));
+    check('a billiards tile, no longer marked beta', !(await A.page.textContent('#gpick-pool')).includes('تجريبية'));
+    check('the tile offers cloth, frame and the shot clock', (await A.page.$$('#gpick-pool .glook')).length === 3 && (await A.page.$$('#gpick-pool .glook .sw')).length === 14);
+    await A.page.click('#gpick-pool .glook .sw[title="أخضر عشبي"]'); await A.page.click('#gpick-pool .glook .sw[title="بلوط فاتح"]');
+    await A.page.locator('#gpick-pool .glook .gopt', { hasText: '60 ث' }).click();
     await A.page.click('#ginfo-pool');
     await A.page.waitForSelector('#ginfo li');
     check('its info sheet: the rules and four levels', (await A.page.textContent('#ginfo')).includes('السوداء') && (await A.page.$$('#ginfo .glv li')).length === 4);
     await A.page.click('#ginfoclose');
     await A.page.click('#gpick-pool .gmain');
     check('the game started', await waitFor(async () => (await G(A.page))?.step === 'playing'));
+    check('the chosen look, two shots and the clock are in the game', await A.page.evaluate(() => { const o = window.__sharik.games.s.st; return o.felt === 'grass' && o.frame === 'oak' && o.two === 1 && o.clock === 60; }));
+    check('the clock counts down on my card', await waitFor(() => A.page.locator('.pchip.turn .pclock').count().then(n => n > 0), 4000));
     await A.page.waitForSelector('.poolcv'); await sleep(600);
     await A.page.screenshot({ path: path.join(OUT, 'pool-start.png') });
+    // the mouse: moving aims; a click fixes the cue (it no longer follows on the way to the power bar); a click frees it
+    {
+      const cv = await (await A.page.$('.poolcv')).boundingBox(), pic = () => A.page.evaluate(() => document.querySelector('.poolcv').toDataURL());
+      await A.page.mouse.move(cv.x + cv.width * 0.7, cv.y + cv.height * 0.3); await sleep(200);
+      await A.page.mouse.click(cv.x + cv.width * 0.7, cv.y + cv.height * 0.3); await sleep(200);
+      check('a click fixes the cue (said under the table)', (await A.page.textContent('#poolnote')).includes('مثبّتة'));
+      const before = await pic();
+      await A.page.mouse.move(cv.x + cv.width * 0.3, cv.y + cv.height * 0.8, { steps: 5 }); await sleep(200);
+      check('moving the mouse then leaves the cue where it is', (await pic()) === before);
+      await A.page.mouse.click(cv.x + cv.width * 0.3, cv.y + cv.height * 0.8); await sleep(200);
+      check('another click frees it', !(await A.page.textContent('#poolnote')).includes('مثبّتة'));
+      await A.page.mouse.move(cv.x + cv.width * 0.6, cv.y + cv.height * 0.6, { steps: 3 }); await sleep(200);
+      check('and it follows the mouse again', (await pic()) !== before);
+      await A.page.mouse.click(cv.x + cv.width * 0.6, cv.y + cv.height * 0.6);
+      // pulling the cue itself: fix the aim to the right of the cue ball, then drag the stick (on its left) back
+      if ((await A.page.textContent('#poolnote')).includes('مثبّتة')) await A.page.mouse.click(cv.x + 4, cv.y + 4);
+      const st0 = (await G(A.page)).st, k = cv.width / 2920;
+      const sx = wx => cv.x + (wx + 190) * k, sy = wy => cv.y + (wy + 190) * k, cx = 635 - 120, cy = 635;   // the break spot
+      await A.page.mouse.move(sx(cx + 600), sy(cy)); await A.page.mouse.click(sx(cx + 600), sy(cy)); await sleep(150);
+      await A.page.mouse.move(sx(cx - 300), sy(cy)); await A.page.mouse.down();
+      await A.page.mouse.move(sx(cx - 300) - 150, sy(cy), { steps: 6 });
+      const pw = await A.page.evaluate(() => getComputedStyle(document.querySelector('#poolpower i')).width);
+      await A.page.mouse.up();
+      check('pulling the cue back sets the power and letting go shoots', await waitFor(async () => (await G(A.page)).st.n > st0.n, 4000), 'power ' + pw);
+    }
+    // a foul is explained in the middle of the table, with its penalty (two shots for the other)
+    {
+      await waitFor(async () => { const s = await G(A.page); return s.st.over || (s.mine && !(await A.page.$('.poolctl.off'))); }, 60000);
+      const s = (await G(A.page)).st;
+      if (!s.over) {
+        const m = { dx: -1000000, dy: 0, p: 1, sx: 0, sy: 0 };
+        if (s.bih) { m.cx = s.bih === 'kitchen' ? 300 : 200; m.cy = 80; }
+        await A.page.evaluate(m => window.__sharik.games.play(m), m);
+        const t = await A.page.evaluate(() => { const s = window.__sharik.games.s.st; return s.n; }).then(() => G(A.page)).then(g => g.st);
+        check('the other then has two shots', t.turn === 1 && (t.extra === 1 || t.last.second), JSON.stringify({ turn: t.turn, extra: t.extra, foul: t.last && t.last.foul }));
+        check('the foul notice shows, with the penalty', await waitFor(() => A.page.locator('#poolfoul:not([hidden])', { hasText: 'الجزاء' }).count().then(n => n > 0), 8000), await A.page.textContent('#poolfoul'));
+        await A.page.screenshot({ path: path.join(OUT, 'pool-foul.png') });
+        await A.page.click('#poolfoul .pooltipsoff');
+        check('the explanations can be switched off, on this device', await A.page.evaluate(() => localStorage.getItem('sharik.poolTips') === 'off') && (await A.page.$('#poolfoul[hidden]')) && !!(await A.page.$('#pooltips.off')));
+        await A.page.click('#pooltips');
+        check('and back on with the ⓘ button', await A.page.evaluate(() => localStorage.getItem('sharik.poolTips') === 'on'));
+      }
+      // the clock: left alone, my turn runs out and counts as a foul
+      await waitFor(async () => { const s = await G(A.page); return s.st.over || (s.mine && !(await A.page.$('.poolctl.off'))); }, 60000);
+      const s2 = (await G(A.page)).st;
+      if (!s2.over) check('when the time runs out it is a foul', await waitFor(async () => (await G(A.page)).st.last?.foul === 'time', 75000));
+    }
     let shots = 0, myShots = 0, maxWait = 0;
     for (let k = 0; k < 14; k++) {
       const t0 = Date.now();
@@ -84,6 +136,11 @@ async function shoot(p, frac = 0.55) {
     console.log('rects', JSON.stringify(await A.page.evaluate(() => ['.gamewin', '.gbody', '.gboard', '.poolwrap', '.pooltable', '.poolcv'].map(q => { const r = document.querySelector(q).getBoundingClientRect(); return q + ' ' + Math.round(r.width) + 'x' + Math.round(r.height); }))));
     const fit = await A.page.evaluate(() => { const r = document.querySelector('.poolcv').getBoundingClientRect(), c = document.querySelector('.poolctl').getBoundingClientRect(); return { w: r.width, h: r.height, right: r.right, ctlBottom: c.bottom, vw: innerWidth, vh: innerHeight }; });
     check('phone: the table stands upright and fits', fit.h > fit.w && fit.right <= fit.vw + 1 && fit.ctlBottom <= fit.vh + 1, JSON.stringify(fit));
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
+    await sleep(700);
+    await A.page.screenshot({ path: path.join(OUT, 'pool-land.png') });
+    const lf = await A.page.evaluate(() => { const r = document.querySelector('.poolcv').getBoundingClientRect(), c = document.querySelector('.poolctl').getBoundingClientRect(), t = document.querySelector('.gamewin > header > b').getBoundingClientRect(); return { w: r.width, h: r.height, bottom: r.bottom, ctlRight: c.right, ctlBottom: c.bottom, title: t.width, vw: innerWidth, vh: innerHeight }; });
+    check('phone sideways: a wide table, controls beside it, all in sight', lf.w > lf.h && lf.w > 420 && lf.bottom <= lf.vh + 1 && lf.ctlBottom <= lf.vh + 1 && lf.title > 80, JSON.stringify(lf));
     await cdp.send('Emulation.clearDeviceMetricsOverride');
     await A.page.click('#gamemute');
     check('mute: game sounds off, kept', await A.page.evaluate(() => localStorage.getItem('sharik.gameSound') === 'off') && !!(await A.page.$('#gamemute.off')));

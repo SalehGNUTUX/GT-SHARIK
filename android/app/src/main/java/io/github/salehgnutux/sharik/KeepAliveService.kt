@@ -21,6 +21,7 @@ class KeepAliveService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) {
+            Stay.stopAll(this)
             Engine.shutdown()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -28,14 +29,27 @@ class KeepAliveService : Service() {
             return START_NOT_STICKY
         }
         val n = Notifier.running(this)
-        if (Build.VERSION.SDK_INT >= 34) runCatching { startForeground(Notifier.RUNNING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) }
-            .onFailure { startForeground(Notifier.RUNNING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
-        else startForeground(Notifier.RUNNING_ID, n)
+        foreground(n)
         Engine.ensure(application as Application)
+        // Bluetooth, location or a silent sound: whichever keeps the phone from freezing the app (Stay.kt)
+        Stay.apply(this, Engine.awakeWanted())
+        android.os.Handler(mainLooper).postDelayed({ if (Stay.typesFor(this) != shownTypes) foreground(Notifier.running(this)) }, 500)
         Wake.setRunning(this, true); Wake.schedule(this)
         // started without the app on screen (reboot, alarm, restart by the system): the 1-pixel window now
         Wake.ensureVisible(this)
         return START_STICKY
+    }
+
+    private var shownTypes = -1
+
+    /** The service's types follow what is in use; a type Android refuses now (e.g. location from the background) is left out. */
+    private fun foreground(n: android.app.Notification) {
+        if (Build.VERSION.SDK_INT < 29) { startForeground(Notifier.RUNNING_ID, n); return }
+        val want = Stay.typesFor(this)
+        val tries = listOf(want, want and ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION.inv(),
+            want and (ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK).inv(),
+            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0).distinct()
+        for (t in tries) if (runCatching { if (t == 0) startForeground(Notifier.RUNNING_ID, n) else startForeground(Notifier.RUNNING_ID, n, t) }.isSuccess) { shownTypes = want; return }
     }
 
     /** Swiped away from the recent apps: some phones kill the whole app a moment later. Back in a few seconds then. */

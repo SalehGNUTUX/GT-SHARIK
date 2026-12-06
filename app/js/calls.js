@@ -7,6 +7,7 @@
 // or a computer without a camera) without a new negotiation; a camera that is off sends nothing, and the other
 // side shows the picture of the person instead.
 import { randomId } from './crypto.js';
+import { relayAudio, canOpus } from './relay-audio.js';
 
 const RING_TIMEOUT = 45000;
 // Calling a device that is not connected: phones that freeze apps in the background (Realme, Oppo, Xiaomi…) wake
@@ -23,6 +24,7 @@ export class Calls {
     this.handlers = {};
     this.cams = 0;                     // cameras on this device (for the switch button)
     core.on('signal', (from, m) => this._signal(from, m));
+    core.on('voice', (from, cid, b) => { const c = this.call; if (c && c.relay && c.cid === cid && c.peer === from && c.rx) c.rx.push(b); });
     core.on('presence', (id, up) => { const c = this.call; if (up && c && c.step === 'waking' && c.peer === id) this._ring(c); });
     core.on('conn-lost', id => {
       const c = this.call;
@@ -60,7 +62,10 @@ export class Calls {
     if (this.call) return 'busy';
     if (!this.core.isDirect(peer)) return 'pairFirst';
     const away = !this.core.isOnline(peer);
-    const c = this.call = this._fresh({ cid: randomId(), peer, video: !!video, dir: 'out', step: away ? 'waking' : 'calling', ts: Date.now() });
+    // over Bluetooth there is no network for WebRTC: the voice goes through the channel, and there is no video
+    const relay = this.core.via(peer) === 'bt' || !!window.__sharikRelayCalls;
+    if (relay && video) { video = false; this.emit('notice', 'bt-voice'); }
+    const c = this.call = this._fresh({ cid: randomId(), peer, video: !!video, dir: 'out', step: away ? 'waking' : 'calling', ts: Date.now(), relay });
     this._state();
     await this._media(c, c.video);
     if (this.call !== c) { stop(c.local); return 'cancelled'; }
@@ -79,7 +84,8 @@ export class Calls {
   _ring(c) {
     clearTimeout(c.timer);
     if (c.step === 'waking') { c.step = 'calling'; this._state(); }
-    this.core.sendTo(c.peer, { t: 'call', cid: c.cid, video: c.video, cam: c.cam });
+    if (this.core.via(c.peer) === 'bt' && !c.relay) { c.relay = true; c.video = false; }     // came back over Bluetooth
+    this.core.sendTo(c.peer, { t: 'call', cid: c.cid, video: c.video, cam: c.cam, relay: c.relay || undefined, opus: canOpus() });
     c.timer = setTimeout(() => { if (this.call === c && !c.connected) { this.core.sendTo(c.peer, { t: 'call-end', cid: c.cid }); this._finish('noanswer'); } }, RING_TIMEOUT);
   }
 
@@ -91,6 +97,7 @@ export class Calls {
     await this._media(c, c.video && withVideo);
     if (this.call !== c) { stop(c.local); return; }
     this.emit('local', c.local);
+    if (c.relay) { this.core.sendTo(c.peer, { t: 'call-ok', cid: c.cid, cam: false, relay: true, opus: canOpus() }); this._relay(c); return; }
     this._pc(c, false);
     this._state();
     this.core.sendTo(c.peer, { t: 'call-ok', cid: c.cid, cam: c.cam });
@@ -99,7 +106,15 @@ export class Calls {
   decline() { const c = this.call; if (!c) return; this.core.sendTo(c.peer, { t: 'call-no', cid: c.cid }); this._finish('declined'); }
   hangup() { const c = this.call; if (!c) return; if (c.step !== 'waking') this.core.sendTo(c.peer, { t: 'call-end', cid: c.cid }); this._finish(c.connected ? 'done' : (c.dir === 'out' ? 'cancelled' : 'declined')); }
 
-  toggleMute() { const c = this.call; if (!c || !c.local) return; c.muted = !c.muted; c.local.getAudioTracks().forEach(t => { t.enabled = !c.muted; }); this._state(); }
+  toggleMute() { const c = this.call; if (!c || !c.local) return; c.muted = !c.muted; c.local.getAudioTracks().forEach(t => { t.enabled = !c.muted; }); if (c.rx) c.rx.mute(c.muted); this._state(); }
+
+  /** The call over Bluetooth: voice through the encrypted channel (relay-audio.js); live at once on both sides. */
+  _relay(c) {
+    c.rx = relayAudio(c.local.getAudioTracks()[0] || null, b => this.core.sendVoice(c.peer, c.cid, b), c.peerOpus !== false);
+    c.rx.mute(c.muted); c.rx.resume();
+    c.connected = true; c.since = Date.now(); c.step = 'live'; clearTimeout(c.timer);
+    this._state();
+  }
   toggleSpeaker() { const c = this.call; if (!c) return; c.speaker = !c.speaker; this._state(); }
 
   /** Camera on/off. Off really closes the camera (its light goes out) and sends nothing. */
@@ -220,7 +235,8 @@ export class Calls {
     const c = this.call;
     if (m.t === 'call') {
       if (c) { if (c.cid !== m.cid) this.core.sendTo(from, { t: 'call-busy', cid: m.cid }); return; }
-      const n = this.call = this._fresh({ cid: m.cid, peer: from, video: !!m.video, dir: 'in', step: 'ringing', ts: Date.now() });
+      const relay = !!m.relay || this.core.via(from) === 'bt';
+      const n = this.call = this._fresh({ cid: m.cid, peer: from, video: !!m.video && !relay, dir: 'in', step: 'ringing', ts: Date.now(), relay, peerOpus: m.opus !== false });
       if (typeof m.cam === 'boolean') n.peerCam = m.cam;
       n.timer = setTimeout(() => { if (this.call === n && n.step === 'ringing') this._finish('missed'); }, RING_TIMEOUT + 5000);
       this._state();
@@ -231,7 +247,8 @@ export class Calls {
     try {
       switch (m.t) {
         case 'call-ok': {
-          if (c.dir !== 'out' || c.pc) return;
+          if (c.dir !== 'out' || c.pc || c.rx) return;
+          if (c.relay || m.relay) { c.relay = true; c.video = false; c.peerOpus = m.opus !== false; this._relay(c); break; }
           if (typeof m.cam === 'boolean') c.peerCam = m.cam;
           c.step = 'connecting'; this._state();
           const pc = this._pc(c, true);
@@ -271,6 +288,7 @@ export class Calls {
     this.call = null;
     clearTimeout(c.timer); clearTimeout(c.dropTimer);
     try { c.pc && c.pc.close(); } catch (e) {}
+    try { c.rx && c.rx.stop(); } catch (e) {}
     stop(c.local);
     const dur = c.since ? Math.round((Date.now() - c.since) / 1000) : 0;
     this.core.logCall(c.peer, { dir: c.dir, video: c.video, status, dur, ts: c.ts });

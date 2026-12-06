@@ -69,6 +69,8 @@
     focus: function () { send('focus'); },
     callAudio: function (active, speaker) { send('callAudio', !!active, !!speaker); },
     screenLight: function (on) { send('screenLight', !!on); },
+    // 'landscape' turns the screen sideways (billiards), 'auto' gives it back to the phone's own setting
+    orient: function (o) { send('orient', o === 'landscape' ? 'landscape' : 'auto'); },
     // what another app shared with Sharik: { files: [{t, name, size, type}], text } or null; files are read in pieces
     shareIn: {
       pending: function () { return call('sharePending'); },
@@ -87,6 +89,12 @@
     // Android's call alert, with answer / decline (and "answer with camera") buttons
     incomingCall: function (o) { send('incomingCall', o); },
     callUi: function (o) { send('callUi', o || null); },
+    // Bluetooth links with paired phones (android BtNet.kt): the sockets then behave as the net ones
+    bt: {
+      status: function () { return call('btStatus'); },
+      bonded: function () { return call('btBonded'); },
+      connect: function (mac) { return call('btConnect', mac); },
+    },
     background: {
       status: function () { return call('bgStatus'); },
       ask: function (k) { return call('bgAsk', k); },

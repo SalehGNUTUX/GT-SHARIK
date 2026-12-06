@@ -817,3 +817,77 @@ body.callsmall .gamepill { bottom: 5.2rem; }
 .poolshoot { min-width: 84px; }
 .poolfelt i { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--line); }
 #gamemute.off { color: var(--danger); }
+
+/* ---- game history ---- */
+.ghist { display: flex; align-items: center; gap: .6rem; width: 100%; padding: .55rem .8rem; margin: .2rem 0 .5rem; border-radius: 14px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); text-align: start; cursor: pointer; font: inherit; }
+.ghist:hover { border-color: var(--accent); }
+.ghist > span { display: flex; flex-direction: column; min-width: 0; }
+.ghist small { color: var(--muted); font-size: .78rem; }
+.histsum { display: flex; flex-direction: column; gap: .35rem; padding: .6rem .7rem; border-radius: 12px; background: var(--panel2); margin-bottom: .4rem; }
+.wld { display: inline-flex; gap: .3rem; flex-wrap: wrap; }
+.wld em { font-style: normal; font-size: .72rem; font-weight: 700; padding: .05rem .45rem; border-radius: 99px; white-space: nowrap; }
+.wld .w { background: color-mix(in srgb, #22c55e 22%, transparent); color: #16a34a; }
+.wld .l { background: color-mix(in srgb, var(--danger) 20%, transparent); color: var(--danger); }
+.wld .d { background: color-mix(in srgb, var(--muted) 20%, transparent); color: var(--muted); }
+.histgames, .histlist { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .35rem; }
+.histgames li, .histlist li { display: flex; align-items: center; gap: .55rem; padding: .4rem .2rem; border-bottom: 1px solid var(--line); }
+.histgames li .gicon, .histlist li .gicon { width: 28px; height: 28px; flex: none; }
+.histgames li b { flex: 1; }
+.histgames li small { color: var(--muted); }
+.histlist li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.histlist li small { color: var(--muted); font-size: .76rem; }
+#ghistall { margin-top: .7rem; }
+
+/* ---- billiards: table looks, foul notice, sideways phone, a game name that fits ---- */
+.gseg.glook { flex-wrap: wrap; align-items: center; gap: .3rem; }
+.gseg.glook > small { color: var(--muted); font-size: .74rem; min-width: 3.2em; }
+.gopt.sw { padding: 3px; border-radius: 50%; min-width: 0; line-height: 0; }
+.gopt.sw.on { box-shadow: 0 0 0 2px var(--accent); }
+.swatch { display: inline-block; width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(0,0,0,.3); }
+.swatch.wood { border-radius: 6px; }
+.pooltable { position: relative; }
+.poolfoul { position: absolute; inset: 0; margin: auto; width: min(86%, 420px); height: fit-content; padding: .9rem 1.1rem; border-radius: 16px; text-align: center;
+  background: rgba(15, 18, 26, .9); color: #fff; box-shadow: 0 10px 40px rgba(0,0,0,.5); border: 2px solid #ef4444; cursor: pointer; animation: poolpop .25s ease-out; z-index: 2; }
+.poolfoul.info { border-color: #fbbf24; }
+.poolfoul b { display: block; font-size: 1.15rem; margin-bottom: .3rem; color: #fca5a5; }
+.poolfoul.info b { color: #fde68a; }
+.poolfoul p { margin: .25rem 0; font-size: .92rem; line-height: 1.5; }
+.poolfoul small { display: block; margin-top: .4rem; opacity: .6; font-size: .72rem; }
+.poolfoul[hidden] { display: none; }
+@keyframes poolpop { from { transform: scale(.85); opacity: 0; } to { transform: none; opacity: 1; } }
+.poolrot { font-size: 1.3rem; background: var(--panel2); border: 1px solid var(--line); }
+.poolrot.on { border-color: var(--accent); color: var(--accent); }
+/* the game's name stays readable on a narrow phone: the buttons go to a second line when needed */
+.gamewin > header { flex-wrap: wrap; row-gap: .2rem; }
+.gamewin > header > b { flex: 1 1 8.5em; min-width: 8.5em; }
+/* a phone held sideways: the table on the left, the controls in a column on the right */
+@media (orientation: landscape) and (max-height: 560px) {
+  .gamewin.wide > header { padding-top: .3rem; padding-bottom: .2rem; }
+  .gamewin.wide > footer { padding: .25rem .6rem; }
+  .gamewin.wide .gbody { padding: .2rem .5rem; }
+  .poolwrap { display: grid; grid-template-columns: 1fr minmax(150px, 200px); grid-template-rows: auto auto 1fr; grid-template-areas: "table info" "table note" "table ctl"; gap: .35rem .6rem; }
+  .poolinfo { grid-area: info; flex-direction: column; }
+  .pooltable { grid-area: table; height: calc(100dvh - 125px); min-height: 0; }
+  .poolinfo { gap: .25rem; }
+  .pchip { padding: .15rem .45rem; }
+  .pchip .pdots { display: none; }
+  .poolnote { grid-area: note; font-size: .74rem; min-height: 0; }
+  .poolctl { grid-area: ctl; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; align-content: flex-start; gap: .3rem; }
+  .poolpower { min-width: 0; width: 100%; flex: 1 1 100%; height: 34px; }
+  .poolctl .iconbtn, .poolspin { width: 36px; height: 36px; }
+  .poolshoot { min-width: 0; padding: .3rem .7rem; }
+  .gamewin.wide .gstatus, .gamewin.wide .gplayers, .gamewin.wide .gchips { display: none; }
+}
+/* the shot clock: a ring that empties, the seconds left inside */
+.pclock { --f: 1; --c: var(--gold); position: relative; display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none; margin-inline-start: auto; border-radius: 50%;
+  background: conic-gradient(var(--c) calc(var(--f) * 360deg), color-mix(in srgb, var(--c) 15%, transparent) 0); font-style: normal; }
+.pclock::before { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: var(--panel2); }
+.pclock span { position: relative; font-weight: 800; font-size: .85rem; color: var(--text); font-variant-numeric: tabular-nums; }
+.pclock.hurry { --c: #ef4444; animation: poolpulse .5s ease-in-out infinite alternate; }
+.pclock.hurry span { color: #ef4444; }
+@keyframes poolpulse { to { transform: scale(1.12); } }
+.pooltips { font-size: 1.2rem; background: var(--panel2); border: 1px solid var(--line); }
+.pooltips.off { opacity: .45; text-decoration: line-through; }
+.pooltipsoff { display: block; margin: .5rem auto 0; padding: .25rem .7rem; border-radius: 99px; border: 1px solid rgba(255,255,255,.35); background: transparent; color: #fff; font: inherit; font-size: .75rem; cursor: pointer; }
+/* the explanations switch and the screen turn work in the other's turn too */
+.poolctl.off .pooltips, .poolctl.off .poolrot { pointer-events: auto; }

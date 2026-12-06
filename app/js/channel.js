@@ -84,7 +84,7 @@ function checkInfo(i) {
  * Initiator side. `trust.knows(id, spki)` tells whether a key is a known contact.
  * Returns {channel, peer, peerSpki, needsCode, code}.
  */
-export async function initiate(sock, me, trust) {
+export async function initiate(sock, me, trust, opts = {}) {
   const eph = await C.newEphemeral();
   const nonceC = C.random(32);
   const hello = json({ v: VERSION, pub: C.b64(me.spki), info: me.info(), commit: C.b64(await C.sha256(eph.raw, nonceC)) });
@@ -102,6 +102,9 @@ export async function initiate(sock, me, trust) {
   if (!await C.verify(peerKey, await C.sha256(C.enc.encode('srv'), hello, C.enc.encode(reply.b)), C.unb64(reply.s))) throw new ProtocolError('bad signature');
 
   const iKnow = await trust.knows(peer.id, peerSpki);
+  // a look only (a paired Bluetooth device that may run Sharik): stop before the last message, so the other side
+  // shows nothing (no code can be made without it); the device's signed name and id are given back
+  if (opts.onlyKnown && !(iKnow && body.knows === true)) { const e = new ProtocolError('unknown'); e.peer = peer; throw e; }
   const keyBody = JSON.stringify({ eph: C.b64(eph.raw), nonce: C.b64(nonceC), knows: iKnow });
   const sig = await C.sign(me.privateKey, await C.sha256(C.enc.encode('cli'), hello, replyF, C.enc.encode(keyBody)));
   const keyF = json({ b: keyBody, s: C.b64(sig) });

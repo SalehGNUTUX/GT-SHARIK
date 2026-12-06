@@ -16,6 +16,9 @@
 import { GAMES, MULTI, peerKnows } from './game-rules.js';
 import { randomId, hex, random, sha256, enc } from './crypto.js';
 import { oddPlan, memMove, memSee, memMind, LEVELS } from './game-ai.js';
+import * as S from './store.js';
+
+const HISTORY_MAX = 2000;          // sittings kept in the game history (the oldest go first)
 
 const ID_RE = /^[0-9a-f]{24}$/, HEX64 = /^[0-9a-f]{64}$/, HEX32 = /^[0-9a-f]{32}$/, PEER_RE = /^[0-9a-f]{32}$/, GRP_RE = /^g:[0-9a-f]{24}$/;
 const INVITE_TIMEOUT = 60000;
@@ -67,7 +70,7 @@ export class Games {
     if (!this.core.isOnline(peer)) return 'offline';
     if (!this.knows(peer, g, opts)) return 'old';
     const secret = hex(random(16));
-    const s = this.s = { kind: 'peer', gid: randomId(), peer, players: [this.core.myId, peer], seats: [0, 1], g, o: this._newer(g, opts, [peer]), me: 0, step: 'inviting', secret, score: [0, 0], rounds: 0 };
+    const s = this.s = { kind: 'peer', gid: randomId(), t0: Date.now(), peer, players: [this.core.myId, peer], seats: [0, 1], g, o: this._newer(g, opts, [peer]), me: 0, step: 'inviting', secret, score: [0, 0], rounds: 0 };
     s.timer = setTimeout(() => { if (this.s === s && s.step === 'inviting') { this._send({ t: 'game-end' }); this._finish('noanswer'); } }, INVITE_TIMEOUT);
     this._state();
     this._send({ t: 'game-inv', g, o: s.o, h: hex(await sha256(enc.encode(secret))) });
@@ -156,8 +159,8 @@ export class Games {
   /** The options, with what only newer devices understand when every one of `ids` has it (matching cards' themed sets). */
   _newer(g, opts, ids) {
     const o = GAMES[g].options(opts);
-    if (g !== 'mem') return o;
-    const deck = { ...o, deck: 1 };
+    if (g !== 'mem' && g !== 'pool') return o;
+    const deck = g === 'pool' ? { ...o, two: 1 } : { ...o, deck: 1 };
     return ids.every(id => id === 'ai' || id === 'guest' || this.knows(id, g, deck)) ? GAMES[g].options(deck) : o;
   }
   knows(id, g, opts) { return peerKnows(g, GAMES[g].options(opts), this.core.peerApp(id), String((this.core.info && this.core.info.version) || '')); }
@@ -166,7 +169,7 @@ export class Games {
   /** ai: null for two people taking turns, or a level ('easy' … 'pro') to play the computer. */
   startLocal(g, opts, ai) {
     if (this.s || !known(g)) return 'busy';
-    const s = this.s = { kind: 'local', gid: randomId(), players: [this.core.myId, ai ? 'ai' : 'guest'], seats: [0, 1], g, o: this._newer(g, opts, []), me: 0, ai: ai || null,
+    const s = this.s = { kind: 'local', gid: randomId(), t0: Date.now(), players: [this.core.myId, ai ? 'ai' : 'guest'], seats: [0, 1], g, o: this._newer(g, opts, []), me: 0, ai: ai || null,
       step: 'playing', seed: hex(random(16)), score: [0, 0], rounds: 0 };
     this._round(1);
     return 'ok';
@@ -239,7 +242,7 @@ export class Games {
     const online = reach.filter(id => this.knows(id, g, opts));      // a member on an older version is not invited to a game it lacks
     if (!online.length) return 'old';
     const secret = hex(random(16));
-    const s = this.s = { kind: 'group', grp, gid: randomId(), host: this.core.myId, players: [this.core.myId], seats: [0], g, o: this._newer(g, opts, online), me: 0, step: 'lobby',
+    const s = this.s = { kind: 'group', grp, gid: randomId(), t0: Date.now(), host: this.core.myId, players: [this.core.myId], seats: [0], g, o: this._newer(g, opts, online), me: 0, step: 'lobby',
       secret, rnds: {}, invited: online, declined: [], score: [0], rounds: 0, gone: [], pend: new Map() };
     this._state();
     const h = hex(await sha256(enc.encode(secret)));
@@ -342,6 +345,10 @@ export class Games {
     s.lastWinner = winner;
     if (winner >= 0) s.score[s.seats[winner]]++;
     s.rounds++;
+    // this device's own tally, for the history: won, lost, drawn (a void round counts for nothing)
+    s.wld ||= [0, 0, 0];
+    if (winner === -1) s.wld[2]++; else if (winner >= 0) s.wld[s.seats[winner] === s.players.indexOf(this.core.myId) ? 0 : 1]++;
+    this._record(s);
     if (s.kind === 'group' && !MULTI.has(s.g) && s.queue && s.queue.length > 2) {
       // the winner stays at the table; the other (both after a draw, the one who sat longer first) waits at the back
       const [a, b, ...rest] = s.queue;
@@ -349,6 +356,33 @@ export class Games {
     }
     this._state();
     this.emit('round', s);
+  }
+
+  /**
+   * The game history (kept apart from the chat: clearing a chat does not clear it). One entry per sitting, updated
+   * after every round: with whom, which game and options, when it began and ended, and the rounds won, lost, drawn.
+   */
+  _record(s) {
+    if (!s.rounds) return;
+    const name = s.kind === 'peer' ? this.core.contacts.get(s.peer)?.name : s.kind === 'group' ? this.core.groups.get(s.grp)?.name : '';
+    const e = { id: s.gid, kind: s.kind === 'local' ? (s.ai ? 'ai' : 'guest') : s.kind, with: s.kind === 'peer' ? s.peer : s.kind === 'group' ? s.grp : (s.ai ? 'ai' : 'guest'),
+      name: String(name || '').slice(0, 40), level: s.ai || null, g: s.g, o: s.o, t0: s.t0 || Date.now(), ts: Date.now(), rounds: s.rounds, wld: [...(s.wld || [0, 0, 0])],
+      players: s.players.length };
+    this._log = (this._log || Promise.resolve()).then(async () => {
+      const list = (await S.kv.get('gamelog')) || [];
+      const i = list.findIndex(x => x.id === e.id);
+      if (i >= 0) list[i] = e; else list.push(e);
+      await S.kv.set('gamelog', list.slice(-HISTORY_MAX));
+      this.emit('history');
+    }).catch(err => console.error(err));
+    return this._log;
+  }
+
+  /** The history, newest first; `withId` keeps only the sittings with one contact, group, 'ai' or 'guest'. */
+  async history(withId) {
+    await this._log;
+    const list = (await S.kv.get('gamelog')) || [];
+    return list.filter(e => !withId || e.with === withId).sort((a, b) => b.ts - a.ts);
   }
 
   _finish(reason) {
@@ -397,7 +431,7 @@ export class Games {
     if (m.t === 'game-inv') {
       if (s) { if (s.gid !== m.gid) this.core.sendTo(from, { t: 'game-busy', gid: m.gid }); return; }
       if (!known(m.g) || !HEX64.test(m.h || '')) return;
-      const n = this.s = { kind: 'peer', gid: m.gid, peer: from, players: [from, this.core.myId], seats: [0, 1], g: m.g, o: GAMES[m.g].options(m.o), me: 1, step: 'invited', commit: m.h, score: [0, 0], rounds: 0 };
+      const n = this.s = { kind: 'peer', gid: m.gid, t0: Date.now(), peer: from, players: [from, this.core.myId], seats: [0, 1], g: m.g, o: GAMES[m.g].options(m.o), me: 1, step: 'invited', commit: m.h, score: [0, 0], rounds: 0 };
       n.timer = setTimeout(() => { if (this.s === n && n.step === 'invited') this._finish('missed'); }, INVITE_TIMEOUT + 5000);
       this._state();
       this.emit('invite', n);
@@ -407,7 +441,7 @@ export class Games {
       if (s) { if (s.gid !== m.gid) this.core.sendTo(from, { t: 'game-gno', gid: m.gid }); return; }
       const group = this.core.groups.get(m.grp);
       if (!GRP_RE.test(m.grp || '') || !group || !group.members.includes(from) || !known(m.g) || !HEX64.test(m.h || '')) return;
-      const n = this.s = { kind: 'group', grp: m.grp, gid: m.gid, host: from, players: [from], seats: [0], g: m.g, o: GAMES[m.g].options(m.o), me: -1, step: 'ginvited', commit: m.h,
+      const n = this.s = { kind: 'group', grp: m.grp, gid: m.gid, t0: Date.now(), host: from, players: [from], seats: [0], g: m.g, o: GAMES[m.g].options(m.o), me: -1, step: 'ginvited', commit: m.h,
         score: [0], rounds: 0, gone: [], pend: new Map() };
       n.timer = setTimeout(() => { if (this.s === n && n.step === 'ginvited') this._finish('missed'); }, INVITE_TIMEOUT + 5000);
       this._state();

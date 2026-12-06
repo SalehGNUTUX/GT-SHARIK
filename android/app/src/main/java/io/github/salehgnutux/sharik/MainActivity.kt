@@ -47,6 +47,20 @@ class MainActivity : ComponentActivity() {
         return if (out.isEmpty()) null else out.toTypedArray()
     }
     private val notifLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    // Bluetooth and location for staying awake (Stay.kt, BtNet.kt): asked only when the user taps "Allow"
+    private var runtimeDone: (() -> Unit)? = null
+    private val runtimeLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        val done = runtimeDone; runtimeDone = null
+        KeepAliveService.start(this)
+        // refused for good earlier: Android no longer asks, so its page for the app opens instead
+        val p = r.keys.firstOrNull()
+        if (p != null && r.values.none { it } && !shouldShowRequestPermissionRationale(p)) launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) { done?.invoke() }
+        else done?.invoke()
+    }
+    private fun askRuntime(perms: Array<String>, done: () -> Unit) {
+        runtimeDone?.invoke(); runtimeDone = done
+        try { runtimeLauncher.launch(perms) } catch (e: Exception) { runtimeDone = null; done() }
+    }
     // ringtone pickers and Android's settings pages: one at a time, the answer goes back to the page
     private var resultCb: ((Intent?) -> Unit)? = null
     private val resultLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -149,6 +163,19 @@ class MainActivity : ComponentActivity() {
     /** Opens Android's own page for one background permission; [done] when the user comes back. */
     fun askBackground(what: String, done: () -> Unit) {
         val pkg = Uri.parse("package:$packageName")
+        val after: () -> Unit = { KeepAliveService.start(this); done() }
+        when (what) {
+            "bluetooth" -> {
+                if (Build.VERSION.SDK_INT >= 31 && !granted(Manifest.permission.BLUETOOTH_CONNECT)) return askRuntime(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), done)
+                @Suppress("MissingPermission")
+                if (!BtNet.usable(this)) return launch(Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE)) { after() }
+                return launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) { after() }      // to pair a phone
+            }
+            "location" -> {
+                if (!granted(Manifest.permission.ACCESS_COARSE_LOCATION)) return askRuntime(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), done)
+                return launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) { after() }
+            }
+        }
         val i = when (what) {
             "battery" -> @Suppress("BatteryLife") Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
             "fullScreen" -> if (Build.VERSION.SDK_INT >= 34) Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg) else null

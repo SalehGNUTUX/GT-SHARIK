@@ -109,7 +109,8 @@ class WakeReceiver : BroadcastReceiver() {
         if (!Wake.running(ctx)) return
         Wake.hold(ctx)
         Wake.schedule(ctx)
-        if (Engine.alive()) Engine.pulse() else KeepAliveService.start(ctx)
+        if (Engine.alive()) Engine.pulse()
+        KeepAliveService.start(ctx)          // also checks again what keeps the app awake (Bluetooth, location, silent sound)
         Wake.ensureVisible(ctx)
         // stay "receiving" for a few seconds: not frozen again before the work is done
         val done = goAsync()

@@ -3,6 +3,8 @@ package io.github.salehgnutux.sharik
 import android.util.Base64
 import org.json.JSONObject
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -39,7 +41,8 @@ class LanNet(private val events: (JSONObject) -> Unit) {
         }
     }
 
-    private class Conn(val id: Int, val s: Socket) {
+    /** One byte stream: a TCP socket, or a Bluetooth link handed over by BtNet. */
+    private class Conn(val id: Int, val inp: InputStream, val out: OutputStream, val closer: () -> Unit) {
         val queue = LinkedBlockingQueue<ByteArray>()
         val queued = AtomicLong(0)
         val drainWaiters = mutableListOf<() -> Unit>()
@@ -91,11 +94,23 @@ class LanNet(private val events: (JSONObject) -> Unit) {
     private fun adopt(s: Socket): Conn {
         s.tcpNoDelay = true
         s.keepAlive = true
-        val c = Conn(seq.getAndIncrement(), s)
+        return adoptStreams(s.getInputStream(), s.getOutputStream()) { s.close() }
+    }
+
+    /** A connected Bluetooth link (BtNet): the same ids, writing, draining and closing as the TCP sockets. */
+    fun adoptExternal(inp: InputStream, out: OutputStream, remote: String, incoming: Boolean, closer: () -> Unit): Int {
+        if (conns.size >= MAX_SOCKETS) { runCatching(closer); throw IOException("too many connections") }
+        val c = adoptStreams(inp, out, closer)
+        if (incoming) events(JSONObject().put("ev", "conn").put("id", c.id).put("remote", remote))
+        startReader(c)
+        return c.id
+    }
+
+    private fun adoptStreams(inp: InputStream, out: OutputStream, closer: () -> Unit): Conn {
+        val c = Conn(seq.getAndIncrement(), inp, out, closer)
         conns[c.id] = c
         thread(name = "sharik-w${c.id}", isDaemon = true) {
             try {
-                val out = s.getOutputStream()
                 while (!c.closed) {
                     val b = c.queue.take()
                     if (b.isEmpty()) break
@@ -112,7 +127,7 @@ class LanNet(private val events: (JSONObject) -> Unit) {
         thread(name = "sharik-r${c.id}", isDaemon = true) {
             val buf = ByteArray(64 * 1024)
             try {
-                val inp = c.s.getInputStream()
+                val inp = c.inp
                 while (true) {
                     val n = inp.read(buf)
                     if (n < 0) break
@@ -145,7 +160,7 @@ class LanNet(private val events: (JSONObject) -> Unit) {
     fun close(id: Int) {
         val c = conns.remove(id) ?: return
         c.closed = true
-        runCatching { c.s.close() }
+        runCatching { c.closer() }
         c.queue.offer(ByteArray(0))
         wakeDrain(c)
         events(JSONObject().put("ev", "closed").put("id", id))

@@ -6,18 +6,41 @@ import { W, H, R, HEAD_X, FOOT, POCKETS, AIM, RAILS, simulate, shotOf, canPlace,
 
 const F = 190;                                   // the frame around the playing area (cushion + wood), mm
 const TW = W + 2 * F, TH = H + 2 * F;
-const FELT = { red: ['#7d1418', '#5e0d10', '#8f1c20'], green: ['#0f6b3a', '#0a5029', '#13804a'], blue: ['#145a8f', '#0d4370', '#1a6aa6'] };
+// cloth: [the bed, the cushions and throats, the light in the middle]
+export const FELT = {
+  green: ['#0f6b3a', '#0a5029', '#13804a'], grass: ['#3d8c2a', '#2c6b1d', '#4fa338'], blue: ['#145a8f', '#0d4370', '#1a6aa6'],
+  red: ['#7d1418', '#5e0d10', '#8f1c20'], wine: ['#5a1630', '#410f22', '#6d1d3b'], purple: ['#4a2a7d', '#341c5c', '#5a3594'],
+  teal: ['#0e6e6a', '#09524f', '#128580'], tan: ['#a27a45', '#7f5d32', '#b78c54'], black: ['#26292d', '#191b1e', '#33373c'],
+};
+// frame: [wood light, wood dark, grain dark, grain light, sights, pocket covers (3 shades)]
+export const FRAME = {
+  walnut: ['#4a2a17', '#2f190d', '20,8,2', '120,70,35', '#f5f0e6', ['#9aa0a6', '#5d6369', '#3b4045']],
+  oak: ['#b88a4e', '#8c6232', '70,40,10', '235,200,140', '#3b2412', ['#d9b25a', '#a8822f', '#6f531b']],
+  mahogany: ['#7a2c1c', '#4e170d', '30,6,2', '170,80,50', '#f2dfc4', ['#d9b25a', '#a8822f', '#6f531b']],
+  black: ['#2a2a2d', '#111113', '0,0,0', '90,90,95', '#d8d8d8', ['#c9ced4', '#8c939b', '#545a61']],
+  white: ['#efece6', '#cfcac0', '120,110,95', '255,255,255', '#5b5348', ['#c9ced4', '#8c939b', '#545a61']],
+};
 const COL = { 1: '#f2c200', 2: '#1f4fc4', 3: '#d32020', 4: '#5b2a86', 5: '#f2711c', 6: '#0f7a3a', 7: '#7a1f1f', 8: '#111' };
 const ballCol = (n, style) => n === 0 ? '#f4f1e8' : style === 'uk' ? (n === 8 ? '#111' : n < 8 ? '#c8161d' : '#f3c315') : COL[n > 8 ? n - 8 : n];
 
 const TX = {
-  ar: { beta: 'تجريبية', power: 'القوة', spin: 'الدوران', pull: 'اسحب للخلف ثم اترك', inHand: 'الكرة في يدك: اسحب البيضاء إلى حيث تريد', inKitchen: 'ضع البيضاء خلف الخط', callPocket: 'اختر جيب الكرة السوداء', onEight: 'على السوداء',
-    felt: 'لون القماش', solids: 'المصمتة', stripes: 'المخططة', reds: 'الحمراء', yellows: 'الصفراء', open: 'الطاولة مفتوحة', yourTurn: 'دورك', theirTurn: 'دور الآخر', shoot: 'اضرب', fine: 'تدقيق التصويب',
+  ar: { beta: 'تجريبية', power: 'القوة', spin: 'الدوران', pull: 'صوّب بإصبعك على الطاولة، ثم اسحب العصا نفسها للخلف واتركها — أو اسحب شريط القوة', pullMouse: 'اسحب العصا نفسها للخلف واتركها — أو شريط القوة', inHand: 'الكرة في يدك: اسحب البيضاء إلى حيث تريد', inKitchen: 'ضع البيضاء خلف الخط', callPocket: 'اختر جيب الكرة السوداء', onEight: 'على السوداء',
+    locked: '🔒 العصا مثبّتة — انقر على الطاولة لتحريرها', clickLock: 'انقر لتثبيت العصا', rotate: 'تدوير الشاشة أفقياً', unrotate: 'إرجاع الشاشة كما كانت', twoShots: 'ضربتان', secondShot: 'الضربة الثانية', felt: 'لون القماش', solids: 'الكاملة (1–7)', stripes: 'المخططة (9–15)', reds: 'الحمراء', yellows: 'الصفراء', open: 'الطاولة مفتوحة', yourTurn: 'دورك', theirTurn: 'دور الآخر', shoot: 'اضرب', fine: 'تدقيق التصويب',
     fouls: { scratch: 'خطأ: سقطت البيضاء', nohit: 'خطأ: لم تلمس أي كرة', wrongfirst: 'خطأ: لمستَ كرة ليست لك أولاً', weakbreak: 'خطأ: كسرة ضعيفة', norail: 'خطأ: لم تصل أي كرة إلى الحافة' },
+    tipsOff: 'إيقاف الرسائل التوضيحية', tipsOn: 'إظهار الرسائل التوضيحية', foul: 'خطأ', clockLeft: n => `⏱ ${n}`, why: { time: 'انتهى وقت الضربة.', scratch: 'سقطت الكرة البيضاء في الجيب.', nohit: 'لم تلمس الكرة البيضاء أي كرة.', wrongEight: 'لمست البيضاء السوداء أولاً قبل أن تُنهي مجموعتك.', wrongNotEight: 'كان على البيضاء أن تلمس السوداء أولاً.',
+      wrongGroup: 'لمست البيضاء أولاً كرة من مجموعة الخصم.', weakbreak: 'كسرة ضعيفة: لم تدخل كرة ولم تصل أربع كرات إلى الحواف.', norail: 'بعد التلامس لم تدخل كرة ولم تصل أي كرة إلى الحافة.' },
+    penaltyTwo: n => `الجزاء: ينتقل الدور إلى «${n}» وله ضربتان، من حيث تقف البيضاء.`, penaltyTwoKitchen: n => `الجزاء: ينتقل الدور إلى «${n}» وله ضربتان، ويضع البيضاء خلف الخط.`,
+    penalty: n => `الجزاء: ينتقل الدور إلى «${n}» والكرة في يده، يضع البيضاء حيث يشاء.`, penaltyKitchen: n => `الجزاء: ينتقل الدور إلى «${n}» والكرة في يده، يضع البيضاء خلف الخط.`,
+    theirBall: 'أدخلتَ كرة من مجموعة الخصم', theirBallWhy: n => `تُحسب له وتبقى في الجيب، وينتقل الدور إلى «${n}».`, tapClose: 'انقر للإغلاق',
     respot: 'سقطت السوداء في الكسرة: أُعيدت إلى مكانها', assigned: g => `صارت لك ${g}`, ballInHandFor: n => `الكرة في يد ${n}` },
-  en: { beta: 'Beta', power: 'Power', spin: 'Spin', pull: 'Pull back, then let go', inHand: 'Ball in hand: drag the cue ball where you like', inKitchen: 'Place the cue ball behind the line', callPocket: 'Pick the pocket for the 8', onEight: 'On the 8',
-    felt: 'Cloth colour', solids: 'solids', stripes: 'stripes', reds: 'reds', yellows: 'yellows', open: 'Open table', yourTurn: 'Your turn', theirTurn: 'Their turn', shoot: 'Shoot', fine: 'Fine aim',
+  en: { beta: 'Beta', power: 'Power', spin: 'Spin', pull: 'Aim with a finger on the table, then pull the cue itself back and let go — or pull the power bar', pullMouse: 'Pull the cue itself back and let go — or the power bar', inHand: 'Ball in hand: drag the cue ball where you like', inKitchen: 'Place the cue ball behind the line', callPocket: 'Pick the pocket for the 8', onEight: 'On the 8',
+    locked: '🔒 Cue fixed — click the table to free it', clickLock: 'Click to fix the cue', rotate: 'Turn the screen sideways', unrotate: 'Turn the screen back', twoShots: 'two shots', secondShot: 'second shot', felt: 'Cloth colour', solids: 'solids (1–7)', stripes: 'stripes (9–15)', reds: 'reds', yellows: 'yellows', open: 'Open table', yourTurn: 'Your turn', theirTurn: 'Their turn', shoot: 'Shoot', fine: 'Fine aim',
     fouls: { scratch: 'Foul: the cue ball went in', nohit: 'Foul: no ball was hit', wrongfirst: 'Foul: the wrong ball first', weakbreak: 'Foul: a weak break', norail: 'Foul: no ball reached a cushion' },
+    tipsOff: 'Stop the explanations', tipsOn: 'Show the explanations', foul: 'Foul', clockLeft: n => `⏱ ${n}`, why: { time: 'The time for the shot ran out.', scratch: 'The cue ball went into a pocket.', nohit: 'The cue ball hit no ball.', wrongEight: 'The cue ball hit the 8 first, before your group was cleared.', wrongNotEight: 'The cue ball had to hit the 8 first.',
+      wrongGroup: 'The cue ball first hit a ball of the other group.', weakbreak: 'A weak break: no ball went in and fewer than four balls reached a cushion.', norail: 'After the contact no ball went in and none reached a cushion.' },
+    penaltyTwo: n => `Penalty: ${n} plays next with two shots, from where the cue ball lies.`, penaltyTwoKitchen: n => `Penalty: ${n} plays next with two shots, placing the cue ball behind the line.`,
+    penalty: n => `Penalty: ${n} plays next with ball in hand, placing the cue ball anywhere.`, penaltyKitchen: n => `Penalty: ${n} plays next with ball in hand, placing the cue ball behind the line.`,
+    theirBall: 'You potted a ball of the other group', theirBallWhy: n => `It counts for them and stays down; ${n} plays next.`, tapClose: 'Tap to close',
     respot: 'The 8 fell on the break: back on its spot', assigned: g => `You have the ${g}`, ballInHandFor: n => `Ball in hand for ${n}` },
 };
 
@@ -54,18 +77,32 @@ export function poolView(env) {
   const fineL = h('button', { class: 'iconbtn poolfine', id: 'poolleft', type: 'button' }, '‹');
   const fineR = h('button', { class: 'iconbtn poolfine', id: 'poolright', type: 'button' }, '›');
   const shootBtn = h('button', { class: 'btn primary poolshoot', id: 'poolshoot', type: 'button' });
-  // the cloth's colour: this device's own taste (not part of the game)
-  const feltBtn = h('button', { class: 'iconbtn poolfelt', id: 'poolfelt', type: 'button' }, h('i'));
-  feltBtn.addEventListener('click', () => { const k = Object.keys(FELT), i = (k.indexOf(feltOf()) + 1) % k.length; localStorage.setItem('sharik.poolFelt', k[i]); v.bg = null; redraw(); });
-  const controls = h('div', { class: 'poolctl' }, h('div', { class: 'poolaim' }, fineL, fineR), powerBar, spinPad, shootBtn, feltBtn);
-  const el = h('div', { class: 'poolwrap', id: 'poolwrap' }, info, h('div', { class: 'pooltable' }, canvas), note, controls);
+  // a phone: turn the screen sideways for a bigger table, and back
+  const rotBtn = env.rotate ? h('button', { class: 'iconbtn poolrot', id: 'poolrot', type: 'button' }, '⟲') : null;
+  if (rotBtn) rotBtn.addEventListener('click', () => { v.land = !v.land; env.rotate(v.land); rotBtn.classList.toggle('on', v.land); rotBtn.title = v.land ? T().unrotate : T().rotate; });
+  const tipsBtn = h('button', { class: 'iconbtn pooltips', id: 'pooltips', type: 'button' }, 'ⓘ');
+  const controls = h('div', { class: 'poolctl' }, h('div', { class: 'poolaim' }, fineL, fineR), powerBar, spinPad, shootBtn, tipsBtn, rotBtn);
+  const notice = h('div', { class: 'poolfoul', id: 'poolfoul', role: 'alert', hidden: true, onclick: () => { notice.hidden = true; } });
+  const el = h('div', { class: 'poolwrap', id: 'poolwrap' }, info, h('div', { class: 'pooltable' }, canvas, notice), note, controls);
+  let noticeTimer = 0;
+  // the explanations (the notice in the middle, the hints under the table): each player can switch them off for
+  // themselves; what must be done (place the cue ball, call the pocket) is still said
+  const tipsOn = () => localStorage.getItem('sharik.poolTips') !== 'off';
+  tipsBtn.addEventListener('click', () => { localStorage.setItem('sharik.poolTips', tipsOn() ? 'off' : 'on'); if (!tipsOn()) notice.hidden = true; paintInfo(); });
+  /** A message in the middle of the table: what happened and what it costs (a foul), or why the turn passed. */
+  function tell(kind, title, lines) {
+    if (!tipsOn()) return;
+    const off = h('button', { class: 'pooltipsoff', type: 'button', onclick: e => { e.stopPropagation(); localStorage.setItem('sharik.poolTips', 'off'); notice.hidden = true; paintInfo(); } }, T().tipsOff);
+    notice.replaceChildren(h('b', { text: title }), ...lines.map(x => h('p', { text: x })), h('small', { text: T().tapClose }), off);
+    notice.className = 'poolfoul ' + kind; notice.hidden = false;
+    clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { notice.hidden = true; }, 6500);
+  }
 
   const v = {
     s: null, shown: null, queue: [], anim: null, aim: { x: 1, y: 0 }, power: 0, dragPower: false, spin: { x: 0, y: 0 },
     place: null, call: -1, callSet: false, k: 1, portrait: false, dpr: 1, bg: null, key: '', msg: '', msgUntil: 0,
   };
   const ctx = canvas.getContext('2d');
-  const feltOf = () => { const f = localStorage.getItem('sharik.poolFelt'); return FELT[f] ? f : 'red'; };
 
   // ---------------------------------------------------------------- geometry of the view
   function layout() {
@@ -100,22 +137,22 @@ export function poolView(env) {
     const off = document.createElement('canvas');
     off.width = canvas.width; off.height = canvas.height;
     const c = off.getContext('2d'); setT(c);
-    const felt = FELT[feltOf()];
+    const st0 = v.s && v.s.st, felt = FELT[(st0 && st0.felt) || 'green'] || FELT.green, fr = FRAME[(st0 && st0.frame) || 'walnut'] || FRAME.walnut;
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     // wood
     const wood = c.createLinearGradient(0, -F, 0, H + F);
-    wood.addColorStop(0, '#4a2a17'); wood.addColorStop(0.5, '#2f190d'); wood.addColorStop(1, '#4a2a17');
+    wood.addColorStop(0, fr[0]); wood.addColorStop(0.5, fr[1]); wood.addColorStop(1, fr[0]);
     c.fillStyle = wood; rr(c, -F, -F, TW, TH, 60); c.fill();
     c.save(); rr(c, -F, -F, TW, TH, 60); c.clip();
     for (let i = 0; i < 260; i++) {                 // the grain
       const y = -F + rnd() * TH, len = 300 + rnd() * 1400, x = -F + rnd() * TW;
-      c.strokeStyle = `rgba(${rnd() < 0.5 ? '20,8,2' : '120,70,35'},${0.12 + rnd() * 0.25})`; c.lineWidth = 1 + rnd() * 4;
+      c.strokeStyle = `rgba(${rnd() < 0.5 ? fr[2] : fr[3]},${0.12 + rnd() * 0.25})`; c.lineWidth = 1 + rnd() * 4;
       c.beginPath(); c.moveTo(x, y); c.bezierCurveTo(x + len / 3, y + (rnd() - 0.5) * 18, x + 2 * len / 3, y + (rnd() - 0.5) * 18, x + len, y + (rnd() - 0.5) * 10); c.stroke();
     }
     c.restore();
     c.strokeStyle = 'rgba(0,0,0,.55)'; c.lineWidth = 6; rr(c, -F + 3, -F + 3, TW - 6, TH - 6, 58); c.stroke();
     // sights (diamonds)
-    c.fillStyle = '#f5f0e6';
+    c.fillStyle = fr[4];
     const dia = (x, y) => { c.beginPath(); c.moveTo(x, y - 13); c.lineTo(x + 8, y); c.lineTo(x, y + 13); c.lineTo(x - 8, y); c.closePath(); c.fill(); };
     for (let i = 1; i < 8; i++) if (i !== 4) { dia(W * i / 8, -F * 0.55); dia(W * i / 8, H + F * 0.55); }
     for (let i = 1; i < 4; i++) { dia(-F * 0.55, H * i / 4); dia(W + F * 0.55, H * i / 4); }
@@ -145,7 +182,7 @@ export function poolView(env) {
     for (const [x, y, i] of covers) {
       const side = i === 1 || i === 4;
       const g = c.createLinearGradient(x - 120, y - 120, x + 120, y + 120);
-      g.addColorStop(0, '#9aa0a6'); g.addColorStop(0.5, '#5d6369'); g.addColorStop(1, '#3b4045');
+      g.addColorStop(0, fr[5][0]); g.addColorStop(0.5, fr[5][1]); g.addColorStop(1, fr[5][2]);
       c.fillStyle = g;
       if (side) rr(c, x - 130, i === 1 ? -F + 6 : H + 30, 260, F - 36, 26);
       else rr(c, i % 3 === 0 ? -F + 6 : W + 6, i < 3 ? -F + 6 : H + 6, F - 12, F - 12, 50);
@@ -258,6 +295,11 @@ export function poolView(env) {
   function runQueue() {
     if (v.anim || !v.queue.length) return;
     const job = v.queue.shift();
+    if (job.m.timeout) {                     // the time ran out: nothing moves, only the turn and the notice
+      v.shown = job.to; afterShot(job.to);
+      if (v.queue.length) runQueue(); else { resetAim(); redraw(); }
+      return;
+    }
     const r = simulate(job.from, shotOf(job.m), true);
     const start = performance.now(); let si = 0;
     v.anim = { r };
@@ -280,13 +322,23 @@ export function poolView(env) {
     if (l.foul) msg = L.fouls[l.foul] + (st.over ? '' : ' — ' + L.ballInHandFor(env.nameOf(st.turn)));
     else if (l.assigned) msg = (env.mySeat() === l.p ? L.assigned(groupName(st, l.assigned)) : '');
     if (msg) { v.msg = msg; v.msgUntil = Date.now() + 4500; }
+    if (st.over) return;                          // the end of the round has its own card
+    if (l.foul) {
+      const w = L.why, f = l.foul;
+      const why = f === 'wrongfirst' ? (l.first === 8 ? w.wrongEight : l.target === 'eight' ? w.wrongNotEight : w.wrongGroup) : w[f];
+      tell('foul', L.foul + (l.p === env.mySeat() ? '' : ' — ' + env.nameOf(l.p)), [why, (st.two ? (st.bih === 'kitchen' ? L.penaltyTwoKitchen : L.penaltyTwo) : st.bih === 'kitchen' ? L.penaltyKitchen : L.penalty)(env.nameOf(st.turn))]);
+    } else if (st.turn !== l.p && l.pocketed && l.pocketed.length && st.grp[l.p]) {
+      // potted only the other group's balls: no foul, but the turn passes
+      const mineIn = l.pocketed.some(b => groupOf(b.n) === st.grp[l.p]);
+      if (!mineIn && l.pocketed.some(b => b.n !== 0 && b.n !== 8)) tell('info', L.theirBall, [L.theirBallWhy(env.nameOf(st.turn))]);
+    }
   }
   const groupName = (st, g) => { const L = T(); return st.style === 'uk' ? (g === 's' ? L.reds : L.yellows) : g === 's' ? L.solids : L.stripes; };
 
   // ---------------------------------------------------------------- input
   function resetAim() {
     const st = v.s && v.s.st; if (!st) return;
-    v.power = 0; v.spin = { x: 0, y: 0 }; v.callSet = false; v.call = -1;
+    v.power = 0; v.spin = { x: 0, y: 0 }; v.callSet = false; v.call = -1; v.locked = false;
     v.place = st.bih ? defaultSpot(st) : null;
     const cue = curBalls().find(b => b.n === 0);
     // aim at the head of the rack for the break, else at the nearest ball that may be hit
@@ -313,7 +365,8 @@ export function poolView(env) {
   };
   const ready = () => v.s && v.s.st && !v.s.st.over && !v.anim && !v.queue.length && env.canPlay();
 
-  let drag = null;
+  let drag = null, mouseUsed = false;
+  canvas.addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && !mouseUsed) { mouseUsed = true; if (v.s) paintInfo(); } });
   canvas.addEventListener('pointerdown', e => {
     if (!ready()) return;
     const p = toWorld(e), st = v.s.st, cue = curBalls().find(b => b.n === 0);
@@ -322,17 +375,37 @@ export function poolView(env) {
       const k = AIM.findIndex(P => (P.x - p.x) ** 2 + (P.y - p.y) ** 2 < 110 * 110);
       if (k >= 0) { v.call = k; v.callSet = true; redraw(); return; }
     }
+    // on the cue stick itself (behind the cue ball): pulling it back sets the power, letting go shoots; the aim stays
+    const qx = p.x - cue.x, qy = p.y - cue.y, along = -(qx * v.aim.x + qy * v.aim.y), across = Math.abs(qx * v.aim.y - qy * v.aim.x);
+    if (!v.placing && along > R && along < 1500 && across < Math.max(45, 28 / v.k) && !(st.bih && along < R * 3)) {
+      drag = 'pull'; v.pull0 = along; canvas.setPointerCapture(e.pointerId); return;
+    }
     if (st.bih && (p.x - cue.x) ** 2 + (p.y - cue.y) ** 2 < (R * 3) ** 2) { drag = 'place'; v.placing = true; }
+    else if (e.pointerType === 'mouse') {
+      // the mouse aims by moving over the table; a click fixes the cue where it points (so the hand can go down
+      // to the power bar), another click frees it
+      if (v.locked) { v.locked = false; drag = null; move(p); paintInfo(); return; }
+      drag = null; move(p); v.locked = true; paintInfo(); redraw(); return;
+    }
     else drag = 'aim';
     canvas.setPointerCapture(e.pointerId);
     move(p);
   });
   canvas.addEventListener('pointermove', e => {
     if (!ready()) return;
-    if (!drag && e.pointerType !== 'mouse') return;
+    if (!drag && (e.pointerType !== 'mouse' || v.locked)) return;
+    if (drag === 'pull') {
+      const p = toWorld(e), cue = curBalls().find(b => b.n === 0);
+      const along = -((p.x - cue.x) * v.aim.x + (p.y - cue.y) * v.aim.y);
+      v.power = Math.max(0, Math.min(100, Math.round((along - v.pull0) / (170 / v.k) * 100)));
+      paintControls(); redraw(); return;
+    }
     move(toWorld(e));
   });
-  const up = () => { if (drag === 'place') { v.placing = false; } drag = null; redraw(); };
+  const up = () => {
+    if (drag === 'pull') { drag = null; if (v.power >= 2) shoot(); else { v.power = 0; paintControls(); redraw(); } return; }
+    if (drag === 'place') { v.placing = false; } drag = null; redraw();
+  };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   function move(p) {
     const st = v.s.st;
@@ -401,17 +474,24 @@ export function poolView(env) {
   // ---------------------------------------------------------------- what is shown around the table
   function paintInfo() {
     const L = T(), st = v.s.st, me = env.mySeat();
-    feltBtn.firstChild.style.background = FELT[feltOf()][0]; feltBtn.title = L.felt;
+    if (rotBtn) rotBtn.title = v.land ? L.unrotate : L.rotate;
     const chip = seat => {
       const g = st.grp[seat], left = g ? st.b.filter(b => !b.in && groupOf(b.n) === g).length : null;
       const dots = g ? st.b.filter(b => groupOf(b.n) === g).map(b => h('i', { class: 'pb' + (b.in ? ' in' : ''), css: { '--c': ballCol(b.n, st.style) } })) : [];
-      return h('div', { class: 'pchip' + (st.turn === seat && !st.over ? ' turn' : '') }, h('b', { text: env.nameOf(seat) }),
-        h('small', { text: g ? (left ? groupName(st, g) : L.onEight) : L.open }), h('span', { class: 'pdots' }, dots));
+      const tl = st.turn === seat ? clockLeft() : null;
+      let clk = null;
+      if (tl !== null) { clk = h('em', { class: 'pclock', role: 'timer', 'aria-label': L.clockLeft(Math.ceil(tl)) }, h('span')); ring(clk, tl, st.clock); }
+      return h('div', { class: 'pchip' + (st.turn === seat && !st.over ? ' turn' : '') }, h('b', { text: env.nameOf(seat) }), clk,
+        h('small', { text: (g ? (left ? groupName(st, g) : L.onEight) : L.open) + (st.turn === seat && !st.over && st.extra ? ' · ' + L.twoShots : st.turn === seat && !st.over && st.last && st.last.second ? ' · ' + L.secondShot : '') }), h('span', { class: 'pdots' }, dots));
     };
     info.replaceChildren(chip(0), chip(1));
     let line = '';
     if (Date.now() < v.msgUntil) line = v.msg;
-    else if (!st.over && env.canPlay() && !v.anim) line = st.bih ? (st.bih === 'kitchen' ? L.inKitchen : L.inHand) : targetOf(st, st.turn) === 'eight' ? L.callPocket : L.pull;
+    else if (!st.over && env.canPlay() && !v.anim) line = st.bih ? (st.bih === 'kitchen' ? L.inKitchen : L.inHand) : targetOf(st, st.turn) === 'eight' ? L.callPocket : mouseUsed ? L.pullMouse : L.pull;
+    if (line && v.locked && !st.over && env.canPlay() && !v.anim) line = L.locked + ' · ' + line;
+    else if (line && !v.locked && mouseUsed && !st.over && env.canPlay() && !v.anim && !st.bih) line = L.clickLock + ' · ' + line;
+    if (!tipsOn() && Date.now() >= v.msgUntil && !st.bih && targetOf(st, st.turn) !== 'eight') line = v.locked ? '🔒' : '';
+    tipsBtn.classList.toggle('off', !tipsOn()); tipsBtn.title = tipsOn() ? L.tipsOff : L.tipsOn; tipsBtn.setAttribute('aria-pressed', String(tipsOn()));
     note.textContent = line;
     const mine = !st.over && env.canPlay() && !v.anim;
     controls.classList.toggle('off', !mine);
@@ -426,6 +506,23 @@ export function poolView(env) {
 
   new ResizeObserver(() => { v.bg = null; if (!v.anim) redraw(); }).observe(el);
   setInterval(() => { if (v.msg && Date.now() > v.msgUntil && v.msgUntil) { v.msgUntil = 0; v.msg = ''; if (v.s) paintInfo(); } }, 500);
+  // the shot clock: counted from when the turn shows on this screen (after the last shot has rolled out); this
+  // device says "time" for its own player only, the other side just shows the count
+  const clockLeft = () => {
+    const st = v.s && v.s.st;
+    if (!st || !st.clock || st.over || v.anim || v.queue.length) return null;
+    if (v.clockN !== st.n || v.clockG !== v.key) { v.clockN = st.n; v.clockG = v.key; v.clockAt = Date.now(); v.clockSent = false; }
+    return Math.max(0, st.clock - (Date.now() - v.clockAt) / 1000);
+  };
+  // the ring empties as the time goes, the seconds left in the middle
+  const ring = (el, left, total) => { el.style.setProperty('--f', String(Math.max(0, left / total))); el.firstChild.textContent = String(Math.ceil(left)); el.classList.toggle('hurry', left <= 5); };
+  setInterval(() => {
+    const st = v.s && v.s.st, left = clockLeft();
+    if (left === null) return;
+    const el = info.querySelector('.pclock');
+    if (el) ring(el, left, st.clock); else paintInfo();
+    if (left === 0 && !v.clockSent && env.canPlay()) { v.clockSent = true; v.power = 0; drag = null; env.play({ timeout: 1 }); }
+  }, 100);
 
   return {
     el,

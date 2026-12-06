@@ -18,6 +18,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- the service also keeps connections to the family's other devices on the local network -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- Bluetooth links between paired phones when there is no shared Wi-Fi (BtNet.kt): only paired devices, no scan -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <!-- staying awake as GT-BMS does (Stay.kt): a "location" service (approximate, never read or sent) or a silent sound -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- optional, asked by the user: the whole call screen comes up over other apps when a call rings -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -80,7 +89,7 @@
         <service
             android:name=".KeepAliveService"
             android:exported="false"
-            android:foregroundServiceType="specialUse|connectedDevice">
+            android:foregroundServiceType="specialUse|connectedDevice|location|mediaPlayback">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local-network family messenger: keeps the encrypted LAN connections open so messages and calls from family devices arrive." />

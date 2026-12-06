@@ -66,6 +66,7 @@ object Engine {
     private val io = Executors.newCachedThreadPool()
     private val fileIo = Executors.newSingleThreadExecutor()
     private lateinit var net: LanNet
+    private var bt: BtNet? = null
     private lateinit var downloads: Downloads
     private var multicast: WifiManager.MulticastLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
@@ -156,6 +157,7 @@ object Engine {
             if (ev.optString("ev") != "peer") Wake.hold(a, EVENT_HOLD_MS)
             main.post { proxy?.postMessage(ev.toString()) }
         }
+        bt = BtNet(a, net)
         downloads = Downloads(a)
         ringer = Ringer(a)
         holdWifi()
@@ -243,6 +245,7 @@ object Engine {
         main.removeCallbacks(tick)
         runCatching { old.destroy() }
         runCatching { ringer.stopAll() }
+        runCatching { bt?.stop() }; bt = null
         runCatching { net.stop() }
         if (inCall) { inCall = false; Notifier.cancelCall(app); releaseLocks(); act?.setCallMode(false) }
         val now = android.os.SystemClock.elapsedRealtime()
@@ -301,6 +304,7 @@ object Engine {
         runCatching { ringer.stopAll() }
         releaseLocks()
         wifiLock?.let { if (it.isHeld) it.release() }
+        runCatching { bt?.stop() }
         runCatching { net.stop() }
         multicast?.let { if (it.isHeld) it.release() }
         web?.destroy(); web = null
@@ -321,6 +325,9 @@ object Engine {
                 "drain" -> net.drain(a.getInt(0)) { answer(id, null) }
                 "close" -> net.close(a.getInt(0))
                 "addresses" -> answer(id, JSONArray(net.addresses()))
+                "btStatus" -> answer(id, BtNet.status(app))
+                "btBonded" -> io.execute { call(id) { bt?.bonded() ?: JSONArray() } }
+                "btConnect" -> bt?.connect(a.getString(0)) { r, e -> if (r != null) answer(id, r) else fail(id, e ?: "failed") } ?: fail(id, "no bluetooth")
                 "discStart" -> {
                     holdMulticast()
                     val info = a.getJSONObject(0)
@@ -366,7 +373,7 @@ object Engine {
                 }
                 "bgSet" -> { if (a.optString(0) == "awake") setAwake(a.optBoolean(1)); answer(id, null) }
                 "bgStatus" -> answer(id, JSONObject().put("awake", awakeWanted()).put("battery", Background.battery(app)).put("fullScreen", Notifier.canFullScreen(app)).put("notifications", Notifier.enabled(app))
-                    .put("overlay", Settings.canDrawOverlays(app)).put("diag", diag() ?: JSONObject.NULL).put("freeze", freezes() ?: JSONObject.NULL).put("maker", Build.MANUFACTURER.lowercase()))
+                    .put("overlay", Settings.canDrawOverlays(app)).put("diag", diag() ?: JSONObject.NULL).put("freeze", freezes() ?: JSONObject.NULL).put("maker", Build.MANUFACTURER.lowercase()).put("stay", Stay.status(app)))
                 "bgAsk" -> { val act = activity ?: return answer(id, null); act.askBackground(a.optString(0)) { answer(id, null) } }
                 "shareInstaller" -> {
                     val text = a.optString(0)
@@ -389,6 +396,7 @@ object Engine {
                 "shareDone" -> { ShareIn.done(); answer(id, null) }
                 // the front camera's light: the screen at full brightness while it is on (back to normal after)
                 "screenLight" -> { val on = a.optBoolean(0); activity?.runOnUiThread { activity?.window?.let { w -> val lp = w.attributes; lp.screenBrightness = if (on) 1f else -1f; w.attributes = lp } } }
+                "orient" -> { val land = a.optString(0) == "landscape"; activity?.runOnUiThread { activity?.requestedOrientation = if (land) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
                 "lang" -> {}
                 "callAudio" -> callAudio(a.optBoolean(0), a.optBoolean(1))
                 "updCheck" -> io.execute { call(id) { Updater.check(app) } }

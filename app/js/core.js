@@ -24,6 +24,11 @@ function cleanRe(re) {
   return { id: re.id, from: re.from, kind: RE_KINDS.includes(re.kind) ? re.kind : 'text', text: typeof re.text === 'string' ? re.text.slice(0, 200) : '' };
 }
 
+const BT_EVERY = 20000, BT_LOOK_EVERY = 10 * 60000;
+const isBt = h => typeof h === 'string' && h.startsWith('bt:');
+/** Where a contact was last reached: its Wi-Fi address, or its Bluetooth one (each kept apart). */
+function setAddr(c, remote) { if (isBt(remote)) c.bt = remote.slice(3); else c.host = remote; }
+
 export class Core {
   constructor(native) {
     this.native = native;
@@ -98,11 +103,12 @@ export class Core {
     const c = this.contacts.get(p.id);
     if (c && (c.host !== p.host || c.port !== p.port)) { c.host = p.host; c.port = p.port; S.contacts.put(c); }
     if (!was) this.emit('nearby');
-    if (c && !this.conns.has(p.id)) this._maybeConnect(c);
+    if (c && (!this.conns.has(p.id) || this.conns.get(p.id).bt)) this._maybeConnect(c);
   }
 
   _maybeConnect(c) {
-    if (!c.host || !c.port || this.conns.has(c.id) || this.connecting.has(c.id)) return;
+    const on = this.conns.get(c.id);
+    if (!c.host || !c.port || (on && !(on.bt && this.nearby.get(c.id)?.port)) || this.connecting.has(c.id)) return;
     // the device with the smaller id calls first; the other one waits a little, then calls too
     const last = this.lastTry.get(c.id) || 0;
     const wait = this.myId < c.id ? 4000 : 9000;
@@ -117,6 +123,7 @@ export class Core {
     for (const [id, p] of this.nearby) if (now - p.seen > 14000) { this.nearby.delete(id); changed = true; }
     if (changed) this.emit('nearby');
     for (const c of this.contacts.values()) this._maybeConnect(c);
+    this._btTick(now);
     for (const conn of this.conns.values()) {
       if (now - conn.lastRx > DEAD) { conn.channel.close(); continue; }
       if (now - conn.lastTx > PING) this._send(conn, { t: 'ping' });
@@ -142,7 +149,7 @@ export class Core {
     if (this.connecting.has(peerId)) throw new Error('busy');
     this.connecting.add(peerId);
     try {
-      const r = await this.native.net.connect(host, port);
+      const r = isBt(host) ? await this.native.bt.connect(host.slice(3)) : await this.native.net.connect(host, port);
       const sock = this._wrap(r.id, host);
       let res;
       try { res = await initiate(sock, this.me, this.trust(pair)); } catch (e) { sock.close(); throw e; }
@@ -169,13 +176,15 @@ export class Core {
   _register(res, sock, initiator) {
     const peerId = res.peer.id;
     const old = this.conns.get(peerId);
+    const bt = isBt(sock.remote);
     if (old) {
+      // Wi-Fi is preferred to Bluetooth (faster, and calls need it for video); between two of a kind,
       // both devices called each other at once: both keep the call made by the smaller id
-      const keepOld = old.initiator !== initiator && old.initiator < initiator;
+      const keepOld = old.bt !== bt ? bt : old.initiator !== initiator && old.initiator < initiator;
       if (keepOld) { sock.close(); return; }
       old.replaced = true; old.channel.close();
     }
-    const conn = { peerId, channel: res.channel, sock, initiator, lastRx: Date.now(), lastTx: Date.now(), host: sock.remote };
+    const conn = { peerId, channel: res.channel, sock, initiator, lastRx: Date.now(), lastTx: Date.now(), host: sock.remote, bt };
     this.conns.set(peerId, conn);
     const ch = res.channel;
     ch.onJson = m => { conn.lastRx = Date.now(); return this._onMessage(conn, m); };
@@ -184,7 +193,7 @@ export class Core {
     ch.start();
     const c = this.contacts.get(peerId);
     if (c) {
-      c.lastSeen = Date.now(); c.host = sock.remote;
+      c.lastSeen = Date.now(); setAddr(c, sock.remote);
       if (c.needsRepair) c.needsRepair = false;
       S.contacts.put(c);
     }
@@ -207,6 +216,59 @@ export class Core {
   }
 
   isOnline(id) { return this.conns.has(id); }
+  /** 'bt' when the link with this device is Bluetooth, 'lan' on Wi-Fi, null when not connected. */
+  via(id) { const c = this.conns.get(id); return c ? (c.bt ? 'bt' : 'lan') : null; }
+
+  // ------------------------------------------------------------------ Bluetooth (phones paired in Android's settings)
+  // No shared Wi-Fi: a contact whose phone is paired is reached over Bluetooth, with the same handshake and
+  // encryption. Paired devices not known yet are looked at once in a while (a look shows nothing on the other
+  // side): Sharik devices among them are linked if they are contacts, or listed to be added with the code.
+  async _btTick(now) {
+    const bt = this.native.bt;
+    if (!bt || this.btBusy || now - (this.btLast || 0) < BT_EVERY) return;
+    this.btLast = now; this.btBusy = true;
+    try {
+      const st = await bt.status();
+      if (!st || !st.permitted || !st.enabled) return;
+      const lanSeen = id => { const p = this.nearby.get(id); return p && p.port; };
+      // contacts already known by their Bluetooth address: the smaller id calls, the other later as a fallback
+      for (const c of this.contacts.values()) {
+        if (!c.bt || this.conns.has(c.id) || lanSeen(c.id) || this.connecting.has(c.id)) continue;
+        const k = 'bt|' + c.id, wait = this.myId < c.id ? BT_EVERY : 3 * BT_EVERY;
+        if (now - (this.lastTry.get(k) || 0) < wait) continue;
+        this.lastTry.set(k, now);
+        await this.connect(c.id, 'bt:' + c.bt, 0, false).catch(() => {});
+      }
+      // paired devices not linked to a contact yet
+      const known = new Set([...this.contacts.values()].map(c => c.bt).filter(Boolean));
+      for (const d of (await bt.bonded()) || []) {
+        if (known.has(d.mac)) continue;
+        const k = 'btlook|' + d.mac;
+        if (now - (this.lastTry.get(k) || 0) < BT_LOOK_EVERY) continue;
+        this.lastTry.set(k, now);
+        await this._btLook(d.mac);
+      }
+    } catch (e) { /* Bluetooth off or busy: next time */ }
+    finally { this.btBusy = false; }
+  }
+
+  async _btLook(mac) {
+    let r; try { r = await this.native.bt.connect(mac); } catch (e) { return; }
+    const sock = this._wrap(r.id, 'bt:' + mac);
+    try {
+      const res = await initiate(sock, this.me, this.trust(), { onlyKnown: true });
+      const c = this.contacts.get(res.peer.id);
+      if (c && c.bt !== mac) { c.bt = mac; S.contacts.put(c); }
+      this._register(res, sock, this.myId);
+    } catch (e) {
+      sock.close();
+      // a Sharik device that is not a contact (or met only through a group): offered in "Add a device"
+      if (e.peer && e.peer.id !== this.myId) {
+        this.nearby.set(e.peer.id, { ...e.peer, host: 'bt:' + mac, port: 0, seen: Date.now() + BT_LOOK_EVERY });
+        this.emit('nearby');
+      }
+    }
+  }
   /**
    * Added by me with the code (not only met through a group). A member the group's owner or an admin introduced
    * is known for the group (its messages, calls and games), but private messages, files, calls and games need
@@ -217,6 +279,8 @@ export class Core {
   peerApp(id) { const c = this.conns.get(id); return c && c.app || ''; }
 
   _send(conn, obj) { conn.lastTx = Date.now(); return conn.channel.send(obj).catch(() => {}); }
+  /** A piece of a call's voice (calls over Bluetooth): skipped rather than queued when the link is gone. */
+  sendVoice(peerId, cid, bytes) { const c = this.conns.get(peerId); if (!c) return false; c.lastTx = Date.now(); c.channel.sendChunk('v:' + cid, bytes).catch(() => {}); return true; }
   sendTo(peerId, obj) { const c = this.conns.get(peerId); if (!c) return false; this._send(c, obj); return true; }
 
   // ------------------------------------------------------------------ pairing (adding a contact)
@@ -286,7 +350,8 @@ export class Core {
     const c = {
       ...(prev || {}), id: p.peer.id, spki: C.b64(p.spki), name: cleanName(tp.name) || p.peer.name || '?', type: p.peer.type,
       avatar: isAvatar(tp.avatar) ? tp.avatar : (prev && prev.avatar) || null, pv: Number(tp.pv) || 0,
-      host: p.sock.remote, port: (this.nearby.get(p.peer.id) || {}).port || (prev && prev.port) || 0,
+      host: isBt(p.sock.remote) ? (prev && prev.host) || null : p.sock.remote, bt: isBt(p.sock.remote) ? p.sock.remote.slice(3) : (prev && prev.bt) || null,
+      port: (this.nearby.get(p.peer.id) || {}).port || (prev && prev.port) || 0,
       via: 'code', added: (prev && prev.added) || Date.now(), lastSeen: Date.now(), needsRepair: false,
     };
     if (prev && prev.spki !== c.spki) { c.keyChanged = Date.now(); }
@@ -842,6 +907,7 @@ export class Core {
   }
 
   async _onChunk(conn, fid, bytes) {
+    if (fid.startsWith('v:')) { this.emit('voice', conn.peerId, fid.slice(2), bytes); return; }      // a call's voice over Bluetooth
     const k = conn.peerId + '|' + fid, f = this.inFiles.get(k);
     if (!f) return;
     if (f.got + bytes.length > f.msg.file.size) { this._send(conn, { t: 'fcancel', id: fid }); await this._failIncoming(k, f); return; }

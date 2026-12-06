@@ -127,7 +127,7 @@ function wire() {
     }
     if (native.callUi) native.callUi(c ? { cid: c.cid, step: c.step, dir: c.dir, video: c.video } : null);
   });
-  calls.on('notice', n => toast(t(n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
+  calls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
   gcalls.isBusy = () => !!calls.call;
   // a game comes during a call (an invitation, or it starts): the call becomes its small bar, once per game
   games.on('state', s => {
@@ -147,7 +147,7 @@ function wire() {
     }
     if (ui.chat && core.groups.has(ui.chat)) renderHead();
   });
-  gcalls.on('notice', n => toast(t(n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
+  gcalls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
   gcalls.on('incoming', c => { const g = core.groups.get(c.grp); native.attention(t('brand'), t('groupCallFrom', core.displayName(c.from)) + (g ? ' — ' + g.name : ''), 'call'); native.focus && native.focus(); });
   gcalls.on('activity', gid => { if (ui.chat === gid) renderHead(); });
   calls.on('local', s => { const v = $('#call video.local'); if (v) { v.muted = true; v.srcObject = s; } });
@@ -364,7 +364,7 @@ function renderHead() {
   const direct = !g && core.isDirect(id);
   let status;
   if (g) status = h('span', { text: g.members.map(m => m === core.myId ? t('you') : core.displayName(m)).join('، ') });
-  else if (core.isOnline(id)) status = h('span', { class: 'on', text: t('online') });
+  else if (core.isOnline(id)) status = h('span', { class: 'on', text: core.via(id) === 'bt' ? t('onlineBt') : t('online') });
   else status = h('span', { text: c && c.lastSeen ? t('lastSeen', shortWhen(c.lastSeen)) : t('offline') });
   // two lines on a phone: who (name and status, full width) above the action buttons
   put(clear(el),
@@ -1116,7 +1116,7 @@ function renderAddList() {
     const known = c && !c.needsRepair && c.via !== 'group';      // met through a group: still to be added with the code
     el.append(h('div', { class: 'dev' },
       h('div', { class: 'di' }, icon(p.type === 'phone' ? 'smartphone' : 'computer')),
-      h('div', { class: 'mid' }, h('b', { text: p.name || '?' }), h('span', { text: (p.type === 'phone' ? t('phone') : t('computer')) + ' · ' + p.host + (c && c.via === 'group' ? ' · ' + t('viaGroup') : '') })),
+      h('div', { class: 'mid' }, h('b', { text: p.name || '?' }), h('span', { text: (p.type === 'phone' ? t('phone') : t('computer')) + ' · ' + (String(p.host).startsWith('bt:') ? 'Bluetooth' : p.host) + (c && c.via === 'group' ? ' · ' + t('viaGroup') : '') })),
       known ? h('span', { class: 'muted', text: t('added') }) : h('button', { class: 'btn primary', onclick: async ev => {
         ev.currentTarget.disabled = true;
         pairDialog({ role: 'out', peer: p, step: 'wait' });
@@ -1364,6 +1364,18 @@ const SECTION_BODY = {
           box.append(h('div', { class: 'perm' + (ok ? ' ok' : '') }, h('span', { class: 'pi' }, icon(ok ? 'circleCheck' : 'warn')),
             h('div', { class: 'pt' }, h('b', { text: t(title) }), h('span', { text: t(hint) })),
             ok ? h('span', { class: 'okl', text: t('bgAllowed') }) : h('button', { class: 'btn gold', 'data-perm': k, onclick: async () => { await native.background.ask(k); draw(); } }, t('bgAllow'))));
+        }
+        // what keeps the phone from freezing Sharik, as GT-BMS does: Bluetooth, the location, or else a silent sound
+        const sy = st.stay;
+        if (sy) {
+          const b = sy.bt || {}, btOk = b.permitted && b.enabled, locOk = sy.location && sy.locationOn;
+          if (b.supported) box.append(h('div', { class: 'perm' + (btOk ? ' ok' : '') }, h('span', { class: 'pi' }, icon(btOk ? 'circleCheck' : 'warn')),
+            h('div', { class: 'pt' }, h('b', { text: t('bgBt') }), h('span', { text: t(btOk ? 'bgBtOn' : 'bgBtHint') })),
+            h('button', { class: 'btn ' + (btOk ? 'ghost' : 'gold'), 'data-perm': 'bluetooth', onclick: async () => { await native.background.ask('bluetooth'); draw(); } }, t(!b.permitted ? 'bgAllow' : !b.enabled ? 'bgTurnOn' : 'bgPair'))));
+          box.append(h('div', { class: 'perm' + (locOk ? ' ok' : '') }, h('span', { class: 'pi' }, icon(locOk ? 'circleCheck' : 'warn')),
+            h('div', { class: 'pt' }, h('b', { text: t('bgLoc') }), h('span', { text: t('bgLocHint') })),
+            locOk ? h('span', { class: 'okl', text: t('bgAllowed') }) : h('button', { class: 'btn gold', 'data-perm': 'location', onclick: async () => { await native.background.ask('location'); draw(); } }, t(sy.location ? 'bgTurnOn' : 'bgAllow'))));
+          box.append(h('p', { class: 'hint', id: 'bgsilent' }, icon(sy.silent ? 'music' : 'info'), t(sy.silent ? 'bgSilentOn' : btOk || locOk ? 'bgSilentOff' : 'bgSilentSoon')));
         }
         box.append(h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', 'data-opt': 'awake', checked: st.awake !== false, onchange: async e => { await native.background.set('awake', e.target.checked); draw(); } }),
           h('span', {}, h('b', { text: t('bgAwake') }), h('small', { text: t('bgAwakeHint') }))));

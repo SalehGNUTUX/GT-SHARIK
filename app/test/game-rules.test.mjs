@@ -118,3 +118,40 @@ console.log(JSON.stringify(tally)); console.log(fails ? fails + " FAILED" : "ALL
     ok('pool ends', s.over, s.why);
   }
 }
+
+// billiards, two shots after a foul (1.3.7): the other plays twice, from where the cue ball lies (behind the line if it went in)
+{
+  const { poolAi } = await import('../js/pool.js');
+  let fouls = 0, seconds = 0, eightLoss = 0;
+  ok('pool: two shots only when asked', GAMES.pool.options({}).two === undefined && GAMES.pool.options({ two: 1 }).two === 1);
+  ok('pool: the look is kept, unknown looks fall back', GAMES.pool.options({ felt: 'grass', frame: 'oak' }).felt === 'grass' && GAMES.pool.options({ felt: 'x', frame: 'y' }).frame === 'walnut');
+  for (let k = 0; k < 10; k++) {
+    let s = GAMES.pool.init({ two: 1 }, k % 2, 'two' + k), n = 0;
+    while (!s.over && n < 400) {
+      const m = poolAi(s, s.turn, ['easy', 'medium'][k % 2], () => Math.random());
+      const t = GAMES.pool.move(s, s.turn, m); if (!t) { ok('pool two: shot accepted', false); break; }
+      const l = t.last;
+      if (l.foul && !t.over) {
+        fouls++;
+        ok('pool two: after a foul the other plays, with one more shot', t.turn === 1 - l.p && t.extra === 1);
+        ok('pool two: no ball in hand, except behind the line after the cue ball went in', l.pocketed.some(x => x.n === 0) ? t.bih === 'kitchen' : t.bih === null);
+      }
+      if (!l.foul && !t.over && s.extra === 1 && !l.pocketed.some(x => x.n !== 0)) { seconds++; ok('pool two: a missed first shot keeps the turn for the second', t.turn === l.p && t.extra === 0 && l.second === true); }
+      if (t.over && t.why !== 'eight' && t.why !== 'long') { eightLoss++; ok('pool two: the 8 potted wrongly loses', t.winner === 1 - l.p); }
+      s = t; n++;
+    }
+    ok('pool two ends', s.over);
+  }
+  ok('pool two: fouls and second shots were seen', fouls > 3 && seconds > 0, JSON.stringify({ fouls, seconds, eightLoss }));
+}
+
+// billiards, the shot clock (1.3.7): "time" from the player whose turn it is is a foul; refused without a clock
+{
+  const P = GAMES.pool;
+  ok('pool clock: kept only for known values', P.options({ clock: 30 }).clock === 30 && P.options({ clock: 7 }).clock === undefined && P.options({ clock: 0 }).clock === undefined);
+  const s0 = P.init({ two: 1, clock: 15 }, 0, 'clk');
+  ok('pool clock: refused without a clock', P.move(P.init({ two: 1 }, 0, 'clk'), 0, { timeout: 1 }) === null);
+  ok('pool clock: refused from the other player', P.move(s0, 1, { timeout: 1 }) === null);
+  const t = P.move(s0, 0, { timeout: 1 });
+  ok('pool clock: time is a foul, two shots to the other, balls untouched', t && t.turn === 1 && t.extra === 1 && t.last.foul === 'time' && JSON.stringify(t.b) === JSON.stringify(s0.b) && t.bih === 'kitchen');
+}

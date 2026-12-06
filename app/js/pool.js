@@ -183,6 +183,7 @@ export function simulate(balls0, shot, record = false) {
 
 /** A move's shot in physical terms: the integers that travel, made into a unit direction, a speed and spin. */
 export function shotOf(m) {
+  if (!m || !Number.isFinite(m.dx) || !Number.isFinite(m.dy) || (!m.dx && !m.dy) || !Number.isFinite(m.p)) throw new Error('not a shot');
   const l = Math.sqrt(m.dx * m.dx + m.dy * m.dy), q = m.p / 100;
   return { ux: m.dx / l, uy: m.dy / l, v: VMIN + (VMAX - VMIN) * q * Math.sqrt(q), sx: m.sx / 50, sy: m.sy / 50 };
 }
@@ -210,11 +211,19 @@ function respot(balls, n) {
   Object.assign(b, { x: FOOT.x, y: FOOT.y, in: false });
 }
 
+// the table's look, chosen by the one who invites (the same on both screens; it changes nothing in the play)
+export const FELTS = ['green', 'grass', 'blue', 'red', 'wine', 'purple', 'teal', 'tan', 'black'];
+export const FRAMES = ['walnut', 'oak', 'mahogany', 'black', 'white'];
+// clock (since 1.3.7): seconds for each shot, 0 = open play; the time running out is a foul
+export const CLOCKS = [0, 15, 30, 60];
+
 export const pool = {
-  options: o => ({ style: ['us', 'uk'].includes(o && o.style) ? o.style : 'us', felt: ['red', 'green', 'blue'].includes(o && o.felt) ? o.felt : 'red' }),
+  // two: 1 (since 1.3.7, only between devices that both have it): after a foul the other player has two shots, from where
+  // the cue ball lies (behind the line if it went in); without it (1.3.6), ball in hand anywhere
+  options: o => ({ style: ['us', 'uk'].includes(o && o.style) ? o.style : 'us', felt: FELTS.includes(o && o.felt) ? o.felt : 'red', frame: FRAMES.includes(o && o.frame) ? o.frame : 'walnut', ...(o && o.two === 1 ? { two: 1 } : {}), ...(o && CLOCKS.includes(o.clock) && o.clock ? { clock: o.clock } : {}) }),
   init: (o, first, seed) => {
     const opt = pool.options(o);
-    return { ...opt, b: rack(String(seed || '')), turn: first, grp: [null, null], open: true, bih: 'kitchen', brk: true, n: 0, over: false, winner: null, why: null, last: null };
+    return { ...opt, b: rack(String(seed || '')), turn: first, grp: [null, null], open: true, bih: 'kitchen', brk: true, n: 0, over: false, winner: null, why: null, last: null, extra: 0 };
   },
   /**
    * m: { dx, dy (integers, the direction), p (power 1–100), sx, sy (spin, −50…50, inside the circle),
@@ -222,6 +231,7 @@ export const pool = {
    */
   move(s, p, m) {
     if (s.over || p !== s.turn || !m || typeof m !== 'object') return null;
+    if (m.timeout === 1) return timedOut(s, p);
     if (!int(m.dx, -1e6, 1e6) || !int(m.dy, -1e6, 1e6) || (!m.dx && !m.dy) || !int(m.p, 1, 100)) return null;
     if (!int(m.sx, -50, 50) || !int(m.sy, -50, 50) || m.sx * m.sx + m.sy * m.sy > 2500) return null;
     const balls = s.b.map(b => ({ ...b }));
@@ -263,16 +273,33 @@ export const pool = {
       if (firstPot) { const g = groupOf(firstPot.n); n.grp[p] = g; n.grp[1 - p] = g === 's' ? 't' : 's'; n.open = false; n.last.assigned = g; }
     }
     const mine = n.open ? potted.filter(x => x !== 8).length : potted.filter(x => groupOf(x) === n.grp[p]).length;
-    if (foul) {
+    n.extra = 0;
+    if (foul && s.two) {
+      // two shots for the other player; the cue ball stays where it is, or goes behind the line if it went in
+      n.turn = 1 - p; n.extra = 1;
+      n.bih = ev.cueIn ? 'kitchen' : null;
+    } else if (foul) {
       n.turn = 1 - p;
       n.bih = s.brk && ev.cueIn ? 'kitchen' : 'any';
-    } else if (mine > 0 || (s.brk && potted.length)) n.turn = p;
+    } else if (mine > 0 || (s.brk && potted.length)) { n.turn = p; n.extra = s.extra || 0; }      // a free shot not used yet is kept
+    else if (s.extra) { n.turn = p; n.extra = s.extra - 1; n.last.second = true; }                // the second of two shots
     else n.turn = 1 - p;
     if (ev.cueIn) { const c = nb[0]; c.in = true; }
     if (n.n >= MAX_SHOTS) Object.assign(n, { over: true, winner: -1, why: 'long' });
     return n;
   },
 };
+
+/** The shot clock ran out (said by the player's own device): a foul; the balls stay as they are. */
+function timedOut(s, p) {
+  if (!s.clock) return null;
+  const n = { ...s, b: s.b.map(b => ({ ...b })), grp: s.grp.slice(), n: s.n + 1, brk: false, turn: 1 - p, extra: 0,
+    last: { p, m: { timeout: 1 }, first: -1, pocketed: [], foul: 'time', target: targetOf(s, p), ms: 0 } };
+  if (s.two) { n.extra = 1; n.bih = s.bih === 'kitchen' || s.brk ? 'kitchen' : null; }
+  else n.bih = s.brk ? 'kitchen' : 'any';
+  if (n.n >= MAX_SHOTS) Object.assign(n, { over: true, winner: -1, why: 'long' });
+  return n;
+}
 
 /** Where to put the cue ball when the player does not say: behind the head string or anywhere, the first free place. */
 export function defaultSpot(s) {

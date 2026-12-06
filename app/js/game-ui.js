@@ -8,14 +8,15 @@ import { GAMES, MULTI, ODD_MOTIFS, ODD_TARGET_PTS } from './game-rules.js';
 import { EMOTES } from './games.js';
 import { LEVELS } from './game-ai.js';
 import { CARDS } from './cards.js';
-import { poolView } from './pool-ui.js';
+import { poolView, FELT, FRAME } from './pool-ui.js';
+import { FELTS, FRAMES, CLOCKS } from './pool.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const ODD_MS = { easy: 12000, medium: 14000, hard: 16000 };
 const REVEAL_MS = 1600;
 // "odd one out" (1.2) is still played when a device invites to it, but is no longer offered: matching cards took its place
 const ORDER = ['ttt', 'c4', 'gmk', 'dots', 'mem', 'rev', 'man', 'mor', 'dama', 'chess', 'pool'];
-const BETA = new Set(['pool']);       // still being polished: marked so on its tile and in its window
+const BETA = new Set([]);       // still being polished: marked so on its tile and in its window
 const MEM_SHOW = 1300;      // how long a pair that does not match stays face up
 // the options each game offers, with their labels; the first value of each is the default
 const OPTS = {
@@ -42,7 +43,10 @@ const TX = {
     multi: 'للجميع', pair: 'لاثنين', size: 'الحجم', diff: 'الصعوبة', diffs: { easy: 'سهل', medium: 'متوسط', hard: 'صعب' }, seeds: n => `${n} بذور`,
     needUpdate: 'يحتاج إصداراً أحدث من «شارك» عند الطرف الآخر',
     alone: 'العب على هذا الجهاز', aloneHint: 'ضد الجهاز، أو مع شخص بجانبك تتبادلان الدور.', vsAi: 'ضد الجهاز', twoHere: 'شخصان هنا', level: 'المستوى',
-    beta: 'تجريبية', soundOff: 'إسكات أصوات اللعبة', soundOn: 'إعادة أصوات اللعبة', poolStyles: { us: 'كرات مرقّمة', uk: 'حمراء وصفراء' },
+    beta: 'تجريبية', lookOf: { felt: 'القماش', frame: 'الإطار', clock: 'وقت كل ضربة' }, clockOpen: 'مفتوح', secs: n => `${n} ث`,
+    felts: { green: 'أخضر البطولات', grass: 'أخضر عشبي', blue: 'أزرق', red: 'أحمر', wine: 'خمري', purple: 'بنفسجي', teal: 'فيروزي', tan: 'جملي', black: 'فحمي' },
+    frames: { walnut: 'جوز داكن', oak: 'بلوط فاتح', mahogany: 'ماهوجني', black: 'أسود لامع', white: 'أبيض عصري' }, histTitle: 'سجل اللعب', histAll: 'سجل اللعب كله', histWith: n => `سجل اللعب مع «${n}»`, histNone: 'لم تُلعب أي جولة بعد.',
+    histSum: (r, w, l, d) => `${r} جولة: فزت ${w}، خسرت ${l}، تعادل ${d}`, histW: n => `فوز ${n}`, histL: n => `خسارة ${n}`, histD: n => `تعادل ${n}`, histRounds: n => `${n} جولة`, histByGame: 'حسب اللعبة', histList: 'الجلسات بتاريخها', soundOff: 'إسكات أصوات اللعبة', soundOn: 'إعادة أصوات اللعبة', poolStyles: { us: 'كرات مرقّمة', uk: 'حمراء وصفراء' },
     levels: { easy: 'سهل', medium: 'متوسط', hard: 'صعب', pro: 'محترف' }, computer: 'الجهاز', guest: 'الضيف', thinking: 'يفكّر…',
     waiting: n => `بانتظار ردّ «${n}»…`, invites: (n, g) => `«${n}» يدعوك إلى لعب «${g}»`, starting: 'تبدأ اللعبة…',
     ginvites: (n, g, grp) => `«${n}» يدعو أعضاء «${grp}» إلى لعب «${g}»`, lobby: 'غرفة الانتظار', joined: 'انضمّ', noReply: 'لم يردّ بعد', declined: 'اعتذر', start: 'ابدأ اللعب',
@@ -82,7 +86,10 @@ const TX = {
     multi: 'Everyone', pair: 'Two', size: 'Size', diff: 'Difficulty', diffs: { easy: 'Easy', medium: 'Medium', hard: 'Hard' }, seeds: n => `${n} seeds`,
     needUpdate: 'Needs a newer Sharik on their side',
     alone: 'Play on this device', aloneHint: 'Against the computer, or with someone next to you, taking turns.', vsAi: 'Computer', twoHere: 'Two here', level: 'Level',
-    beta: 'Beta', soundOff: 'Mute game sounds', soundOn: 'Turn game sounds back on', poolStyles: { us: 'Numbered', uk: 'Reds & yellows' },
+    beta: 'Beta', lookOf: { felt: 'Cloth', frame: 'Frame', clock: 'Time per shot' }, clockOpen: 'Open', secs: n => `${n} s`,
+    felts: { green: 'Tournament green', grass: 'Grass green', blue: 'Blue', red: 'Red', wine: 'Wine', purple: 'Purple', teal: 'Teal', tan: 'Camel', black: 'Charcoal' },
+    frames: { walnut: 'Dark walnut', oak: 'Light oak', mahogany: 'Mahogany', black: 'Black gloss', white: 'Modern white' }, histTitle: 'Game history', histAll: 'All game history', histWith: n => `Game history with ${n}`, histNone: 'No round played yet.',
+    histSum: (r, w, l, d) => `${r} rounds: won ${w}, lost ${l}, drawn ${d}`, histW: n => `${n} won`, histL: n => `${n} lost`, histD: n => `${n} drawn`, histRounds: n => n === 1 ? '1 round' : `${n} rounds`, histByGame: 'By game', histList: 'Sittings by date', soundOff: 'Mute game sounds', soundOn: 'Turn game sounds back on', poolStyles: { us: 'Numbered', uk: 'Reds & yellows' },
     levels: { easy: 'Easy', medium: 'Medium', hard: 'Hard', pro: 'Pro' }, computer: 'Computer', guest: 'Guest', thinking: 'Thinking…',
     waiting: n => `Waiting for “${n}”…`, invites: (n, g) => `“${n}” invites you to play “${g}”`, starting: 'Starting…',
     ginvites: (n, g, grp) => `“${n}” invites the members of “${grp}” to play “${g}”`, lobby: 'Waiting room', joined: 'joined', noReply: 'no answer yet', declined: 'declined', start: 'Start the game',
@@ -155,16 +162,16 @@ const INFO = {
       how: [`كل إصابة نقطة. أول من يبلغ ${ODD_TARGET_PTS} يفوز.`, 'الاختلاف قد يكون في اللون أو الشكل أو الاتجاه أو تفصيل ناقص أو عدد.'],
       opts: 'الصعوبة: سهل 3×3، متوسط 4×4، صعب 5×5.',
       levels: { easy: 'بطيء ويخطئ كثيراً.', medium: 'أسرع ويصيب غالباً.', hard: 'سريع وقلّما يخطئ.', pro: 'سريع جداً ويكاد لا يخطئ.' } },
-    pool: { idea: 'بلياردو 8 كرات (لعبة تجريبية): 7 كرات مصمتة و7 مخططة والكرة السوداء. أدخِل كرات مجموعتك كلها ثم أدخِل السوداء في جيب تسمّيه.',
+    pool: { idea: 'بلياردو 8 كرات: 7 كرات كاملة اللون (1–7) و7 مخططة (9–15) والكرة السوداء. أدخِل كرات مجموعتك كلها ثم أدخِل السوداء في جيب تسمّيه.',
       how: ['صوّب بسحب إصبعك أو تحريك الفأرة على الطاولة؛ زرّا ‹ › للتدقيق، وعجلة الفأرة أيضاً.',
         'اسحب شريط القوة ثم اتركه لتضرب، أو اضغط «اضرب».',
         'لوحة الدوران: اضرب البيضاء أعلى لتتبع الكرة، أو أسفل لترجع، أو جانباً لتغيّر ارتدادها عن الحافة.',
         'الكسرة: تبدأ من خلف الخط، ويجب أن تُدخل كرة أو تصل أربع كرات إلى الحواف.',
         'الطاولة مفتوحة بعد الكسرة؛ أول كرة تُدخلها بلا خطأ تحدّد مجموعتك.',
         'تستمر في اللعب ما دمت تُدخل من مجموعتك بلا خطأ.',
-        'الأخطاء: سقوط البيضاء، ألّا تلمس شيئاً، أن تلمس أولاً كرة ليست لك، ألّا تصل أي كرة إلى الحافة. بعد الخطأ يأخذ الآخر الكرة في يده ويضع البيضاء حيث يشاء.',
+        'الأخطاء: سقوط البيضاء، ألّا تلمس شيئاً، أن تلمس أولاً كرة ليست لك، ألّا تصل أي كرة إلى الحافة. بعد الخطأ يلعب الآخر ضربتين من حيث تقف البيضاء (وإن سقطت البيضاء يضعها خلف الخط)، ويحتفظ بالضربة الثانية ما دام يُدخل كراته. تظهر وسط الطاولة رسالة تشرح الخطأ وجزاءه.',
         'السوداء: حين تُنهي مجموعتك سمِّ جيبها (المس الجيب). إدخالها في الجيب المسمّى يُكسبك، وإدخالها قبل أوانها أو في جيب آخر أو مع خطأ يُخسرك. وإن سقطت في الكسرة أُعيدت إلى مكانها.'],
-      opts: 'كرات مرقّمة (مصمتة 1–7 ومخططة 9–15) أو حمراء وصفراء كالطاولة الإنجليزية؛ القوانين نفسها.',
+      opts: 'كرات مرقّمة (كاملة اللون 1–7 ومخططة 9–15) أو حمراء وصفراء كالطاولة الإنجليزية؛ القوانين نفسها. ويختار من يرسل الدعوة لون القماش (تسعة ألوان منها الأخضر العشبي) والإطار (خمسة)، فيرى الاثنان الطاولة نفسها، ويختار كذلك وقت كل ضربة: مفتوح، أو 15 أو 30 أو 60 ثانية تعدّ تنازلياً، وانتهاء الوقت خطأ جزاؤه ضربتان للآخر.',
       levels: { easy: 'يختار ضربات سهلة ويرتجف تصويبه وقوته كثيراً.', medium: 'يصوّب جيداً ويخطئ أحياناً، ولا يفكّر في ما بعد الضربة.', hard: 'دقيق، ويفكّر أين تقف البيضاء بعد الضربة، ويلعب دفاعاً إن لم يجد ضربة.', pro: 'دقيق جداً، يخطط للضربة التالية ويترك لك أصعب وضع.' } },
   },
   en: {
@@ -205,16 +212,16 @@ const INFO = {
       how: [`Each hit scores. First to ${ODD_TARGET_PTS} wins.`, 'The difference may be its colour, its shape, its direction, a missing detail or a number.'],
       opts: 'Difficulty: easy 3×3, medium 4×4, hard 5×5.',
       levels: { easy: 'Slow and often wrong.', medium: 'Quicker, and mostly right.', hard: 'Quick and seldom wrong.', pro: 'Very quick and hardly ever wrong.' } },
-    pool: { idea: '8-ball billiards (a beta game): 7 solids, 7 stripes and the black 8. Pot all of your group, then the 8 in a pocket you call.',
+    pool: { idea: '8-ball billiards: 7 solids, 7 stripes and the black 8. Pot all of your group, then the 8 in a pocket you call.',
       how: ['Aim by dragging a finger or moving the mouse on the table; the ‹ › buttons and the mouse wheel fine-tune.',
         'Pull the power bar and let go to shoot, or press “Shoot”.',
         'The spin pad: strike the cue ball high to follow, low to draw back, or to a side to change how it leaves a cushion.',
         'The break is played from behind the line; it must pot a ball or send four balls to the cushions.',
         'The table is open after the break; the first ball you pot without a foul gives you its group.',
         'You keep playing as long as you pot your own balls without a foul.',
-        'Fouls: the cue ball goes in, nothing is hit, another group’s ball is hit first, or no ball reaches a cushion. After a foul the other has ball in hand: they put the cue ball anywhere.',
+        'Fouls: the cue ball goes in, nothing is hit, another group’s ball is hit first, or no ball reaches a cushion. After a foul the other plays two shots from where the cue ball lies (behind the line if it went in), and keeps the second shot while potting their own balls. A message in the middle of the table explains the foul and its penalty.',
         'The 8: once your group is gone, call its pocket (tap the pocket). Potting it there wins; potting it too early, in another pocket or with a foul loses. If it falls on the break it is put back.'],
-      opts: 'Numbered balls (solids 1–7, stripes 9–15) or reds and yellows as on an English table; the same rules.',
+      opts: 'Numbered balls (solids 1–7, stripes 9–15) or reds and yellows as on an English table; the same rules. The one who invites picks the cloth (nine colours, grass green among them) and the frame (five); both see the same table. They also pick the time for each shot: open, or 15, 30 or 60 seconds counting down; running out of time is a foul, two shots for the other.',
       levels: { easy: 'Picks easy shots and its aim and power wobble a lot.', medium: 'Aims well and misses now and then; does not think past the shot.', hard: 'Accurate; thinks where the cue ball stops and plays safe when there is no shot.', pro: 'Very accurate; plans the next shot and leaves you the hardest position.' } },
   },
 };
@@ -241,7 +248,7 @@ export function initGameUi(x) {
     const f = T().ended[s.reason];
     const who = s.kind === 'group' ? s.host : s.peer;
     if (f && s.kind !== 'local') toast(typeof f === 'function' ? f(name(who)) : f);
-    ui.min = false; ui.promo = null; ui.sel = -1; ui.mor = null; ui.lvl = false; ui.emo = false; ui.voices = []; ui.pool = null;
+    ui.min = false; ui.promo = null; ui.sel = -1; ui.mor = null; ui.lvl = false; ui.emo = false; ui.voices = []; if (ui.pool && native && native.orient) native.orient('auto'); ui.pool = null;
     if (ui.rec) stopVoice(false);
   });
   games.on('gone', ({ id }) => toast(T().gone(name(id))));
@@ -274,7 +281,31 @@ export function initGameUi(x) {
           onclick: e => { e.stopPropagation(); opt[g][o.key] = v; e.currentTarget.parentNode.querySelectorAll('button').forEach(b => { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); } }, o.label(v, T_));
       }));
   }
-  function defaults() { const o = {}; for (const g of ORDER) o[g] = OPTS[g] ? { [OPTS[g].key]: OPTS[g].vals[0] } : {}; return o; }
+  // more choices on a tile (only the look of the table: chosen by the one who invites, the same on both screens);
+  // the last choice is remembered on this device
+  const LOOKS = {
+    pool: [
+      { key: 'felt', vals: FELTS, label: (v, T_) => h('i', { class: 'swatch', title: T_.felts[v], 'aria-label': T_.felts[v], css: { background: `radial-gradient(circle at 40% 35%, ${FELT[v][2]}, ${FELT[v][0]})` } }) },
+      { key: 'frame', vals: FRAMES, label: (v, T_) => h('i', { class: 'swatch wood', title: T_.frames[v], 'aria-label': T_.frames[v], css: { background: `linear-gradient(135deg, ${FRAME[v][0]}, ${FRAME[v][1]})` } }) },
+      { key: 'clock', vals: CLOCKS, text: true, label: (v, T_) => v ? T_.secs(v) : T_.clockOpen },
+    ],
+  };
+  function lookRows(g, opt, T_) {
+    return (LOOKS[g] || []).map(o => h('div', { class: 'gseg glook', role: 'group', 'aria-label': T_.lookOf[o.key] }, h('small', { text: T_.lookOf[o.key] }),
+      o.vals.map(v => h('button', { class: 'gopt' + (o.text ? '' : ' sw') + (opt[g][o.key] === v ? ' on' : ''), type: 'button', 'aria-pressed': String(opt[g][o.key] === v), title: o.text ? null : T_[o.key === 'felt' ? 'felts' : 'frames'][v],
+        onclick: e => {
+          e.stopPropagation(); opt[g][o.key] = v; localStorage.setItem('sharik.look.' + g + '.' + o.key, v);
+          e.currentTarget.parentNode.querySelectorAll('button').forEach(b => { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+        } }, o.label(v, T_)))));
+  }
+  function defaults() {
+    const o = {};
+    for (const g of ORDER) {
+      o[g] = OPTS[g] ? { [OPTS[g].key]: OPTS[g].vals[0] } : {};
+      for (const l of LOOKS[g] || []) { const v = localStorage.getItem('sharik.look.' + g + '.' + l.key); o[g][l.key] = l.vals.find(x => String(x) === v) ?? l.vals[0]; }
+    }
+    return o;
+  }
   function tile(g, opt, T_, onPlay, opts = {}) {
     const blocked = opts.allowed && !opts.allowed(g, opt[g]);
     return h('div', { class: 'gtile' + (blocked ? ' off' : ''), id: 'gpick-' + g },
@@ -282,7 +313,7 @@ export function initGameUi(x) {
       h('button', { class: 'gmain', type: 'button', disabled: blocked, onclick: () => onPlay(g) }, gameIcon(g),
         h('span', { class: 'gt' }, h('b', {}, T_.names[g], BETA.has(g) ? h('em', { class: 'gtag beta', text: T_.beta }) : null, opts.group ? h('em', { class: 'gtag', text: MULTI.has(g) ? T_.multi : T_.pair }) : null),
           h('small', { text: blocked ? T_.needUpdate : T_.descs[g] }))),
-      optRow(g, opt, T_, opts.allowed));
+      optRow(g, opt, T_, opts.allowed), ...lookRows(g, opt, T_));
   }
 
   function pick(id, dialog, closeDialog) {
@@ -300,7 +331,7 @@ export function initGameUi(x) {
         closeDialog();
         if (r === 'offline') toast(T_.noneOnline); else if (r === 'busy') toast(T_.busyMe); else if (r === 'old') toast(T_.needUpdate);
       }, { group: true, allowed }));
-      dialog('games', T_.pickGame, [h('p', { class: 'muted', text: T_.pickGroupHint(grp.name) }), h('div', { class: 'gtiles' }, tiles)]);
+      dialog('games', T_.pickGame, [h('p', { class: 'muted', text: T_.pickGroupHint(grp.name) }), histBtn(id, grp.name), h('div', { class: 'gtiles' }, tiles)]);
       return;
     }
     if (!core.isOnline(id)) { toast(T_.offline); return; }
@@ -311,7 +342,7 @@ export function initGameUi(x) {
       closeDialog();
       if (r === 'offline') toast(T_.offline); else if (r === 'busy') toast(T_.busyMe); else if (r === 'old') toast(T_.needUpdate);
     }, { allowed }));
-    dialog('games', T_.pickGame, [h('p', { class: 'muted', text: T_.pickHint(name(id)) }), h('div', { class: 'gtiles' }, tiles)]);
+    dialog('games', T_.pickGame, [h('p', { class: 'muted', text: T_.pickHint(name(id)) }), histBtn(id, name(id)), h('div', { class: 'gtiles' }, tiles)]);
   }
 
   /** From the home screen: against the computer, or two people on this device. */
@@ -332,7 +363,7 @@ export function initGameUi(x) {
       closeDialog();
       if (games.startLocal(gg, opt[gg], mode === 'ai' ? level : null) !== 'ok') toast(T_.busyMe);
     }));
-    dialog('games', T_.alone, [h('p', { class: 'muted', text: T_.aloneHint }),
+    dialog('games', T_.alone, [h('p', { class: 'muted', text: T_.aloneHint }), histBtn('ai', T_.computer),
       h('div', { class: 'section' }, seg([['ai', T_.vsAi, 'robot'], ['two', T_.twoHere, 'users']], () => mode, v => { mode = v; localStorage.setItem('sharik.localMode', v); }, 'localmode')),
       levelBox, h('div', { class: 'gtiles' }, tiles)]);
   }
@@ -852,6 +883,50 @@ export function initGameUi(x) {
 
   // ---------------------------------------------------------------- about a game: its idea, rules, options and levels
   // A sheet over everything (the same design as the app's other sheets): from a game's tile, or inside the game.
+  // ---------------------------------------------------------------- the game history
+  // A button with the tally so far (filled in when the history is read), opening the full list.
+  function histBtn(withId, who) {
+    const T_ = T(), small = h('small', { text: '' });
+    const b = h('button', { class: 'ghist', type: 'button', id: 'ghistory', onclick: () => historySheet(withId, who) }, icon('clock'), h('span', {}, h('b', { text: withId ? T_.histWith(who) : T_.histAll }), small));
+    games.history(withId).then(list => { const t = tally(list); small.textContent = list.length ? T_.histSum(t.rounds, t.w, t.l, t.d) : T_.histNone; });
+    return b;
+  }
+  function tally(list) { const t = { rounds: 0, w: 0, l: 0, d: 0 }; for (const e of list) { t.rounds += e.rounds; t.w += e.wld[0]; t.l += e.wld[1]; t.d += e.wld[2]; } return t; }
+  function whoOf(e) {
+    const T_ = T();
+    if (e.kind === 'ai') return T_.computer + (e.level ? ' (' + T_.levels[e.level] + ')' : '');
+    if (e.kind === 'guest') return T_.guest;
+    if (e.kind === 'group') return (core.groups.get(e.with)?.name || e.name || '?') + ' · ' + T_.logPlayers(e.players);
+    return name(e.with) || e.name || '?';
+  }
+  async function historySheet(withId, who) {
+    const T_ = T(), lang = getLang();
+    const old = document.getElementById('ghist'); if (old) old.remove();
+    const list = await games.history(withId);
+    const close = () => lay.remove();
+    const when = ts => new Date(ts).toLocaleString(lang === 'ar' ? 'ar-MA' : 'en-GB', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const t = tally(list);
+    // per game: rounds and the tally, the most played first
+    const per = new Map();
+    for (const e of list) { const x = per.get(e.g) || { g: e.g, n: 0, rounds: 0, w: 0, l: 0, d: 0 }; x.n++; x.rounds += e.rounds; x.w += e.wld[0]; x.l += e.wld[1]; x.d += e.wld[2]; per.set(e.g, x); }
+    const wld = (w, l, d) => h('span', { class: 'wld' }, h('em', { class: 'w', text: T_.histW(w) }), h('em', { class: 'l', text: T_.histL(l) }), h('em', { class: 'd', text: T_.histD(d) }));
+    const lay = h('div', { class: 'overlay sheetov ginfov layer', id: 'ghist', onclick: e => { if (e.target === e.currentTarget) close(); } },
+      h('div', { class: 'sheet ginfo ghistory', role: 'dialog', 'aria-modal': 'true', 'aria-label': T_.histTitle },
+        h('header', {}, icon('clock'), h('b', { text: withId ? T_.histWith(who) : T_.histAll }), h('button', { class: 'iconbtn', id: 'ghistclose', title: T_.close, 'aria-label': T_.close, onclick: close }, icon('close'))),
+        h('div', { class: 'ginfobody' },
+          !list.length ? h('p', { class: 'muted', text: T_.histNone }) : [
+            h('div', { class: 'histsum' }, h('b', { text: T_.histSum(t.rounds, t.w, t.l, t.d) }), wld(t.w, t.l, t.d)),
+            h('section', {}, h('h4', { text: T_.histByGame }), h('ul', { class: 'histgames' }, [...per.values()].sort((a, b) => b.rounds - a.rounds).map(x =>
+              h('li', {}, gameIcon(x.g), h('b', { text: T_.names[x.g] || x.g }), h('small', { text: T_.histRounds(x.rounds) }), wld(x.w, x.l, x.d))))),
+            h('section', {}, h('h4', { text: T_.histList }), h('ul', { class: 'histlist', id: 'histlist' }, list.map(e =>
+              h('li', {}, gameIcon(e.g), h('div', {}, h('b', { text: (T_.names[e.g] || e.g) + (withId ? '' : ' — ' + whoOf(e)) }),
+                h('small', { text: when(e.t0) + ' · ' + T_.histRounds(e.rounds) + (e.kind === 'ai' && withId ? ' · ' + T_.levels[e.level] : '') })), wld(e.wld[0], e.wld[1], e.wld[2]))))),
+          ],
+          withId ? h('button', { class: 'btn ghost', id: 'ghistall', type: 'button', onclick: () => historySheet(null, '') }, icon('clock'), T_.histAll) : null)));
+    lay.__close = close;
+    document.body.append(lay);
+  }
+
   function infoSheet(g) {
     const T_ = T(), I = INFO[getLang()] || INFO.ar, d = I[g];
     if (!d) return;
@@ -921,7 +996,7 @@ export function initGameUi(x) {
   function poolBoard(s) {
     if (!ui.pool) ui.pool = poolView({ h, lang: getLang, play: mv => games.play(mv), canPlay: () => games.myTurn(), mySeat: () => games.mySeat(games.s),
       nameOf: seat => { const t = games.s; if (!t) return ''; if (t.kind === 'local') return seat === 0 ? (t.ai ? T().you : name(core.myId)) : t.ai ? T().computer : T().guest; return name(games.seatId(t, seat)); },
-      sound: () => !gameMuted() });
+      sound: () => !gameMuted(), rotate: native && native.orient ? on => native.orient(on ? 'landscape' : 'auto') : null });
     ui.pool.update(s);
     return h('div', { class: 'gboard g-pool', id: 'gameboard' }, ui.pool.el);
   }
@@ -954,7 +1029,16 @@ export function initGameUi(x) {
     else if (g === 'mem') { add('rect', { x: 4, y: 6, width: 15, height: 21, rx: 3, class: 'pa' }); add('rect', { x: 21, y: 13, width: 15, height: 21, rx: 3, class: 'pb' }); add('path', { d: 'M28.5 19 l2 4 4 .6 -3 2.8 .8 4 -3.8-2 -3.8 2 .8-4 -3-2.8 4-.6z', class: 'ink' }); }
     else if (g === 'mor') { add('path', { d: 'M4 4H36V36H4Z M11 11H29V29H11Z M18 18H22V22H18Z M20 4V18 M20 22V36 M4 20H18 M22 20H36', class: 'stroke thin' }); [[4, 4, 'pa'], [20, 11, 'pa'], [36, 4, 'pa'], [29, 29, 'pb'], [4, 36, 'pb']].forEach(([cx, cy, c]) => add('circle', { cx, cy, r: 3.6, class: c })); }
     else if (g === 'gmk') { add('path', { d: 'M4 8H36M4 16H36M4 24H36M4 32H36M8 4V36M16 4V36M24 4V36M32 4V36', class: 'stroke thin' }); [8, 16, 24, 32].forEach((v, k) => add('circle', { cx: v, cy: 40 - v, r: 3.4, class: 'pa' })); add('circle', { cx: 16, cy: 16, r: 3.4, class: 'pb' }); add('circle', { cx: 24, cy: 8, r: 3.4, class: 'pb' }); }
-    else if (g === 'pool') { add('circle', { cx: 15, cy: 24, r: 10, class: 'pa' }); add('circle', { cx: 15, cy: 24, r: 4.5, class: 'ink soft' }); add('circle', { cx: 27, cy: 15, r: 9, class: 'pb' }); add('path', { d: 'M2 38L11 29', class: 'stroke' }); }
+    else if (g === 'pool') {
+      // a corner of the table, the black 8 and the cue: not to be taken for a table-tennis bat
+      add('rect', { x: 2, y: 4, width: 36, height: 32, rx: 5, fill: '#0f7a3d' }); add('rect', { x: 2, y: 4, width: 36, height: 32, rx: 5, fill: 'none', stroke: '#6b3f1d', 'stroke-width': 3 });
+      [[4.5, 6.5], [35.5, 6.5], [4.5, 33.5], [35.5, 33.5]].forEach(([cx, cy]) => add('circle', { cx, cy, r: 2.6, fill: '#111' }));
+      add('circle', { cx: 23, cy: 17, r: 9, fill: '#151515' }); add('circle', { cx: 23, cy: 17, r: 4.4, fill: '#fff' });
+      const t = el('text', { x: 23, y: 19.6, 'text-anchor': 'middle', 'font-size': 7.5, 'font-weight': 700, fill: '#111' }); t.textContent = '8'; s.append(t);
+      add('circle', { cx: 20, cy: 14, r: 1.8, fill: 'rgba(255,255,255,.35)' });
+      add('circle', { cx: 11, cy: 28, r: 4, fill: '#f8f5ea' });
+      add('path', { d: 'M8.5 30.5L1 38', stroke: '#c8a165', 'stroke-width': 2.6, 'stroke-linecap': 'round' });
+    }
     else if (g === 'man') { add('rect', { x: 2, y: 10, width: 36, height: 20, rx: 10, class: 'pb soft' }); for (let c = 0; c < 3; c++) for (let r = 0; r < 2; r++) add('circle', { cx: 12 + c * 8, cy: 16 + r * 8, r: 3, class: 'pa' }); add('circle', { cx: 5.5, cy: 20, r: 2.6, class: 'pb' }); add('circle', { cx: 34.5, cy: 20, r: 2.6, class: 'pb' }); }
     return s;
   }
