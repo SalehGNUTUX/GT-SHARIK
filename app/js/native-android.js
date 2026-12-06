@@ -95,6 +95,11 @@
     share: {
       installer: function (text) { return call('shareInstaller', text); },
       text: function (text) { return call('shareText', text); },
+      // a message's photos or files to another app: begin, then open / write each in pieces, then send
+      outBegin: function () { return call('shBegin'); },
+      outOpen: function (name) { return call('shOpen', String(name)); },
+      outWrite: function (h, bytes) { return call('shWrite', h, b64(bytes)); },
+      outSend: function (handles, received, mime, text) { return call('shSend', handles, received, String(mime || ''), String(text || '')); },
     },
   };
 })();

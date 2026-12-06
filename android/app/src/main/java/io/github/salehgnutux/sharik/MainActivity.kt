@@ -167,8 +167,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); Engine.foreground = true; Notifier.clear(this) }
     override fun onPause() { super.onPause(); Engine.foreground = false }
     // out of sight: the 1-pixel window keeps the app from being frozen (only with the user's "over other apps" permission)
-    override fun onStart() { super.onStart(); Wake.keepVisible(this, false) }
-    override fun onStop() { super.onStop(); if (Wake.running(this)) Wake.keepVisible(this, true) }
+    override fun onStart() { super.onStart(); Wake.uiShown = true; Wake.keepVisible(this, false) }
+    override fun onStop() { super.onStop(); Wake.uiShown = false; Wake.ensureVisible(this) }
     override fun onDestroy() { Engine.detach(this); super.onDestroy() }
 
     private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED

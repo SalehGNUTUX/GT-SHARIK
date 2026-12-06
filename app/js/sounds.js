@@ -19,6 +19,7 @@ const key = kind => 'sharik.tone.' + kind;
 
 /** 'oud' … | 'none' (messages) | 'system' (phone) | 'custom' */
 export function choice(kind) {
+  if (kind === 'game') return localStorage.getItem(key(kind)) === 'none' ? 'none' : 'invite';   // its own tone: a game, not a call or a message
   const v = localStorage.getItem(key(kind));
   if (v && (v === 'custom' || v === 'none' || (v === 'system' && phone()) || (kind === 'call' ? RINGS : MSGS).includes(v))) return v;
   return kind === 'call' ? 'oud' : 'ding';       // Hijaz on the oud by default; the phone's own ringtone stays a choice
@@ -29,14 +30,14 @@ export function setChoice(kind, v, name) {
   if (name !== undefined) localStorage.setItem(key(kind) + '.name', name);
   if (phone() && native.sound.set) native.sound.set(kind, v);
 }
-export const file = (kind, tone) => `sounds/${kind === 'call' ? 'ring' : 'msg'}-${tone}.ogg`;
+export const file = (kind, tone) => kind === 'game' ? 'sounds/game-invite.ogg' : `sounds/${kind === 'call' ? 'ring' : 'msg'}-${tone}.ogg`;
 
 /** Plays the chosen sound (or `tone`, for a preview). Calls loop until stop('call'). */
 export async function play(kind, tone = choice(kind), loop = kind === 'call', preview = false) {
   stop(kind);
   if (tone === 'none') return;
   if (phone()) { native.sound.play(kind, tone, !!loop, preview); return; }
-  let src = file(kind, (kind === 'call' ? RINGS : MSGS).includes(tone) ? tone : (kind === 'call' ? 'oud' : 'ding'));
+  let src = kind === 'game' ? file('game') : file(kind, (kind === 'call' ? RINGS : MSGS).includes(tone) ? tone : (kind === 'call' ? 'oud' : 'ding'));
   if (tone === 'custom') {
     const c = await S.blobs.get('tone-' + kind).catch(() => null);
     if (c && c.blob) src = URL.createObjectURL(c.blob);

@@ -4,16 +4,18 @@
 // messages, quick reactions). Everything is built with DOM calls; nothing that comes from another device is ever
 // turned into markup: their moves only go through the rules, their names only through textContent.
 // The window is redrawn with morph() (ui.js): only what changed is touched, so nothing blinks between moves.
-import { GAMES, MULTI, LEGACY, ODD_MOTIFS, ODD_TARGET_PTS } from './game-rules.js';
+import { GAMES, MULTI, ODD_MOTIFS, ODD_TARGET_PTS } from './game-rules.js';
 import { EMOTES } from './games.js';
 import { LEVELS } from './game-ai.js';
 import { CARDS } from './cards.js';
+import { poolView } from './pool-ui.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const ODD_MS = { easy: 12000, medium: 14000, hard: 16000 };
 const REVEAL_MS = 1600;
 // "odd one out" (1.2) is still played when a device invites to it, but is no longer offered: matching cards took its place
-const ORDER = ['ttt', 'c4', 'dots', 'mem', 'rev', 'man', 'dama', 'chess'];
+const ORDER = ['ttt', 'c4', 'gmk', 'dots', 'mem', 'rev', 'man', 'mor', 'dama', 'chess', 'pool'];
+const BETA = new Set(['pool']);       // still being polished: marked so on its tile and in its window
 const MEM_SHOW = 1300;      // how long a pair that does not match stays face up
 // the options each game offers, with their labels; the first value of each is the default
 const OPTS = {
@@ -24,6 +26,8 @@ const OPTS = {
   man: { key: 'seeds', vals: [4, 3, 5, 6], label: (v, T) => T.seeds(v) },
   dama: { key: 'size', vals: [8, 10], label: v => `${v}×${v}` },
   mem: { key: 'size', vals: [8, 12, 18], label: v => ({ 8: '4×4', 12: '4×6', 18: '6×6' })[v] },
+  gmk: { key: 'size', vals: [15, 13], label: v => `${v}×${v}` },
+  pool: { key: 'style', vals: ['us', 'uk'], label: (v, T) => T.poolStyles[v] },
   odd: { key: 'diff', vals: ['medium', 'easy', 'hard'], label: (v, T) => T.diffs[v] },
 };
 
@@ -31,12 +35,14 @@ const TX = {
   ar: {
     games: 'ألعاب', play: 'العب', pickGame: 'اختر لعبة', pickHint: n => `ترسل دعوة إلى «${n}»؛ تبدأ اللعبة حين يقبل.`,
     pickGroupHint: n => `ترسل دعوة إلى أعضاء «${n}» المتصلين. ألعاب الجميع يلعبها كل من ينضم بالدور؛ وألعاب الاثنين يلعبها اثنان والبقية يشاهدون، والفائز يبقى ويدخل التالي.`,
-    names: { ttt: 'دائرة وعلامة', c4: 'أربعة على التوالي', dots: 'مربعات النقاط', dama: 'الدامة', chess: 'الشطرنج', odd: 'جِد المختلف', rev: 'قلب الأقراص', man: 'المنقلة', mem: 'البطاقات المتطابقة' },
+    names: { ttt: 'دائرة وعلامة', c4: 'أربعة على التوالي', dots: 'مربعات النقاط', dama: 'الدامة', chess: 'الشطرنج', odd: 'جِد المختلف', rev: 'قلب الأقراص', man: 'المنقلة', mem: 'البطاقات المتطابقة', mor: 'الخربقة', gmk: 'خمسة في صف', pool: 'البلياردو' },
     descs: { ttt: 'ثلاثة في خط (أو أربعة في اللوحات الكبيرة)', c4: 'أسقط قرصك وصُفّ أربعة', dots: 'صِل النقاط وأغلق المربعات', dama: 'تحرّك قُطرياً واقفز لتأسر', chess: 'كِش مات يفوز', odd: `أيّ الصور لا تشبه أخواتها؟ أول من يبلغ ${ODD_TARGET_PTS}`,
-      rev: 'حاصر أقراص خصمك فتنقلب إلى لونك', man: 'وزّع البذور واجمع أكثرها في مخزنك', mem: 'اقلب بطاقتين وتذكّر مكانها؛ من يجد أزواجاً أكثر يفوز' },
+      rev: 'حاصر أقراص خصمك فتنقلب إلى لونك', man: 'وزّع البذور واجمع أكثرها في مخزنك', mem: 'اقلب بطاقتين وتذكّر مكانها؛ من يجد أزواجاً أكثر يفوز',
+      mor: 'صُفّ ثلاثاً فتُزيل قطعة من قطع خصمك', gmk: 'أول من يصفّ خمس حجارة في خط يفوز', pool: '8 كرات: أدخل مجموعتك ثم السوداء' },
     multi: 'للجميع', pair: 'لاثنين', size: 'الحجم', diff: 'الصعوبة', diffs: { easy: 'سهل', medium: 'متوسط', hard: 'صعب' }, seeds: n => `${n} بذور`,
     needUpdate: 'يحتاج إصداراً أحدث من «شارك» عند الطرف الآخر',
     alone: 'العب على هذا الجهاز', aloneHint: 'ضد الجهاز، أو مع شخص بجانبك تتبادلان الدور.', vsAi: 'ضد الجهاز', twoHere: 'شخصان هنا', level: 'المستوى',
+    beta: 'تجريبية', soundOff: 'إسكات أصوات اللعبة', soundOn: 'إعادة أصوات اللعبة', poolStyles: { us: 'كرات مرقّمة', uk: 'حمراء وصفراء' },
     levels: { easy: 'سهل', medium: 'متوسط', hard: 'صعب', pro: 'محترف' }, computer: 'الجهاز', guest: 'الضيف', thinking: 'يفكّر…',
     waiting: n => `بانتظار ردّ «${n}»…`, invites: (n, g) => `«${n}» يدعوك إلى لعب «${g}»`, starting: 'تبدأ اللعبة…',
     ginvites: (n, g, grp) => `«${n}» يدعو أعضاء «${grp}» إلى لعب «${g}»`, lobby: 'غرفة الانتظار', joined: 'انضمّ', noReply: 'لم يردّ بعد', declined: 'اعتذر', start: 'ابدأ اللعب',
@@ -48,8 +54,9 @@ const TX = {
     cardWin: 'فزت!', cardLose: 'خسرت هذه الجولة', cardDraw: 'تعادل', cardLoseHint: 'لا بأس، الجولة القادمة لك!', cardClose: 'إغلاق (تبقى في اللعبة)',
     watching: 'تشاهد هذه الجولة', watchers: 'ينتظرون دورهم', queueNote: 'الفائز يبقى، ويدخل التالي في الدور',
     pass: n => `لا حركة لـ«${n}»، فيلعب الآخر مرة أخرى`,
-    why: { resign: 'بالاستسلام', mate: 'كِش مات', stalemate: 'لا حركة للملك (جمود)', repeat: 'تكرّر الوضع ثلاث مرات', fifty: '50 حركة بلا أسر', material: 'لا قطع تكفي للفوز', left: 'خرج لاعب' },
-    check: 'كِش!', chain: 'تابع القفز بالقرص نفسه', promote: 'رقِّ البيدق إلى:', pieces: { q: 'وزير', r: 'قلعة', b: 'فيل', n: 'حصان' }, back: 'رجوع',
+    why: { resign: 'بالاستسلام', mate: 'كِش مات', stalemate: 'لا حركة للملك (جمود)', repeat: 'تكرّر الوضع ثلاث مرات', fifty: '50 حركة بلا أسر', material: 'لا قطع تكفي للفوز', left: 'خرج لاعب', few: 'بقيت له قطعتان فقط', blocked: 'لا تستطيع قطعه الحركة',
+      eight: 'أدخل السوداء في الجيب المسمّى', eightfoul: 'سقطت السوداء مع خطأ', eightearly: 'سقطت السوداء قبل أوانها', eightwrong: 'سقطت السوداء في جيب غير المسمّى', long: 'طالت المباراة كثيراً' },
+    check: 'كِش!', chain: 'تابع القفز بالقرص نفسه', promote: 'رقِّ البيدق إلى:', pieces: { q: 'وزير', r: 'قلعة', b: 'فيل', n: 'حصان' }, back: 'رجوع', close: 'إغلاق',
     oddFind: 'اضغط الصورة المختلفة', oddTimeout: 'انتهى الوقت', oddHit: n => `أصاب ${n}`, oddMiss: n => `أخطأ ${n}`, oddWas: w => `المختلفة: ${w}`,
     oddWhy: { color: 'لونها مختلف', shape: 'شكلها مختلف', flip: 'مقلوبة إلى الجهة الأخرى',
       miss: { fish: 'بلا عين', house: 'بلا نافذة', tree: 'بلا جذع', bug: 'بلا قرنَي استشعار', flower: 'بلا وسط', balloon: 'بلا لمعة' },
@@ -61,17 +68,21 @@ const TX = {
     offline: 'الطرف الآخر غير متصل الآن', busyMe: 'أنهِ اللعبة الحالية أولاً', noneOnline: 'لا أحد من أعضاء المجموعة متصل الآن',
     notifInvite: n => `«${n}» يدعوك إلى لعبة`, logTitle: g => `لعبة: ${g}`, logScore: (a, b) => `النتيجة ${a} – ${b}`, logPlayers: n => `${n} لاعبين`,
     logRounds: r => r === 1 ? 'جولة واحدة' : r === 2 ? 'جولتان' : `${r} جولات`, noRounds: 'لم تكتمل جولة',
+    morPlace: n => `ضع قطعة (بقي ${n})`, morMove: 'حرّك قطعة إلى نقطة مجاورة فارغة', morFly: 'بقيت لك ثلاث قطع: تقفز إلى أي نقطة', morTake: 'طاحونة! اختر قطعة للخصم لتزيلها', inHand: 'في اليد',
+    info: 'عن اللعبة وقواعدها', infoIdea: 'الفكرة', infoHow: 'طريقة اللعب', infoOpts: 'الخيارات', infoLevels: 'مستويات الجهاز', vsLevel: l => `ضد الجهاز: ${l}`, changeLevel: 'غيّر مستوى الجهاز',
     call: 'مكالمة صوتية أثناء اللعب', voice: 'رسالة صوتية', voiceStop: 'أرسل الرسالة الصوتية', voiceFrom: n => `رسالة صوتية من «${n}»`, emote: 'تفاعل سريع', recording: 'يسجّل…',
   },
   en: {
     games: 'Games', play: 'Play', pickGame: 'Pick a game', pickHint: n => `An invitation goes to “${n}”; the game starts when they accept.`,
     pickGroupHint: n => `An invitation goes to the members of “${n}” who are online. Games for everyone are played in turn by all who join; two-player games are played two at a time while the others watch: the winner stays and the next one comes in.`,
-    names: { ttt: 'Tic-tac-toe', c4: 'Four in a row', dots: 'Dots and boxes', dama: 'Checkers', chess: 'Chess', odd: 'Odd one out', rev: 'Reversi', man: 'Mancala', mem: 'Matching cards' },
+    names: { ttt: 'Tic-tac-toe', c4: 'Four in a row', dots: 'Dots and boxes', dama: 'Checkers', chess: 'Chess', odd: 'Odd one out', rev: 'Reversi', man: 'Mancala', mem: 'Matching cards', mor: 'Nine men’s morris', gmk: 'Five in a row', pool: 'Billiards' },
     descs: { ttt: 'Three in a line (four on the big boards)', c4: 'Drop your disc, line up four', dots: 'Join the dots, close the boxes', dama: 'Move diagonally, jump to capture', chess: 'Checkmate wins', odd: `Which picture is not like the others? First to ${ODD_TARGET_PTS}`,
-      rev: 'Trap the other’s discs to turn them your colour', man: 'Sow the seeds, gather the most in your store', mem: 'Turn two cards, remember where they are; most pairs wins' },
+      rev: 'Trap the other’s discs to turn them your colour', man: 'Sow the seeds, gather the most in your store', mem: 'Turn two cards, remember where they are; most pairs wins',
+      mor: 'Line up three to take one of the other’s pieces', gmk: 'The first to line up five stones wins', pool: '8-ball: pot your group, then the 8' },
     multi: 'Everyone', pair: 'Two', size: 'Size', diff: 'Difficulty', diffs: { easy: 'Easy', medium: 'Medium', hard: 'Hard' }, seeds: n => `${n} seeds`,
     needUpdate: 'Needs a newer Sharik on their side',
     alone: 'Play on this device', aloneHint: 'Against the computer, or with someone next to you, taking turns.', vsAi: 'Computer', twoHere: 'Two here', level: 'Level',
+    beta: 'Beta', soundOff: 'Mute game sounds', soundOn: 'Turn game sounds back on', poolStyles: { us: 'Numbered', uk: 'Reds & yellows' },
     levels: { easy: 'Easy', medium: 'Medium', hard: 'Hard', pro: 'Pro' }, computer: 'Computer', guest: 'Guest', thinking: 'Thinking…',
     waiting: n => `Waiting for “${n}”…`, invites: (n, g) => `“${n}” invites you to play “${g}”`, starting: 'Starting…',
     ginvites: (n, g, grp) => `“${n}” invites the members of “${grp}” to play “${g}”`, lobby: 'Waiting room', joined: 'joined', noReply: 'no answer yet', declined: 'declined', start: 'Start the game',
@@ -83,8 +94,9 @@ const TX = {
     cardWin: 'You win!', cardLose: 'You lost this round', cardDraw: 'Draw', cardLoseHint: 'Never mind, the next one is yours!', cardClose: 'Close (you stay in the game)',
     watching: 'You are watching this round', watchers: 'Waiting for their turn', queueNote: 'The winner stays, the next one comes in',
     pass: n => `${n} has no move: the other plays again`,
-    why: { resign: 'by resignation', mate: 'checkmate', stalemate: 'stalemate', repeat: 'same position three times', fifty: '50 moves without a capture', material: 'not enough pieces to win', left: 'a player left' },
-    check: 'Check!', chain: 'Keep jumping with the same piece', promote: 'Promote the pawn to:', pieces: { q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight' }, back: 'Back',
+    why: { resign: 'by resignation', mate: 'checkmate', stalemate: 'stalemate', repeat: 'same position three times', fifty: '50 moves without a capture', material: 'not enough pieces to win', left: 'a player left', few: 'down to two pieces', blocked: 'none of their pieces can move',
+      eight: 'the 8 in the called pocket', eightfoul: 'the 8 went in with a foul', eightearly: 'the 8 went in too early', eightwrong: 'the 8 went in another pocket than the one called', long: 'the game went on too long' },
+    check: 'Check!', chain: 'Keep jumping with the same piece', promote: 'Promote the pawn to:', pieces: { q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight' }, back: 'Back', close: 'Close',
     oddFind: 'Tap the picture that is different', oddTimeout: 'Time is up', oddHit: n => `${n} got it`, oddMiss: n => `${n} missed`, oddWas: w => `The odd one: ${w}`,
     oddWhy: { color: 'its colour', shape: 'its shape', flip: 'it is flipped',
       miss: { fish: 'no eye', house: 'no window', tree: 'no trunk', bug: 'no feelers', flower: 'no centre', balloon: 'no shine' },
@@ -96,28 +108,140 @@ const TX = {
     offline: 'They are not connected right now', busyMe: 'Finish the current game first', noneOnline: 'No member of the group is online right now',
     notifInvite: n => `${n} invites you to a game`, logTitle: g => `Game: ${g}`, logScore: (a, b) => `Score ${a} – ${b}`, logPlayers: n => `${n} players`,
     logRounds: r => r === 1 ? 'one round' : `${r} rounds`, noRounds: 'no round finished',
+    morPlace: n => `Place a piece (${n} left)`, morMove: 'Move a piece to an empty point next to it', morFly: 'You have three pieces left: jump to any point', morTake: 'A mill! Pick one of the other’s pieces to remove', inHand: 'in hand',
+    info: 'About this game and its rules', infoIdea: 'The idea', infoHow: 'How to play', infoOpts: 'Options', infoLevels: 'The computer’s levels', vsLevel: l => `Against the computer: ${l}`, changeLevel: 'Change the computer’s level',
     call: 'Voice call while playing', voice: 'Voice message', voiceStop: 'Send the voice message', voiceFrom: n => `Voice message from ${n}`, emote: 'Quick reaction', recording: 'Recording…',
   },
 };
 
+// What the "i" button shows for each game: the idea, how to play, the rules, the options and the levels.
+// levels: what the computer does at each level (a game may say it its own way).
+const INFO = {
+  ar: {
+    levels: { easy: 'ينظر خطوة أو اثنتين إلى الأمام ويخطئ كالمبتدئ: قد يفوّت تهديداً أو يختار مكاناً أضعف.', medium: 'ينظر أبعد ويرى أغلب التهديدات، ويخطئ أحياناً في تقدير الأفضل.',
+      hard: 'يبحث بعمق ولا يلعب حركة يراها أسوأ؛ لا يخطئ عمداً.', pro: 'أعمق بحث وأطول تفكير (ثانيتان إلى ثلاث)؛ يصعب الفوز عليه.' },
+    ttt: { idea: 'كل لاعب يضع علامته (✕ أو ◯) في مربع فارغ بالدور. أول من يصفّ علاماته في خط واحد يفوز.',
+      how: ['اضغط مربعاً فارغاً لتضع علامتك فيه.', 'الخط أفقي أو عمودي أو قطري.', 'إذا امتلأت اللوحة بلا خط فهو تعادل.'],
+      opts: '3×3: ثلاث في خط (اللعبة المعروفة). 4×4 و5×5: يلزم أربع في خط، فاللعب أطول وفيه حيل أكثر.' },
+    c4: { idea: 'لوحة قائمة يسقط فيها القرص إلى أدنى مكان فارغ في العمود. أول من يصفّ أربعة أقراص متتالية يفوز.',
+      how: ['اضغط أي خانة في عمود لتُسقط قرصك فيه.', 'الأربعة أفقية أو عمودية أو قطرية.', 'إذا امتلأت اللوحة بلا أربعة فهو تعادل.'],
+      opts: '7×6 هي اللوحة المعروفة؛ 8×7 و9×8 أوسع ومبارياتها أطول.' },
+    gmk: { idea: 'لعبة «غوموكو» اليابانية: يضع اللاعبان حجارتهما بالدور على تقاطعات الشبكة، وأول من يصفّ خمسة حجارة متتالية يفوز.',
+      how: ['اضغط تقاطعاً فارغاً لتضع حجرك.', 'الخط أفقي أو عمودي أو قطري.', 'القاعدة الحرّة: خمسة أو أكثر في خط تفوز، ولا قيود أخرى على أي لاعب.', 'إذا امتلأت اللوحة بلا خط فهو تعادل.'],
+      opts: '15×15 هي اللوحة المعتادة؛ 13×13 أصغر ومبارياتها أقصر.' },
+    dots: { idea: 'شبكة من النقاط. كل لاعب يرسم خطاً بين نقطتين متجاورتين بالدور؛ من يرسم الضلع الرابع لمربع يأخذه.',
+      how: ['اضغط بين نقطتين لترسم الخط.', 'إذا أغلقت مربعاً تأخذه وتلعب مرة أخرى.', 'حين تُرسم كل الخطوط يفوز صاحب المربعات الأكثر.', 'نصيحة: لا ترسم الضلع الثالث لمربع، فخصمك سيغلقه.'],
+      opts: 'الحجم عدد المربعات: 3×3 أو 4×4 أو 5×5. يلعبها اثنان أو أكثر (في مجموعة).',
+      levels: { easy: 'يأخذ المربعات غالباً لكنه يفوّت بعضها ويعطي مربعات بلا داعٍ أحياناً.', medium: 'يأخذ كل مربع يقدر عليه ولا يعطي مربعاً ما دام عنده خط آمن.', hard: 'حين تنفد الخطوط الآمنة يعطي أقصر سلسلة ممكنة.', pro: 'يحسب نهاية اللعبة حساباً كاملاً.' } },
+    mem: { idea: 'بطاقات مقلوبة على وجهها، كل صورة على بطاقتين. اقلب بطاقتين في دورك: إن تطابقتا فهما لك وتلعب مرة أخرى، وإلا تعودان مقلوبتين.',
+      how: ['اضغط بطاقة لتقلبها، ثم بطاقة أخرى.', 'تذكّر أماكن الصور التي رأيتها، لك ولخصمك.', 'حين تُكتشف كل الأزواج يفوز صاحب الأزواج الأكثر.'],
+      opts: '4×4 (8 أزواج) أو 4×6 (12 زوجاً) أو 6×6 (18 زوجاً). يلعبها اثنان أو أكثر (في مجموعة).',
+      levels: { easy: 'ذاكرته قصيرة: يتذكر بطاقات قليلة لوقت قصير وينسى كثيراً.', medium: 'يتذكر بعض ما رآه وينسى بعضه، ويخطئ أحياناً.', hard: 'ذاكرة جيدة وقلّما ينسى.', pro: 'لا ينسى شيئاً رآه. لا يعرف أبداً بطاقة لم تُقلب أمامه.' } },
+    rev: { idea: 'ضع قرصك بحيث تحاصر صفاً من أقراص خصمك بين قرصك الجديد وقرص لك؛ فتنقلب كلها إلى لونك.',
+      how: ['النقاط الصغيرة تدلّك على الأماكن المسموحة.', 'الحصار في أي اتجاه: أفقي أو عمودي أو قطري، وفي أكثر من اتجاه معاً.', 'من لا يجد حركة يتخطّى دوره.', 'حين لا يقدر أحد على اللعب يفوز صاحب الأقراص الأكثر.', 'نصيحة: الزوايا لا تنقلب أبداً.'],
+      opts: '8×8 هي اللوحة المعروفة؛ 6×6 أقصر و10×10 أطول.' },
+    man: { idea: 'لعبة البذور القديمة (كَلَه): لكل لاعب ست حفر ومخزن. الفائز من يجمع في مخزنه بذوراً أكثر.',
+      how: ['اختر حفرة من حفرك (الصف السفلي): تُوزَّع بذورها واحدة واحدة عكس عقارب الساعة، مع مخزنك ودون مخزن خصمك.', 'إذا وقعت آخر بذرة في مخزنك تلعب مرة أخرى.', 'إذا وقعت آخر بذرة في حفرة فارغة لك وأمامها بذور، تأخذها مع بذرتك إلى مخزنك.', 'حين تفرغ حفر أحد الجانبين يأخذ كل لاعب ما بقي في جانبه، ويفوز صاحب المخزن الأكبر.'],
+      opts: 'عدد البذور في كل حفرة عند البداية: 3 إلى 6.' },
+    mor: { idea: 'لعبة «الخربقة» (الطاحونة، أو تسع قطع): لوحة من ثلاثة مربعات متداخلة. لكل لاعب تسع قطع. ثلاث قطع لك في خط واحد «طاحونة» تُزيل بها قطعة من قطع خصمك.',
+      how: ['أولاً الوضع: يضع اللاعبان قطعهما بالدور في النقاط الفارغة حتى تنفد التسع.', 'ثم التحريك: تحرّك قطعة على الخط إلى نقطة مجاورة فارغة.', 'الطيران: من بقيت له ثلاث قطع فقط يقفز بأي قطعة إلى أي نقطة فارغة.', 'كلما صنعت طاحونة اختر قطعة لخصمك لتزيلها؛ لا تُزال قطعة من طاحونة إلا إذا كانت كل قطعه في طواحين.', 'يخسر من بقيت له قطعتان، أو من لا يستطيع تحريك أي قطعة.', 'التعادل: 50 حركة لكل لاعب بلا إزالة قطعة، أو تكرار الوضع نفسه ثلاث مرات.'] },
+    dama: { idea: 'الدامة (الضامة): تتحرك القطع قُطرياً على المربعات الداكنة، وتقفز فوق قطعة الخصم لتأسرها.',
+      how: ['اضغط قطعتك ثم المربع الذي تريد الانتقال إليه.', 'تتقدم القطعة العادية قُطرياً إلى الأمام خطوة، أو تقفز فوق قطعة خصم إلى مربع فارغ بعدها.', 'إن استطاعت القطعة نفسها القفز مرة أخرى فعليها أن تتابع.', 'القطعة التي تبلغ الصف الأخير تصير «ملكاً» يتحرك في الاتجاهات الأربعة.', 'الأسر ليس إجبارياً. يفوز من يأسر كل قطع خصمه أو يتركه بلا حركة؛ و80 حركة بلا أسر تعادل.'],
+      opts: '8×8 (12 قطعة لكل لاعب) أو 10×10 (20 قطعة).' },
+    chess: { idea: 'الشطرنج الكامل: الهدف أن تحاصر ملك خصمك بحيث لا يفلت (كِش مات).',
+      how: ['اضغط قطعتك فتظهر المربعات التي تستطيع الذهاب إليها، ثم اضغط أحدها.', 'كل القواعد: التبييت، والأخذ بالمرور، وترقية البيدق إلى ما تختار.', 'التعادل: جمود الملك، أو 50 حركة بلا أسر ولا تحريك بيدق، أو تكرار الوضع ثلاث مرات، أو قطع لا تكفي للفوز.', 'من يبدأ الجولة يلعب بالأبيض.'],
+      levels: { easy: 'ينظر حركتين فقط ولا يتابع تبادل القطع، فيخسر قطعاً كما يفعل المبتدئ.', medium: 'ثلاث حركات ويتابع التبادلات حتى آخرها، ويخطئ أحياناً.', hard: 'بحث عميق بتقنيات المحركات (جدول المواضع، وترتيب الحركات، وتمديد الكِش)؛ بلا أخطاء متعمدة.', pro: 'مثل الصعب مع تفكير أطول (نحو ثلاث ثوانٍ) فيرى أبعد؛ يتجنب التكرار حين يتقدم.' } },
+    odd: { idea: 'شبكة صور متشابهة إلا واحدة. بالدور: اضغط الصورة المختلفة قبل أن ينتهي الوقت.',
+      how: [`كل إصابة نقطة. أول من يبلغ ${ODD_TARGET_PTS} يفوز.`, 'الاختلاف قد يكون في اللون أو الشكل أو الاتجاه أو تفصيل ناقص أو عدد.'],
+      opts: 'الصعوبة: سهل 3×3، متوسط 4×4، صعب 5×5.',
+      levels: { easy: 'بطيء ويخطئ كثيراً.', medium: 'أسرع ويصيب غالباً.', hard: 'سريع وقلّما يخطئ.', pro: 'سريع جداً ويكاد لا يخطئ.' } },
+    pool: { idea: 'بلياردو 8 كرات (لعبة تجريبية): 7 كرات مصمتة و7 مخططة والكرة السوداء. أدخِل كرات مجموعتك كلها ثم أدخِل السوداء في جيب تسمّيه.',
+      how: ['صوّب بسحب إصبعك أو تحريك الفأرة على الطاولة؛ زرّا ‹ › للتدقيق، وعجلة الفأرة أيضاً.',
+        'اسحب شريط القوة ثم اتركه لتضرب، أو اضغط «اضرب».',
+        'لوحة الدوران: اضرب البيضاء أعلى لتتبع الكرة، أو أسفل لترجع، أو جانباً لتغيّر ارتدادها عن الحافة.',
+        'الكسرة: تبدأ من خلف الخط، ويجب أن تُدخل كرة أو تصل أربع كرات إلى الحواف.',
+        'الطاولة مفتوحة بعد الكسرة؛ أول كرة تُدخلها بلا خطأ تحدّد مجموعتك.',
+        'تستمر في اللعب ما دمت تُدخل من مجموعتك بلا خطأ.',
+        'الأخطاء: سقوط البيضاء، ألّا تلمس شيئاً، أن تلمس أولاً كرة ليست لك، ألّا تصل أي كرة إلى الحافة. بعد الخطأ يأخذ الآخر الكرة في يده ويضع البيضاء حيث يشاء.',
+        'السوداء: حين تُنهي مجموعتك سمِّ جيبها (المس الجيب). إدخالها في الجيب المسمّى يُكسبك، وإدخالها قبل أوانها أو في جيب آخر أو مع خطأ يُخسرك. وإن سقطت في الكسرة أُعيدت إلى مكانها.'],
+      opts: 'كرات مرقّمة (مصمتة 1–7 ومخططة 9–15) أو حمراء وصفراء كالطاولة الإنجليزية؛ القوانين نفسها.',
+      levels: { easy: 'يختار ضربات سهلة ويرتجف تصويبه وقوته كثيراً.', medium: 'يصوّب جيداً ويخطئ أحياناً، ولا يفكّر في ما بعد الضربة.', hard: 'دقيق، ويفكّر أين تقف البيضاء بعد الضربة، ويلعب دفاعاً إن لم يجد ضربة.', pro: 'دقيق جداً، يخطط للضربة التالية ويترك لك أصعب وضع.' } },
+  },
+  en: {
+    levels: { easy: 'Looks one or two moves ahead and makes a beginner’s mistakes: it may miss a threat or pick a weaker spot.', medium: 'Looks further and sees most threats, but now and then misjudges the best move.',
+      hard: 'Searches deep and never plays a move it thinks is worse; no deliberate mistakes.', pro: 'The deepest search and the longest think (two to three seconds); hard to beat.' },
+    ttt: { idea: 'Players take turns putting their mark (✕ or ◯) in an empty square. The first to fill a line with their marks wins.',
+      how: ['Tap an empty square to put your mark there.', 'A line can go across, down or diagonally.', 'A full board with no line is a draw.'],
+      opts: '3×3: three in a line (the classic). 4×4 and 5×5: four in a line are needed, for a longer game with more tricks.' },
+    c4: { idea: 'An upright board: a disc falls to the lowest empty place in its column. The first to line up four discs wins.',
+      how: ['Tap any place in a column to drop your disc into it.', 'Four across, down or diagonally.', 'A full board with no four is a draw.'],
+      opts: '7×6 is the usual board; 8×7 and 9×8 are wider, for longer games.' },
+    gmk: { idea: 'Gomoku, from Japan: players take turns placing stones on the crossings of the grid; the first to line up five stones wins.',
+      how: ['Tap an empty crossing to place your stone.', 'Five across, down or diagonally.', 'Free-style rule: five or more in a line wins; there are no other restrictions on either player.', 'A full board with no line is a draw.'],
+      opts: '15×15 is the usual board; 13×13 is smaller, for shorter games.' },
+    dots: { idea: 'A grid of dots. Players take turns drawing a line between two neighbouring dots; whoever draws the fourth side of a box takes it.',
+      how: ['Tap between two dots to draw the line.', 'Close a box: it is yours, and you play again.', 'When every line is drawn, the most boxes wins.', 'Tip: do not draw the third side of a box, the other will close it.'],
+      opts: 'The size is in boxes: 3×3, 4×4 or 5×5. Two or more can play (in a group).',
+      levels: { easy: 'Takes boxes most of the time, but misses some and gives some away for nothing.', medium: 'Takes every box it can and gives none away while it has a safe line.', hard: 'When the safe lines run out, gives away the shortest chain.', pro: 'Works out the end of the game exactly.' } },
+    mem: { idea: 'Cards lie face down, each picture on two cards. On your turn turn two: a pair is yours and you play again; otherwise both turn back.',
+      how: ['Tap a card to turn it, then another.', 'Remember where the pictures you have seen are, yours and the other’s.', 'When every pair is found, the most pairs wins.'],
+      opts: '4×4 (8 pairs), 4×6 (12 pairs) or 6×6 (18 pairs). Two or more can play (in a group).',
+      levels: { easy: 'A short memory: holds a few cards for a short while and forgets a lot.', medium: 'Remembers some of what it saw, forgets some, and slips now and then.', hard: 'A good memory; it seldom forgets.', pro: 'Forgets nothing it has seen. It never knows a card that was not turned in front of it.' } },
+    rev: { idea: 'Place a disc so that a line of the other’s discs is trapped between it and one of yours: they all turn to your colour.',
+      how: ['The small dots show where you may play.', 'Trapping works in any direction, across, down or diagonally, and in several at once.', 'A player with no move passes.', 'When neither can play, the most discs wins.', 'Tip: a corner can never be turned.'],
+      opts: '8×8 is the usual board; 6×6 is shorter and 10×10 longer.' },
+    man: { idea: 'The old seed game (Kalah): each player has six pits and a store. Whoever gathers the most seeds in their store wins.',
+      how: ['Pick one of your pits (the bottom row): its seeds are sown one by one counter-clockwise, into your store but not the other’s.', 'Last seed in your store: play again.', 'Last seed in an empty pit of yours with seeds opposite: both go to your store.', 'When one side is empty, each takes what is left on their side; the bigger store wins.'],
+      opts: 'Seeds in each pit at the start: 3 to 6.' },
+    mor: { idea: 'Nine men’s morris (the mill game): a board of three squares, one inside the other. Each player has nine pieces. Three of yours in a line make a “mill”, which removes one of the other’s pieces.',
+      how: ['First placing: players take turns putting their pieces on empty points until all nine are down.', 'Then moving: move a piece along a line to an empty point next to it.', 'Flying: a player down to three pieces may jump any piece to any empty point.', 'Every mill you make: pick one of the other’s pieces to remove; a piece in a mill cannot be removed unless all of theirs are in mills.', 'A player left with two pieces, or with no piece able to move, loses.', 'A draw: 50 moves each with nothing removed, or the same position three times.'] },
+    dama: { idea: 'Checkers: pieces move diagonally on the dark squares and jump over the other’s pieces to capture them.',
+      how: ['Tap your piece, then the square to move it to.', 'A piece steps diagonally forward, or jumps over an opposing piece to the empty square behind it.', 'If the same piece can jump again, it must go on.', 'A piece reaching the far row becomes a king, which moves in all four directions.', 'Capturing is not forced. Taking all the other’s pieces, or leaving them no move, wins; 80 moves without a capture is a draw.'],
+      opts: '8×8 (12 pieces each) or 10×10 (20 pieces).' },
+    chess: { idea: 'Full chess: trap the other’s king so it cannot escape (checkmate).',
+      how: ['Tap your piece to see where it can go, then tap one of those squares.', 'Every rule: castling, en passant, and promotion to the piece you pick.', 'Draws: stalemate, 50 moves with no capture and no pawn move, the same position three times, or too few pieces to mate.', 'Whoever begins the round plays white.'],
+      levels: { easy: 'Looks two moves ahead and does not follow exchanges through, so it loses pieces as a beginner does.', medium: 'Three moves, following every exchange to its end; it slips now and then.', hard: 'A deep search with real engine techniques (a table of positions, move ordering, check extensions); no deliberate mistakes.', pro: 'Like hard with a longer think (about three seconds), so it sees further; when ahead it avoids repeating.' } },
+    odd: { idea: 'A grid of the same picture, except one. In turn: tap the different picture before the time runs out.',
+      how: [`Each hit scores. First to ${ODD_TARGET_PTS} wins.`, 'The difference may be its colour, its shape, its direction, a missing detail or a number.'],
+      opts: 'Difficulty: easy 3×3, medium 4×4, hard 5×5.',
+      levels: { easy: 'Slow and often wrong.', medium: 'Quicker, and mostly right.', hard: 'Quick and seldom wrong.', pro: 'Very quick and hardly ever wrong.' } },
+    pool: { idea: '8-ball billiards (a beta game): 7 solids, 7 stripes and the black 8. Pot all of your group, then the 8 in a pocket you call.',
+      how: ['Aim by dragging a finger or moving the mouse on the table; the ‹ › buttons and the mouse wheel fine-tune.',
+        'Pull the power bar and let go to shoot, or press “Shoot”.',
+        'The spin pad: strike the cue ball high to follow, low to draw back, or to a side to change how it leaves a cushion.',
+        'The break is played from behind the line; it must pot a ball or send four balls to the cushions.',
+        'The table is open after the break; the first ball you pot without a foul gives you its group.',
+        'You keep playing as long as you pot your own balls without a foul.',
+        'Fouls: the cue ball goes in, nothing is hit, another group’s ball is hit first, or no ball reaches a cushion. After a foul the other has ball in hand: they put the cue ball anywhere.',
+        'The 8: once your group is gone, call its pocket (tap the pocket). Potting it there wins; potting it too early, in another pocket or with a foul loses. If it falls on the break it is put back.'],
+      opts: 'Numbered balls (solids 1–7, stripes 9–15) or reds and yellows as on an English table; the same rules.',
+      levels: { easy: 'Picks easy shots and its aim and power wobble a lot.', medium: 'Aims well and misses now and then; does not think past the shot.', hard: 'Accurate; thinks where the cue ball stops and plays safe when there is no shot.', pro: 'Very accurate; plans the next shot and leaves you the hardest position.' } },
+  },
+};
+
 export function initGameUi(x) {
-  const { core, games, h, icon, avatar, toast, sounds, native, getLang, clear, show, S, startCall, startGroupCall } = x;   // x.inCall: a call is going on
+  const { core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, S, startCall, startGroupCall } = x;   // x.inCall: a call is going on
   const T = () => TX[getLang()] || TX.ar;
   const $ = s => document.querySelector(s);
-  const ui = { min: false, sel: -1, promo: null, key: '', odd: null, tick: null, cardOff: '', fxKey: '', emo: false, rec: null, voices: [] };
+  const ui = { min: false, sel: -1, promo: null, mor: null, lvl: false, key: '', odd: null, tick: null, cardOff: '', fxKey: '', emo: false, rec: null, voices: [] };
 
-  games.on('state', () => render());
+  // an invitation rings with its own tune (not a call's, not a message's) until it is answered, or gone
+  const ringing = () => { const s = games.s; return !!s && (s.step === 'invited' || s.step === 'ginvited'); };
+  games.on('state', () => { if (!ringing()) { clearTimeout(ui.ringAgain); sounds.stop('game'); } render(); });
   games.on('invite', s => {
     ui.min = false;
     const who = name(s.kind === 'group' ? s.host : s.peer);
     if (document.hidden || !document.hasFocus()) native.attention(T().notifInvite(who), T().names[s.g]);
-    sounds.play('msg');
+    sounds.play('game');
+    // once more after a while, if nobody has seen it yet
+    clearTimeout(ui.ringAgain);
+    ui.ringAgain = setTimeout(() => { if (games.s === s && ringing() && (document.hidden || !document.hasFocus())) sounds.play('game'); }, 6000);
   });
   games.on('ended', s => {
     const f = T().ended[s.reason];
     const who = s.kind === 'group' ? s.host : s.peer;
     if (f && s.kind !== 'local') toast(typeof f === 'function' ? f(name(who)) : f);
-    ui.min = false; ui.promo = null; ui.sel = -1; ui.emo = false; ui.voices = [];
+    ui.min = false; ui.promo = null; ui.sel = -1; ui.mor = null; ui.lvl = false; ui.emo = false; ui.voices = []; ui.pool = null;
     if (ui.rec) stopVoice(false);
   });
   games.on('gone', ({ id }) => toast(T().gone(name(id))));
@@ -154,8 +278,9 @@ export function initGameUi(x) {
   function tile(g, opt, T_, onPlay, opts = {}) {
     const blocked = opts.allowed && !opts.allowed(g, opt[g]);
     return h('div', { class: 'gtile' + (blocked ? ' off' : ''), id: 'gpick-' + g },
+      h('button', { class: 'iconbtn ginfobtn', type: 'button', id: 'ginfo-' + g, title: T_.info, 'aria-label': T_.info + ': ' + T_.names[g], onclick: e => { e.stopPropagation(); infoSheet(g); } }, icon('info')),
       h('button', { class: 'gmain', type: 'button', disabled: blocked, onclick: () => onPlay(g) }, gameIcon(g),
-        h('span', { class: 'gt' }, h('b', {}, T_.names[g], opts.group ? h('em', { class: 'gtag', text: MULTI.has(g) ? T_.multi : T_.pair }) : null),
+        h('span', { class: 'gt' }, h('b', {}, T_.names[g], BETA.has(g) ? h('em', { class: 'gtag beta', text: T_.beta }) : null, opts.group ? h('em', { class: 'gtag', text: MULTI.has(g) ? T_.multi : T_.pair }) : null),
           h('small', { text: blocked ? T_.needUpdate : T_.descs[g] }))),
       optRow(g, opt, T_, opts.allowed));
   }
@@ -167,22 +292,24 @@ export function initGameUi(x) {
     if (id.startsWith('g:')) {
       const grp = core.groups.get(id);
       if (!grp) return;
+      // a game none of the members online has yet (they run an older version) is not offered
+      const online = grp.members.filter(m => m !== core.myId && core.isOnline(m));
+      const allowed = online.length ? (g, o) => online.some(m => games.knows(m, g, o)) : null;
       const tiles = ORDER.map(g => tile(g, opt, T_, async gg => {
         const r = await games.inviteGroup(id, gg, opt[gg]);
         closeDialog();
-        if (r === 'offline') toast(T_.noneOnline); else if (r === 'busy') toast(T_.busyMe);
-      }, { group: true }));
+        if (r === 'offline') toast(T_.noneOnline); else if (r === 'busy') toast(T_.busyMe); else if (r === 'old') toast(T_.needUpdate);
+      }, { group: true, allowed }));
       dialog('games', T_.pickGame, [h('p', { class: 'muted', text: T_.pickGroupHint(grp.name) }), h('div', { class: 'gtiles' }, tiles)]);
       return;
     }
     if (!core.isOnline(id)) { toast(T_.offline); return; }
-    // a device that has not said it knows the new games and sizes (version 1.2) is offered only what it knows
-    const modern = !!core.peerApp(id);
-    const allowed = modern ? null : (g, o) => !!LEGACY[g] && LEGACY[g](GAMES[g].options(o));
+    // a device on an older version (1.2 does not even say which) is offered only the games and sizes it knows
+    const allowed = (g, o) => games.knows(id, g, o);
     const tiles = ORDER.map(g => tile(g, opt, T_, async gg => {
       const r = await games.invite(id, gg, opt[gg]);
       closeDialog();
-      if (r === 'offline') toast(T_.offline); else if (r === 'busy') toast(T_.busyMe);
+      if (r === 'offline') toast(T_.offline); else if (r === 'busy') toast(T_.busyMe); else if (r === 'old') toast(T_.needUpdate);
     }, { allowed }));
     dialog('games', T_.pickGame, [h('p', { class: 'muted', text: T_.pickHint(name(id)) }), h('div', { class: 'gtiles' }, tiles)]);
   }
@@ -211,13 +338,16 @@ export function initGameUi(x) {
   }
 
   // ---------------------------------------------------------------- the window
+  // game sounds (the shots, the end-of-round tune): this device's choice, kept; the invitation's ring is separate
+  const gameMuted = () => localStorage.getItem('sharik.gameSound') === 'off';
+
   function render() {
     const el = $('#game'); if (!el) return;
     const s = games.s;
     clearInterval(ui.tick); ui.tick = null;
     if (!s) { clear(el); return; }
     const key = s.gid + '/' + s.round + '/' + (s.st ? s.st.n : '-');
-    if (key !== ui.key) { ui.key = key; ui.sel = -1; ui.promo = null; }
+    if (key !== ui.key) { ui.key = key; ui.sel = -1; ui.promo = null; ui.mor = null; }
     const T_ = T();
     if (ui.min && s.step === 'playing') {
       const mine = games.myTurn();
@@ -226,12 +356,18 @@ export function initGameUi(x) {
       if (s.g === 'odd') oddClock(s);
       return;
     }
-    const head = h('header', {}, gameIcon(s.g), h('b', { text: T_.names[s.g] + optLabel(s) }),
+    const local = s.kind === 'local' && s.ai && s.step === 'playing';
+    const head = h('header', {}, gameIcon(s.g), h('b', { text: T_.names[s.g] + optLabel(s) }), BETA.has(s.g) ? h('em', { class: 'gtag beta', text: T_.beta }) : null,
+      // playing the computer: its level, always in sight, and a tap away from changing it
+      local ? h('button', { class: 'glevel' + (ui.lvl ? ' on' : ''), id: 'gamelevel', type: 'button', title: T_.changeLevel, 'aria-label': T_.vsLevel(T_.levels[s.ai]), 'aria-expanded': String(ui.lvl), onclick: () => { ui.lvl = !ui.lvl; render(); } }, icon('robot'), h('span', { text: T_.levels[s.ai] })) : null,
       s.step === 'playing' ? h('span', { class: 'rd', text: T_.round(s.round) }) : null,
+      h('button', { class: 'iconbtn' + (gameMuted() ? ' off' : ''), id: 'gamemute', type: 'button', title: gameMuted() ? T_.soundOn : T_.soundOff, 'aria-label': gameMuted() ? T_.soundOn : T_.soundOff, 'aria-pressed': String(gameMuted()),
+        onclick: () => { localStorage.setItem('sharik.gameSound', gameMuted() ? 'on' : 'off'); render(); } }, icon(gameMuted() ? 'volumeOff' : 'volume')),
+      h('button', { class: 'iconbtn', id: 'gameinfo', title: T_.info, 'aria-label': T_.info, onclick: () => infoSheet(s.g) }, icon('info')),
       s.step === 'playing' ? h('button', { class: 'iconbtn', id: 'gamemin', title: T_.minimize, 'aria-label': T_.minimize, onclick: () => { ui.min = true; render(); } }, icon('minus')) : null,
-      h('button', { class: 'iconbtn', id: 'gameclose', title: T_.leave, 'aria-label': T_.leave, onclick: () => {
+      h('button', { class: 'iconbtn', id: 'gameclose', title: T_.leave, 'aria-label': T_.leave, onclick: async () => {
         if (s.step === 'invited' || s.step === 'ginvited') games.decline();
-        else if (s.step !== 'playing' || confirm(T_.confirmLeave)) games.leave();
+        else if (s.step !== 'playing' || await ask(T_.confirmLeave, { ok: T_.leave, danger: true })) { if (games.s === s) games.leave(); }
       } }, icon('close')));
     const body = h('div', { class: 'gbody' });
     const foot = h('footer', {});
@@ -249,7 +385,7 @@ export function initGameUi(x) {
       foot.append(h('button', { class: 'btn', id: 'gamedecline', onclick: () => games.decline() }, T_.decline),
         h('button', { class: 'btn primary', id: 'gameaccept', onclick: () => games.accept() }, icon('gamepad'), T_.join));
     } else if (s.step === 'lobby') {
-      body.append(lobby(s), commBar(s));
+      put(body, lobby(s), commBar(s));
       if (games.isHost(s)) {
         foot.append(h('button', { class: 'btn', id: 'gamecancel', onclick: () => games.leave() }, T_.cancel),
           h('button', { class: 'btn primary', id: 'gamestart', disabled: s.players.length < 2, onclick: () => games.gStart() }, icon('gamepad'), T_.start));
@@ -258,10 +394,12 @@ export function initGameUi(x) {
       body.append(h('div', { class: 'gwait' }, h('i', { class: 'spinner' }), h('p', { text: T_.starting })));
     } else {
       const seat = games.mySeat(s);
+      if (local && ui.lvl) body.append(levelPick(s));
       body.append(players(s), h('div', { class: 'gstatus' + (s.st.over ? ' end' : games.myTurn() ? ' mine' : ''), id: 'gamestatus', text: statusText(s) }));
       if (s.kind === 'group' && seat < 0 && !s.st.over) body.append(h('p', { class: 'gnote', text: T_.watching }));
-      body.append(board(s), commBar(s));
-      if (!s.st.over) { if (seat >= 0 || s.kind === 'local') foot.append(h('button', { class: 'btn danger', id: 'gameresign', onclick: () => { if (confirm(T_.confirmResign)) games.resign(); } }, icon('flag'), T_.resign)); }
+      // never a null child: Element.append() would show it as the text "null" (as it did under the board)
+      put(body, board(s), commBar(s));
+      if (!s.st.over) { if (seat >= 0 || s.kind === 'local') foot.append(h('button', { class: 'btn danger', id: 'gameresign', onclick: async () => { if (await ask(T_.confirmResign, { ok: T_.resign, danger: true }) && games.s === s) games.resign(); } }, icon('flag'), T_.resign)); }
       else {
         if (s.wantThem && !s.wantMe) body.append(h('p', { class: 'gnote', text: T_.theyWant(name(s.peer)) }));
         foot.append(h('button', { class: 'btn', id: 'gameleave', onclick: () => games.leave() }, icon('leave'), T_.leave), againButton(s, 'gameagain'));
@@ -271,7 +409,7 @@ export function initGameUi(x) {
       }
     }
     const fx = s.step === 'playing' && s.st.over && card ? outcome(s) : '';
-    show(el, h('div', { class: 'gamewin' + (fx ? ' fx-' + fx : ''), role: 'dialog', 'aria-label': T_.names[s.g] }, head, body, foot, card));
+    show(el, h('div', { class: 'gamewin' + (s.g === 'pool' ? ' wide' : '') + (fx ? ' fx-' + fx : ''), role: 'dialog', 'aria-label': T_.names[s.g] }, head, body, foot, card));
     if (s.step === 'playing' && s.g === 'odd') oddClock(s);
   }
 
@@ -320,6 +458,10 @@ export function initGameUi(x) {
     if (s.g === 'chess' && st.check) txt = T_.check + ' ' + txt;
     if (s.g === 'dama' && st.chain >= 0 && games.myTurn()) txt += ' — ' + T_.chain;
     if (s.g === 'odd' && games.myTurn()) txt += ' — ' + T_.oddFind;
+    if (s.g === 'mor' && games.myTurn()) {
+      const p = st.turn;
+      txt += ' — ' + (ui.mor ? T_.morTake : st.hand[p] ? T_.morPlace(st.hand[p]) : GAMES.mor.count(st, p) === 3 ? T_.morFly : T_.morMove);
+    }
     if (s.g === 'rev' && st.pass >= 0) txt = T_.pass(name(games.seatId(s, st.pass))) + ' · ' + txt;
     return txt;
   }
@@ -397,6 +539,7 @@ export function initGameUi(x) {
   // a short tune: rising for a win, falling for a loss (made here, no sound file)
   function fxSound(out) {
     if (out !== 'win' && out !== 'lose' && out !== 'draw') return;
+    if (gameMuted()) return;
     try {
       const ac = new (window.AudioContext || window.webkitAudioContext)();
       const notes = out === 'win' ? [523, 659, 784, 1047] : out === 'lose' ? [392, 330, 262] : [440, 440];
@@ -495,6 +638,9 @@ export function initGameUi(x) {
     if (s.g === 'man') return h('div', { class: 'gboard g-man', id: 'gameboard' }, manBoard(s, canPlay, send));
     if (s.g === 'odd') return h('div', { class: 'gboard g-odd', id: 'gameboard' }, oddBoard(s, canPlay, send));
     if (s.g === 'mem') return h('div', { class: 'gboard g-mem c' + (st.cards.length === 16 ? 4 : 6), id: 'gameboard' }, memBoard(s, canPlay, send));
+    if (s.g === 'mor') return h('div', { class: 'gboard g-mor', id: 'gameboard' }, morBoard(s, canPlay, send));
+    if (s.g === 'gmk') return h('div', { class: 'gboard g-gmk', id: 'gameboard', css: { '--n': st.N } }, gmkBoard(s, canPlay, send, p));
+    if (s.g === 'pool') return poolBoard(s);
     return h('div', {});
   }
 
@@ -609,14 +755,17 @@ export function initGameUi(x) {
       const cls = 'mcard' + (up ? ' up' : '') + (st.found[i] !== -1 ? ' found p' + st.found[i] : '') + (showing && (i === last.a || i === last.b) ? ' miss' : '')
         + (last && last.match && (i === last.a || i === last.b) ? ' got' : '');
       return h('button', { class: cls, 'data-i': i, disabled: !canPlay || showing || up, 'aria-label': up ? CARDS[pic][0] : String(i + 1), onclick: () => send({ i }) },
-        h('span', { class: 'mback' }, cardBack()), h('span', { class: 'mface', css: { '--c1': CARDS[pic][4], '--c2': CARDS[pic][5] } }, cardPic(pic)));
+        h('span', { class: 'mback b' + (st.back || 0) }, cardBack(st.back || 0)), h('span', { class: 'mface', css: { '--c1': CARDS[pic][4], '--c2': CARDS[pic][5] } }, cardPic(pic)));
     });
   }
   function cardPic(k) { const [, w, hh, d] = CARDS[k]; const s = svg(`0 0 ${w} ${hh}`, 'mpic'); s.append(el('path', { d })); return s; }
-  function cardBack() {
+  // the back of the cards: a design of its own each round (from the seed: the same on both devices)
+  const BACKS = ['M20 9 L31 20 L20 31 L9 20 Z', 'M20 8 A12 12 0 1 0 20.01 8 Z', 'M20 7 L23.5 16 L33 16.5 L25.5 22.5 L28 32 L20 26.5 L12 32 L14.5 22.5 L7 16.5 L16.5 16 Z',
+    'M8 15 Q14 9 20 15 T32 15 M8 22 Q14 16 20 22 T32 22 M8 29 Q14 23 20 29 T32 29', 'M10 10 H30 V30 H10 Z M20 10 V30 M10 20 H30', 'M20 8 L30.4 14 V26 L20 32 L9.6 26 V14 Z'];
+  function cardBack(k) {
     const s = svg('0 0 40 40', 'mpat');
     s.append(el('rect', { x: 4, y: 4, width: 32, height: 32, rx: 6, class: 'mframe' }));
-    s.append(el('path', { d: 'M20 9 L31 20 L20 31 L9 20 Z', class: 'mdiamond' }));
+    s.append(el('path', { d: BACKS[k] || BACKS[0], class: 'mdiamond' + (k === 3 ? ' line' : '') }));
     s.append(el('circle', { cx: 20, cy: 20, r: 3.5, class: 'mdot' }));
     return s;
   }
@@ -692,7 +841,104 @@ export function initGameUi(x) {
     return root;
   }
 
+  // ---------------------------------------------------------------- the computer's level, from inside the game
+  function levelPick(s) {
+    const T_ = T();
+    return h('div', { class: 'glevels', id: 'levelpick', role: 'group', 'aria-label': T_.changeLevel },
+      h('b', { text: T_.level }),
+      h('div', { class: 'seg' }, LEVELS.map(l => h('button', { class: 'btn' + (s.ai === l ? ' on' : ''), type: 'button', 'data-l': l, 'aria-pressed': String(s.ai === l),
+        onclick: () => { ui.lvl = false; localStorage.setItem('sharik.aiLevel', l); games.setLevel(l); render(); } }, T_.levels[l]))));
+  }
+
+  // ---------------------------------------------------------------- about a game: its idea, rules, options and levels
+  // A sheet over everything (the same design as the app's other sheets): from a game's tile, or inside the game.
+  function infoSheet(g) {
+    const T_ = T(), I = INFO[getLang()] || INFO.ar, d = I[g];
+    if (!d) return;
+    const old = document.getElementById('ginfo'); if (old) old.remove();
+    const close = () => lay.remove();
+    const sec = (title, kid) => h('section', {}, h('h4', { text: title }), kid);
+    const lv = { ...I.levels, ...(d.levels || {}) };
+    const lay = h('div', { class: 'overlay sheetov ginfov layer', id: 'ginfo', onclick: e => { if (e.target === e.currentTarget) close(); } },
+      h('div', { class: 'sheet ginfo', role: 'dialog', 'aria-modal': 'true', 'aria-label': T_.names[g] },
+        h('header', {}, gameIcon(g), h('b', { text: T_.names[g] }), h('button', { class: 'iconbtn', id: 'ginfoclose', title: T_.close, 'aria-label': T_.close, onclick: close }, icon('close'))),
+        h('div', { class: 'ginfobody' },
+          sec(T_.infoIdea, h('p', { text: d.idea })),
+          sec(T_.infoHow, h('ul', {}, d.how.map(x => h('li', { text: x })))),
+          d.opts ? sec(T_.infoOpts, h('p', { text: d.opts })) : null,
+          sec(T_.infoLevels, h('ul', { class: 'glv' }, LEVELS.map(l => h('li', {}, h('b', { text: T_.levels[l] }), h('span', { text: lv[l] }))))))));
+    lay.__close = close;                       // the Back key and Escape close the top layer (ui.js)
+    document.body.append(lay);
+    const b = document.getElementById('ginfoclose'); if (b) b.focus();
+  }
+
+  // ---------------------------------------------------------------- nine men's morris
+  // Placing: tap an empty point. Moving: tap a piece, then where it goes. A move that closes a mill waits for the
+  // piece to remove (tapped among the ones the rules allow), and the whole move is sent at once.
+  const MOR_RC = Array.from({ length: 24 }, (_, i) => { const k = i >> 3, e = 6 - k; return [[k, k], [k, 3], [k, e], [3, e], [e, e], [e, 3], [e, k], [3, k]][i & 7]; });
+  function morBoard(s, canPlay, send) {
+    const st = s.st, all = canPlay ? GAMES.mor.moves(st) : [], me = st.turn, placing = st.hand[me] > 0, pend = ui.mor;
+    const takes = pend ? all.filter(m => m.t === pend.t && m.f === pend.f && m.x !== undefined).map(m => m.x) : [];
+    const sel = pend || placing ? -1 : ui.sel;
+    const targets = pend ? [] : all.filter(m => placing || m.f === sel).map(m => m.t);
+    const movable = new Set(!placing && !pend ? all.map(m => m.f) : []);
+    const b = st.b.slice(); if (pend) { if (pend.f !== undefined) b[pend.f] = -1; b[pend.t] = me; }
+    const X = i => 5 + MOR_RC[i][1] * 10, Y = i => 5 + MOR_RC[i][0] * 10, last = st.last;
+    const root = svg('0 0 70 70', 'mor');
+    for (const k of [0, 1, 2]) root.append(el('rect', { x: 5 + k * 10, y: 5 + k * 10, width: 60 - 20 * k, height: 60 - 20 * k, class: 'mline' }));
+    for (const j of [1, 3, 5, 7]) root.append(el('line', { x1: X(j), y1: Y(j), x2: X(16 + j), y2: Y(16 + j), class: 'mline' }));
+    const hits = [];
+    const tap = (i, act) => {
+      if (act === 'undo') { ui.mor = null; render(); return; }
+      if (act === 'take') { ui.mor = null; send(pend.f === undefined ? { t: pend.t, x: i } : { f: pend.f, t: pend.t, x: i }); return; }
+      if (act === 'from') { ui.sel = ui.sel === i ? -1 : i; render(); return; }
+      const f = placing ? undefined : sel;
+      if (all.some(m => m.t === i && m.f === f && m.x !== undefined)) { ui.mor = { f, t: i }; ui.sel = -1; render(); return; }
+      send(f === undefined ? { t: i } : { f, t: i });
+    };
+    for (let i = 0; i < 24; i++) {
+      const v = b[i], cx = X(i), cy = Y(i);
+      root.append(el('circle', { cx, cy, r: 1.4, class: 'mpt' }));
+      if (v === -1 && last && last.x === i && !pend) root.append(el('circle', { cx, cy, r: 3.3, class: 'mgone' }));     // just removed
+      if (v >= 0) root.append(el('circle', { cx, cy, r: 3.7, class: 'mpc p' + v + (i === sel || (pend && pend.t === i) ? ' sel' : '') + (last && last.t === i && !pend ? ' last' : '') + (takes.includes(i) ? ' take' : '') }));
+      const act = pend ? (takes.includes(i) ? 'take' : i === pend.t ? 'undo' : '') : targets.includes(i) ? 'to' : movable.has(i) ? 'from' : '';
+      if (act === 'to') root.append(el('circle', { cx, cy, r: 1.9, class: 'mtg' }));
+      if (canPlay && act) {
+        const hit = el('circle', { cx, cy, r: 4.8, class: 'mhit ' + act, 'data-i': i, tabindex: 0, role: 'button', 'aria-label': String(i + 1) });
+        x.listen(hit, 'click', () => tap(i, act));
+        x.listen(hit, 'keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tap(i, act); } });
+        hits.push(hit);
+      }
+    }
+    for (const hit of hits) root.append(hit);                 // on top of everything, so a tap always lands
+    // the pieces still to place: the other's above the board, this player's below
+    const mine = s.kind === 'local' && !s.ai ? 0 : Math.max(0, games.mySeat(s));
+    const hand = q => h('div', { class: 'mhand', title: T().inHand, 'data-q': q }, Array.from({ length: st.hand[q] }, () => h('i', { class: 'disc p' + q })));
+    return [hand(1 - mine), root, hand(mine)];
+  }
+
+  // ---------------------------------------------------------------- five in a row
+  function poolBoard(s) {
+    if (!ui.pool) ui.pool = poolView({ h, lang: getLang, play: mv => games.play(mv), canPlay: () => games.myTurn(), mySeat: () => games.mySeat(games.s),
+      nameOf: seat => { const t = games.s; if (!t) return ''; if (t.kind === 'local') return seat === 0 ? (t.ai ? T().you : name(core.myId)) : t.ai ? T().computer : T().guest; return name(games.seatId(t, seat)); },
+      sound: () => !gameMuted() });
+    ui.pool.update(s);
+    return h('div', { class: 'gboard g-pool', id: 'gameboard' }, ui.pool.el);
+  }
+
+  function gmkBoard(s, canPlay, send, p) {
+    const st = s.st, N = st.N, line = new Set(st.line || []), out = [], star = new Set([3 * N + 3, 3 * N + N - 4, (N - 4) * N + 3, (N - 4) * N + N - 4, (N >> 1) * N + (N >> 1)]);
+    for (let i = 0; i < N * N; i++) {
+      const r = Math.floor(i / N), c = i % N, v = st.b[i];
+      out.push(h('button', { class: 'gx' + (r === 0 ? ' et' : '') + (r === N - 1 ? ' eb' : '') + (c === 0 ? ' el' : '') + (c === N - 1 ? ' er' : '') + (star.has(i) ? ' star' : '') + (line.has(i) ? ' win' : '') + (st.last === i ? ' last' : ''),
+        'data-r': r, 'data-c': c, disabled: !canPlay || v !== -1, 'aria-label': 'abcdefghijklmno'[c] + (N - r), onclick: () => send({ r, c }) }, v === -1 ? null : h('i', { class: 'stone ' + p(v) })));
+    }
+    return out;
+  }
+
   // ---------------------------------------------------------------- small helpers
+  // children that may be null or false are left out (Element.append would write them as text)
+  function put(box, ...kids) { for (const k of kids.flat()) if (k != null && k !== false) box.append(k); return box; }
   function svg(vb, cls) { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', vb); s.setAttribute('aria-hidden', 'true'); if (cls) s.setAttribute('class', cls); return s; }
   function el(tag, a) { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; }
   function gameIcon(g, cls = '') {
@@ -706,6 +952,9 @@ export function initGameUi(x) {
     else if (g === 'odd') { for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) add('circle', { cx: 9 + c * 11, cy: 9 + r * 11, r: 4.2, class: r === 1 && c === 2 ? 'pb' : 'pa' }); }
     else if (g === 'rev') { add('rect', { x: 3, y: 3, width: 34, height: 34, rx: 5, class: 'pa soft' }); [[14, 14, 'pa'], [26, 14, 'pb'], [14, 26, 'pb'], [26, 26, 'pa']].forEach(([cx, cy, c]) => add('circle', { cx, cy, r: 5.5, class: c })); }
     else if (g === 'mem') { add('rect', { x: 4, y: 6, width: 15, height: 21, rx: 3, class: 'pa' }); add('rect', { x: 21, y: 13, width: 15, height: 21, rx: 3, class: 'pb' }); add('path', { d: 'M28.5 19 l2 4 4 .6 -3 2.8 .8 4 -3.8-2 -3.8 2 .8-4 -3-2.8 4-.6z', class: 'ink' }); }
+    else if (g === 'mor') { add('path', { d: 'M4 4H36V36H4Z M11 11H29V29H11Z M18 18H22V22H18Z M20 4V18 M20 22V36 M4 20H18 M22 20H36', class: 'stroke thin' }); [[4, 4, 'pa'], [20, 11, 'pa'], [36, 4, 'pa'], [29, 29, 'pb'], [4, 36, 'pb']].forEach(([cx, cy, c]) => add('circle', { cx, cy, r: 3.6, class: c })); }
+    else if (g === 'gmk') { add('path', { d: 'M4 8H36M4 16H36M4 24H36M4 32H36M8 4V36M16 4V36M24 4V36M32 4V36', class: 'stroke thin' }); [8, 16, 24, 32].forEach((v, k) => add('circle', { cx: v, cy: 40 - v, r: 3.4, class: 'pa' })); add('circle', { cx: 16, cy: 16, r: 3.4, class: 'pb' }); add('circle', { cx: 24, cy: 8, r: 3.4, class: 'pb' }); }
+    else if (g === 'pool') { add('circle', { cx: 15, cy: 24, r: 10, class: 'pa' }); add('circle', { cx: 15, cy: 24, r: 4.5, class: 'ink soft' }); add('circle', { cx: 27, cy: 15, r: 9, class: 'pb' }); add('path', { d: 'M2 38L11 29', class: 'stroke' }); }
     else if (g === 'man') { add('rect', { x: 2, y: 10, width: 36, height: 20, rx: 10, class: 'pb soft' }); for (let c = 0; c < 3; c++) for (let r = 0; r < 2; r++) add('circle', { cx: 12 + c * 8, cy: 16 + r * 8, r: 3, class: 'pa' }); add('circle', { cx: 5.5, cy: 20, r: 2.6, class: 'pb' }); add('circle', { cx: 34.5, cy: 20, r: 2.6, class: 'pb' }); }
     return s;
   }
@@ -715,6 +964,8 @@ export function initGameUi(x) {
     const s = games.s;
     if (!s || ui.min) return false;
     if (ui.promo) { ui.promo = null; render(); return true; }
+    if (ui.mor) { ui.mor = null; render(); return true; }
+    if (ui.lvl) { ui.lvl = false; render(); return true; }
     if (ui.emo) { ui.emo = false; render(); return true; }
     if (s.step === 'playing' && s.st.over && ui.cardOff !== s.gid + '/' + s.round) { ui.cardOff = s.gid + '/' + s.round; render(); return true; }
     if (s.step === 'playing') { ui.min = true; render(); return true; }

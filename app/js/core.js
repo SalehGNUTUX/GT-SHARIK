@@ -17,6 +17,12 @@ const PING = 15000, DEAD = 100000;
 const AUTO_TRIES = 5, AUTO_WITHIN = 24 * 3600 * 1000;
 const SLOW_MS = 5 * 60000;                 // a member on "slow" posts once every 5 minutes
 const ID_RE = /^[0-9a-f]{32}$/, MID_RE = /^[0-9a-f]{24}$/, GID_RE = /^g:[0-9a-f]{24}$/;
+const RE_KINDS = ['text', 'image', 'voice', 'file', 'call', 'game'];
+/** "In reply to": a short copy of the quoted message, checked field by field (it comes from the other device). */
+function cleanRe(re) {
+  if (!re || typeof re !== 'object' || !MID_RE.test(re.id || '') || !(ID_RE.test(re.from || ''))) return undefined;
+  return { id: re.id, from: re.from, kind: RE_KINDS.includes(re.kind) ? re.kind : 'text', text: typeof re.text === 'string' ? re.text.slice(0, 200) : '' };
+}
 
 export class Core {
   constructor(native) {
@@ -510,16 +516,44 @@ export class Core {
     return m;
   }
 
-  async sendText(chat, text) {
+  /** meta: { re } to reply to a message (see quote()), { fw: true } for a forwarded one. */
+  async sendText(chat, text, meta = {}) {
     text = String(text).slice(0, MAX_TEXT);
     if (!text.trim()) return;
-    return this._newOutgoing(chat, { kind: 'text', text });
+    return this._newOutgoing(chat, { kind: 'text', text, ...this._meta(meta) });
+  }
+
+  _meta(meta) { const o = {}; const re = cleanRe(meta && meta.re); if (re) o.re = re; if (meta && meta.fw) o.fw = true; return o; }
+
+  /** The short copy of a message that a reply carries. */
+  quote(m) {
+    const text = m.kind === 'text' ? m.text : m.file ? m.file.name : '';
+    return cleanRe({ id: m.id, from: m.from, kind: m.kind, text: String(text || '').slice(0, 200) });
+  }
+
+  /** Send a copy of message mid to other chats. Text, photos and voice messages kept in the app, and files still at hand. */
+  async forward(mid, chats) {
+    const m = await S.messages.get(mid);
+    if (!m) return 'gone';
+    let blob = null;
+    if (m.kind !== 'text') {
+      if (!m.file || m.state === 'receiving' || m.state === 'failed' || m.state === 'cancelled') return 'nofile';
+      blob = (m.file.inApp ? await S.blobs.get(m.id) : null) || this.outFiles.get(m.id) || null;
+      if (!blob) return 'nofile';
+    }
+    let sent = 0;
+    for (const chat of chats) {
+      const r = m.kind === 'text' ? await this.sendText(chat, m.text, { fw: true })
+        : await this.sendFile(chat, blob, m.kind, m.file.name, m.file.dur ? { dur: m.file.dur } : {}, { fw: true });
+      if (r) sent++;
+    }
+    return sent ? 'ok' : 'refused';
   }
 
   /** kind: 'image' | 'voice' | 'file'. Photos and voice messages are also kept in the app to show in the chat. */
-  async sendFile(chat, blob, kind, name, extra = {}) {
+  async sendFile(chat, blob, kind, name, extra = {}, meta = {}) {
     const inApp = (kind === 'image' || kind === 'voice') && blob.size <= KEEP_IN_APP;
-    const m = await this._newOutgoing(chat, { kind: inApp ? kind : 'file', file: { name: name || blob.name || 'file', size: blob.size, mime: blob.type || '', inApp, ...extra } }, blob);
+    const m = await this._newOutgoing(chat, { kind: inApp ? kind : 'file', file: { name: name || blob.name || 'file', size: blob.size, mime: blob.type || '', inApp, ...extra }, ...this._meta(meta) }, blob);
     return m;
   }
 
@@ -579,6 +613,8 @@ export class Core {
     const g = GID_RE.test(m.chat) ? m.chat : undefined;
     if (!g && !this.isDirect(peerId)) return;                  // privately: only to someone added with the code
     const head = { t: 'msg', id: m.id, ts: m.ts, kind: m.kind, g };
+    if (m.re) head.re = m.re;
+    if (m.fw) head.fw = true;
     if (m.kind === 'text') {
       head.text = m.text;
       await this._send(conn, head);
@@ -781,7 +817,7 @@ export class Core {
     const ts = Math.min(Number(m.ts) || Date.now(), Date.now() + 60000);
     if (m.kind === 'text') {
       if (typeof m.text !== 'string' || !m.text.length) return;
-      const msg = { id: m.id, chat, from, ts, kind: 'text', text: m.text.slice(0, MAX_TEXT), state: 'unread' };
+      const msg = { id: m.id, chat, from, ts, kind: 'text', text: m.text.slice(0, MAX_TEXT), state: 'unread', ...this._meta(m) };
       await S.messages.put(msg);
       this._send(conn, { t: 'ack', id: m.id });
       this.emit('message', msg, true);
@@ -793,7 +829,7 @@ export class Core {
     const inApp = (m.kind === 'image' || m.kind === 'voice') && size <= KEEP_IN_APP;
     const kind = inApp ? m.kind : 'file';
     const mime = inApp ? (m.kind === 'voice' ? 'audio/webm' : safeImageMime(m.file.mime)) : 'application/octet-stream';
-    const msg = { id: m.id, chat, from, ts, kind, file: { name: cleanFileName(m.file.name), size, mime, inApp, dur: Number(m.file.dur) || undefined }, state: 'receiving', progress: 0 };
+    const msg = { id: m.id, chat, from, ts, kind, file: { name: cleanFileName(m.file.name), size, mime, inApp, dur: Number(m.file.dur) || undefined }, state: 'receiving', progress: 0, ...this._meta(m) };
     const f = { msg, got: 0, parts: inApp ? [] : null, handle: null, lastAck: 0, lastEmit: 0 };
     if (!inApp || kind === 'image') {
       try { f.handle = await this.native.files.open(msg.file.name, size); }

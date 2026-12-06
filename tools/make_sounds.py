@@ -7,6 +7,7 @@ project owns them outright and they can ship under the project's licence. Run it
 Needs numpy and ffmpeg (with libvorbis).
 """
 import os
+import sys
 import subprocess
 import tempfile
 import wave
@@ -176,10 +177,23 @@ def msg_chime():
     return tr
 
 
+def game_invite():
+    # a game invitation: a quick rising fanfare on marimba with a bright plucked answer, twice;
+    # unlike any ringtone (no repeated ring) and unlike the short message sounds
+    tr = silence(2.6)
+    for rep, base in ((0, 0.0), (1, 1.15)):
+        for i, n in enumerate(['G5', 'B5', 'D6', 'G6']):
+            place(tr, marimba(hz(n), 0.5) * (0.75 + 0.08 * i), base + i * 0.085)
+        place(tr, pluck(hz('D6' if rep == 0 else 'E6'), 0.7, 0.8) * 0.55, base + 0.42)
+        place(tr, bell(hz('G6'), 0.6) * 0.25, base + 0.42)
+    return tr
+
+
 SOUNDS = {
     'ring-classic': tone_classic, 'ring-marimba': tone_marimba, 'ring-chimes': tone_chimes,
     'ring-oud': tone_oud, 'ring-soft': tone_soft, 'ring-digital': tone_digital,
     'msg-drop': msg_drop, 'msg-ding': msg_ding, 'msg-chime': msg_chime,
+    'game-invite': game_invite,
 }
 
 
@@ -192,7 +206,10 @@ def finish(x):
 def main():
     os.makedirs(OUT, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
+        only = set(sys.argv[1:])                   # names to make again (default: all)
         for name, make in SOUNDS.items():
+            if only and name not in only:
+                continue
             x = finish(make())
             w = os.path.join(tmp, name + '.wav')
             with wave.open(w, 'wb') as f:

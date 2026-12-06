@@ -16,7 +16,9 @@ object Notifier {
     const val RUNNING_ID = 1
     private const val MSG_ID = 2
     private const val CALL_ID = 3
-    private const val CH_RUN = "running"
+    // LOW, as GT-BMS's service: a MIN service notification is folded away and some makers' battery managers then
+    // treat the app as a hidden background one (a channel's importance cannot be raised later: a new channel)
+    private const val CH_RUN = "running-v2"
     // silent channels: the app plays the user's chosen tone itself (and follows silent / vibrate mode)
     private const val CH_MSG = "messages-v2"
     private const val CH_CALL = "calls-v2"
@@ -24,8 +26,8 @@ object Notifier {
 
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        listOf("messages", "calls").forEach { runCatching { nm.deleteNotificationChannel(it) } }   // 1.0's channels made their own sound
-        nm.createNotificationChannel(NotificationChannel(CH_RUN, ctx.getString(R.string.ch_running), NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
+        listOf("messages", "calls", "running").forEach { runCatching { nm.deleteNotificationChannel(it) } }   // 1.0's channels made their own sound; "running" was MIN
+        nm.createNotificationChannel(NotificationChannel(CH_RUN, ctx.getString(R.string.ch_running), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false); setSound(null, null); enableVibration(false) })
         nm.createNotificationChannel(NotificationChannel(CH_MSG, ctx.getString(R.string.ch_messages), NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); enableVibration(false) })
         nm.createNotificationChannel(NotificationChannel(CH_CALL, ctx.getString(R.string.ch_calls), NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(null, null); enableVibration(false); lockscreenVisibility = Notification.VISIBILITY_PUBLIC })
@@ -45,7 +47,8 @@ object Notifier {
             .setContentIntent(openApp(ctx, 1))
             .addAction(0, ctx.getString(R.string.quit), stop)
             .setOngoing(true).setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
     }
 

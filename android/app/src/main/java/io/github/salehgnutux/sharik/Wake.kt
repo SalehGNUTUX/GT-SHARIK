@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
@@ -26,17 +28,28 @@ import android.view.WindowManager
  *  - at power-on and after an update: started again by itself (if the user had not chosen "Quit");
  *  - while the user is in another app, with the "over other apps" permission they gave: a 1-pixel,
  *    transparent, untouchable window. These phones do not freeze an app that has a window on the screen.
+ *    It is put back whenever the service (re)starts without the app on screen: after a reboot, or after the
+ *    system killed the process, there is no activity whose onStop would have put it;
+ *  - each wake-up keeps the alarm's broadcast open for a few seconds (goAsync): while an app is receiving a
+ *    broadcast, Android (and the makers' freezers) count it as running in the foreground, so it is not frozen
+ *    again before it has announced itself, reconnected and received;
+ *  - when the task is swiped away, or the service is destroyed while it should run, an alarm a few seconds
+ *    later starts it again (phones that kill the whole app on a swipe; a force stop still ends everything).
  */
 object Wake {
     private const val EVERY_MS = 60_000L
     private const val HOLD_MS = 20_000L
+    /** how long a wake-up keeps its broadcast open (time to announce, reconnect and receive) */
+    const val RECEIVE_MS = 6_000L
+    /** "back soon": after a swipe or an unexpected stop of the service */
+    const val SOON_MS = 5_000L
 
     private fun pending(ctx: Context) = PendingIntent.getBroadcast(ctx, 41,
         Intent(ctx, WakeReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-    fun schedule(ctx: Context) {
+    fun schedule(ctx: Context, inMs: Long = EVERY_MS) {
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
-        val at = SystemClock.elapsedRealtime() + EVERY_MS
+        val at = SystemClock.elapsedRealtime() + inMs
         val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
         runCatching {
             if (exact) am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending(ctx))
@@ -47,9 +60,14 @@ object Wake {
     fun cancel(ctx: Context) { ctx.getSystemService(AlarmManager::class.java)?.cancel(pending(ctx)) }
 
     private var lock: PowerManager.WakeLock? = null
-    /** Awake for a moment: long enough to announce, reconnect and receive. */
+    @Volatile private var heldUntil = 0L
+    /** Awake for a moment: long enough to announce, reconnect and receive (a hold in progress is only lengthened). */
+    @Synchronized
     fun hold(ctx: Context, ms: Long = HOLD_MS) {
-        val l = lock ?: ctx.getSystemService(PowerManager::class.java)
+        val until = SystemClock.elapsedRealtime() + ms
+        if (until <= heldUntil + ms / 2) return      // held long enough already (and not one binder call per packet)
+        heldUntil = until
+        val l = lock ?: ctx.applicationContext.getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sharik:wake").apply { setReferenceCounted(false) }.also { lock = it }
         runCatching { l.acquire(ms) }
     }
@@ -59,9 +77,19 @@ object Wake {
 
     // ---- the 1-pixel window while Sharik is not on the screen
     private var dot: View? = null
+    /** the app's own screen is shown (between the activity's onStart and onStop) */
+    @Volatile var uiShown = false
+
+    /** The 1-pixel window when Sharik should run and its screen is not shown; none otherwise. */
+    fun ensureVisible(ctx: Context) {
+        val on = !uiShown && running(ctx)
+        if (Looper.myLooper() == Looper.getMainLooper()) keepVisible(ctx, on)
+        else Handler(Looper.getMainLooper()).post { keepVisible(ctx, on) }
+    }
 
     fun keepVisible(ctx: Context, on: Boolean) {
-        val wm = ctx.getSystemService(WindowManager::class.java) ?: return
+        // the application's window manager: the window does not belong to any activity (it outlives them)
+        val wm = ctx.applicationContext.getSystemService(WindowManager::class.java) ?: return
         if (!on) { dot?.let { v -> runCatching { wm.removeView(v) } }; dot = null; return }
         if (dot != null || !Settings.canDrawOverlays(ctx)) return
         val p = WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -82,13 +110,22 @@ class WakeReceiver : BroadcastReceiver() {
         Wake.hold(ctx)
         Wake.schedule(ctx)
         if (Engine.alive()) Engine.pulse() else KeepAliveService.start(ctx)
+        Wake.ensureVisible(ctx)
+        // stay "receiving" for a few seconds: not frozen again before the work is done
+        val done = goAsync()
+        Handler(Looper.getMainLooper()).postDelayed({ runCatching { done.finish() } }, Wake.RECEIVE_MS)
     }
 }
 
 /** Power-on and app update: back by itself, as it was. */
 class BootReceiver : BroadcastReceiver() {
+    companion object {
+        // the fast power-on of some makers (MediaTek-based phones among them) sends these instead of BOOT_COMPLETED
+        private val ACTIONS = setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+            "android.intent.action.QUICKBOOT_POWERON", "com.htc.intent.action.QUICKBOOT_POWERON")
+    }
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        if (intent.action !in ACTIONS) return
         if (!Wake.running(ctx)) return
         KeepAliveService.start(ctx)
         Wake.schedule(ctx)

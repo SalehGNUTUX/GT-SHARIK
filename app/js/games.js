@@ -13,9 +13,9 @@
 //
 // Seats: the rules number the players of a round 0, 1, … ("seats"); s.seats[k] is the index in s.players of
 // whoever sits at seat k. A colour belongs to a seat, so every device shows the same player in the same colour.
-import { GAMES, MULTI } from './game-rules.js';
+import { GAMES, MULTI, peerKnows } from './game-rules.js';
 import { randomId, hex, random, sha256, enc } from './crypto.js';
-import { oddPlan, memMove, MEM_RECALL } from './game-ai.js';
+import { oddPlan, memMove, memSee, memMind, LEVELS } from './game-ai.js';
 
 const ID_RE = /^[0-9a-f]{24}$/, HEX64 = /^[0-9a-f]{64}$/, HEX32 = /^[0-9a-f]{32}$/, PEER_RE = /^[0-9a-f]{32}$/, GRP_RE = /^g:[0-9a-f]{24}$/;
 const INVITE_TIMEOUT = 60000;
@@ -65,8 +65,9 @@ export class Games {
     if (!known(g)) return 'bad';
     if (!this.core.isDirect(peer)) return 'pairFirst';
     if (!this.core.isOnline(peer)) return 'offline';
+    if (!this.knows(peer, g, opts)) return 'old';
     const secret = hex(random(16));
-    const s = this.s = { kind: 'peer', gid: randomId(), peer, players: [this.core.myId, peer], seats: [0, 1], g, o: GAMES[g].options(opts), me: 0, step: 'inviting', secret, score: [0, 0], rounds: 0 };
+    const s = this.s = { kind: 'peer', gid: randomId(), peer, players: [this.core.myId, peer], seats: [0, 1], g, o: this._newer(g, opts, [peer]), me: 0, step: 'inviting', secret, score: [0, 0], rounds: 0 };
     s.timer = setTimeout(() => { if (this.s === s && s.step === 'inviting') { this._send({ t: 'game-end' }); this._finish('noanswer'); } }, INVITE_TIMEOUT);
     this._state();
     this._send({ t: 'game-inv', g, o: s.o, h: hex(await sha256(enc.encode(secret))) });
@@ -151,14 +152,32 @@ export class Games {
     this.emit('emote', { from: this.core.myId, e: i });
   }
 
+  /** Whether the device of contact id has game g (with these options): an older version is never invited to one it lacks. */
+  /** The options, with what only newer devices understand when every one of `ids` has it (matching cards' themed sets). */
+  _newer(g, opts, ids) {
+    const o = GAMES[g].options(opts);
+    if (g !== 'mem') return o;
+    const deck = { ...o, deck: 1 };
+    return ids.every(id => id === 'ai' || id === 'guest' || this.knows(id, g, deck)) ? GAMES[g].options(deck) : o;
+  }
+  knows(id, g, opts) { return peerKnows(g, GAMES[g].options(opts), this.core.peerApp(id), String((this.core.info && this.core.info.version) || '')); }
+
   // ------------------------------------------------------------------ on this device
   /** ai: null for two people taking turns, or a level ('easy' … 'pro') to play the computer. */
   startLocal(g, opts, ai) {
     if (this.s || !known(g)) return 'busy';
-    const s = this.s = { kind: 'local', gid: randomId(), players: [this.core.myId, ai ? 'ai' : 'guest'], seats: [0, 1], g, o: GAMES[g].options(opts), me: 0, ai: ai || null,
+    const s = this.s = { kind: 'local', gid: randomId(), players: [this.core.myId, ai ? 'ai' : 'guest'], seats: [0, 1], g, o: this._newer(g, opts, []), me: 0, ai: ai || null,
       step: 'playing', seed: hex(random(16)), score: [0, 0], rounds: 0 };
     this._round(1);
     return 'ok';
+  }
+
+  /** Playing the computer: another level, from the next move on. */
+  setLevel(level) {
+    const s = this.s;
+    if (!s || s.kind !== 'local' || !s.ai || !LEVELS.includes(level)) return;
+    s.ai = level; this.aiSeq++;
+    this._state(); this._aiMaybe();
   }
 
   _aiMaybe() {
@@ -173,7 +192,7 @@ export class Games {
     };
     if (s.g === 'mem') {
       const reveal = s.st.last && s.st.last.b >= 0 && !s.st.last.match ? 1300 : 0;
-      setTimeout(() => done(memMove(s.st, s.aiMem || new Set())), 700 + reveal + Math.random() * 500);
+      setTimeout(() => done(memMove(s.st, s.aiMem, s.ai)), 700 + reveal + Math.random() * 500);
       return;
     }
     if (s.g === 'odd') {
@@ -182,7 +201,9 @@ export class Games {
       setTimeout(() => done({ i: plan.hit ? q.at : other }), plan.after + (s.st.last ? 1600 : 0));
       return;
     }
-    const wait = mv => setTimeout(() => done(mv), Math.max(0, 500 - (Date.now() - started)));   // never instant: it looks like thinking
+    // never instant: it looks like thinking; at billiards, not before the last shot has rolled to a stop on screen
+    const least = s.g === 'pool' && s.st.last ? s.st.last.ms + 900 : 500;
+    const wait = mv => setTimeout(() => done(mv), Math.max(0, least - (Date.now() - started)));
     this._think(s.g, s.st, s.ai).then(wait, () => done(null));
   }
 
@@ -213,10 +234,12 @@ export class Games {
     if (!known(g)) return 'bad';
     const group = this.core.groups.get(grp);
     if (!group) return 'bad';
-    const online = group.members.filter(id => id !== this.core.myId && this.core.isOnline(id));
-    if (!online.length) return 'offline';
+    const reach = group.members.filter(id => id !== this.core.myId && this.core.isOnline(id));
+    if (!reach.length) return 'offline';
+    const online = reach.filter(id => this.knows(id, g, opts));      // a member on an older version is not invited to a game it lacks
+    if (!online.length) return 'old';
     const secret = hex(random(16));
-    const s = this.s = { kind: 'group', grp, gid: randomId(), host: this.core.myId, players: [this.core.myId], seats: [0], g, o: GAMES[g].options(opts), me: 0, step: 'lobby',
+    const s = this.s = { kind: 'group', grp, gid: randomId(), host: this.core.myId, players: [this.core.myId], seats: [0], g, o: this._newer(g, opts, online), me: 0, step: 'lobby',
       secret, rnds: {}, invited: online, declined: [], score: [0], rounds: 0, gone: [], pend: new Map() };
     this._state();
     const h = hex(await sha256(enc.encode(secret)));
@@ -286,6 +309,8 @@ export class Games {
       s.first = r === 1 ? 0 : s.lastWinner === 0 || s.lastWinner === 1 ? s.lastWinner : 1 - s.first;
     }
     s.st = GAMES[s.g].init(s.o, s.first, s.seed + ':' + r, np);
+    // matching cards against the computer: a new round, new cards; it remembers nothing of the last one
+    if (s.kind === 'local' && s.ai) s.aiMem = memMind();
     s.step = 'playing';
     this._state();
     this._flushPending();
@@ -295,11 +320,8 @@ export class Games {
   _apply(next) {
     const s = this.s;
     s.st = next;
-    // matching cards against the computer: what it saw turned, it may remember
-    if (s.kind === 'local' && s.ai && s.g === 'mem' && next.last) {
-      s.aiMem ||= new Set();
-      for (const i of [next.last.a, next.last.b]) if (i >= 0 && Math.random() < MEM_RECALL[s.ai]) s.aiMem.add(i);
-    }
+    // matching cards against the computer: only what it saw turned (this round), and it forgets as a player does
+    if (s.kind === 'local' && s.ai && s.g === 'mem') memSee(s.aiMem, next, s.ai);
     if (next.over) this._roundOver(next.winner, next.why || 'end'); else { this._state(); this._flushPending(); this._aiMaybe(); }
   }
 

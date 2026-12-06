@@ -118,6 +118,15 @@ export const STR = {
     memberAdded: n => `انضمّ ${n} إلى المجموعة`, memberRemoved: n => `أُخرج ${n} من المجموعة`, memberBanned: n => `حُظر ${n}`,
     shareTitle: 'إرسال عبر «شارك»', shareInBanner: n => n === 1 ? 'عنصر جاهز للإرسال: اختر المحادثة' : `${n} عناصر جاهزة للإرسال: اختر المحادثات`,
     shareSend: n => n ? `أرسل إلى ${n}` : 'أرسل', shareSent: 'أُرسل', shareCancel: 'ألغِ المشاركة', shareText: 'نص', shareNone: 'لا محادثات بعد',
+    // replying, selecting, forwarding, the photo viewer, the app's own confirmation box
+    reply: 'رد', forward: 'إعادة توجيه', forwarded: 'مُعاد توجيهها', select: 'تحديد', selectedN: n => n === 1 ? 'رسالة واحدة محددة' : `${n} رسائل محددة`,
+    replyingTo: n => `رد على ${n}`, shareMsg: 'مشاركة', shareInApp: 'داخل «شارك»', shareInAppSub: 'إلى محادثة أو مجموعة أخرى',
+    shareOutApp: 'خارج التطبيق', shareOutAppSub: 'عبر تطبيق آخر على الهاتف', copyImage: 'نسخ الصورة', copyImageSub: 'ثم ألصقها في أي برنامج',
+    saveCopy: 'حفظ في التنزيلات', saveCopySub: 'نسخة في مجلد التنزيلات › GT-SHARIK', savedCopy: 'حُفظت في مجلد التنزيلات › GT-SHARIK', imageCopied: 'نُسخت الصورة، ألصقها حيث تريد',
+    forwardTitle: 'إعادة التوجيه إلى…', forwardDone: 'أُعيد توجيهها', forwardNoFile: 'هذا الملف لم يعد عند «شارك»، فلا يمكن إعادة توجيهه. أرسله من مجلده.',
+    forwardSome: 'أُعيد توجيه ما أمكن؛ بعض الملفات لم تعد عند «شارك».', nothingToShare: 'لا شيء يمكن مشاركته في المحدد',
+    confirmDelete1: 'حذف هذه الرسالة من هذا الجهاز؟ تبقى عند الآخرين.', confirmDeleteN: n => `حذف ${n} رسائل من هذا الجهاز؟ تبقى عند الآخرين.`,
+    ok: 'موافق', more: 'المزيد', swipeHint: 'اسحب يميناً للرد، ويساراً للمشاركة', inChatAt: (who, when) => `${who} · ${when}`,
   },
   en: {
     brand: 'Sharik', lang: 'العربية', themeDark: 'Dark', themeLight: 'Light',
@@ -228,6 +237,15 @@ export const STR = {
     memberAdded: n => `${n} joined the group`, memberRemoved: n => `${n} was removed from the group`, memberBanned: n => `${n} was banned`,
     shareTitle: 'Send with Sharik', shareInBanner: n => n === 1 ? 'One item ready to send: pick the chat' : `${n} items ready to send: pick the chats`,
     shareSend: n => n ? `Send to ${n}` : 'Send', shareSent: 'Sent', shareCancel: 'Cancel sharing', shareText: 'Text', shareNone: 'No chats yet',
+    // replying, selecting, forwarding, the photo viewer, the app's own confirmation box
+    reply: 'Reply', forward: 'Forward', forwarded: 'Forwarded', select: 'Select', selectedN: n => n === 1 ? '1 selected' : `${n} selected`,
+    replyingTo: n => `Replying to ${n}`, shareMsg: 'Share', shareInApp: 'Inside Sharik', shareInAppSub: 'To another chat or group',
+    shareOutApp: 'Outside the app', shareOutAppSub: 'Through another app on the phone', copyImage: 'Copy the photo', copyImageSub: 'Then paste it in any program',
+    saveCopy: 'Save to Downloads', saveCopySub: 'A copy in Downloads › GT-SHARIK', savedCopy: 'Saved in Downloads › GT-SHARIK', imageCopied: 'Photo copied: paste it anywhere',
+    forwardTitle: 'Forward to…', forwardDone: 'Forwarded', forwardNoFile: 'Sharik no longer has this file, so it cannot be forwarded. Send it from its folder.',
+    forwardSome: 'Forwarded what could be; some files are no longer in Sharik.', nothingToShare: 'Nothing in the selection can be shared',
+    confirmDelete1: 'Delete this message from this device? Others keep it.', confirmDeleteN: n => `Delete ${n} messages from this device? Others keep them.`,
+    ok: 'OK', more: 'More', swipeHint: 'Swipe right to reply, left to share', inChatAt: (who, when) => `${who} · ${when}`,
   },
 };
 

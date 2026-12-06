@@ -3,7 +3,7 @@
 const { GAMES } = await import(new URL('../js/game-rules.js', import.meta.url));
 const { bestMove, movesOf, LEVELS } = await import(new URL('../js/game-ai.js', import.meta.url));
 let fails = 0; const ok = (l, c, x = '') => { if (!c) { fails++; console.log('FAIL', l, x); } };
-const opts = { ttt: [{ size: 3 }, { size: 4 }, { size: 5 }], c4: [{ size: 7 }, { size: 9 }], dots: [{ size: 3 }, { size: 4 }], dama: [{ size: 8 }, { size: 10 }], chess: [{}], rev: [{ size: 6 }, { size: 8 }], man: [{ seeds: 4 }, { seeds: 6 }] };
+const opts = { ttt: [{ size: 3 }, { size: 4 }, { size: 5 }], c4: [{ size: 7 }, { size: 9 }], dots: [{ size: 3 }, { size: 4 }], dama: [{ size: 8 }, { size: 10 }], chess: [{}], rev: [{ size: 6 }, { size: 8 }], man: [{ seeds: 4 }, { seeds: 6 }], mor: [{}], gmk: [{ size: 13 }] };
 const report = {};
 for (const g of Object.keys(opts)) for (const o of opts[g]) for (const level of LEVELS) {
   const games = g === 'chess' ? 1 : 2;

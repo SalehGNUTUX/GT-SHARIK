@@ -20,6 +20,7 @@ import android.util.Log
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -73,6 +74,7 @@ object Engine {
     /** with the screen off: the CPU stays available so the page keeps its connections (a setting, on by default) */
     private var awakeLock: PowerManager.WakeLock? = null
     private const val TICK_MS = 5000L
+    private const val EVENT_HOLD_MS = 5000L
     /** The phone wakes the page every few seconds: with the screen off the page's own timers are slowed to once a minute or less. */
     private val tick = object : Runnable {
         override fun run() {
@@ -148,7 +150,12 @@ object Engine {
     fun ensure(a: Application): WebView {
         web?.let { return it }
         app = a
-        net = LanNet { ev -> main.post { proxy?.postMessage(ev.toString()) } }
+        net = LanNet { ev ->
+            // something arrived (or a device called): the processor stays up until the page has handled it,
+            // even with "stay connected with the screen off" switched off (GT-BMS's short holds)
+            if (ev.optString("ev") != "peer") Wake.hold(a, EVENT_HOLD_MS)
+            main.post { proxy?.postMessage(ev.toString()) }
+        }
         downloads = Downloads(a)
         ringer = Ringer(a)
         holdWifi()
@@ -172,6 +179,15 @@ object Engine {
                 if (req.url.scheme == "https" && req.url.host == DOMAIN && req.url.path?.startsWith("/share/") == true) return ShareIn.serve(app, req.url)
                 if (req.url.scheme == "https" && req.url.host == DOMAIN) return loader.shouldInterceptRequest(req.url)
                 return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
+            /**
+             * The page's process ended (killed by the system to free memory, or crashed). Without this, Android ends
+             * the whole app with it, and on many phones nothing starts it again until the next alarm, if any.
+             * The page is made again at once instead (at most once a minute; otherwise by the next alarm).
+             */
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (view === web) main.post { restartPage() }
+                return true
             }
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                 if (req.url.host == DOMAIN) return false
@@ -210,9 +226,30 @@ object Engine {
         setAwake(awakeWanted())
         main.removeCallbacks(tick); main.postDelayed(tick, TICK_MS)
         holdMulticast()
-        runCatching { a.registerReceiver(screen, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) }) }
+        if (!screenWatched) screenWatched = runCatching { a.registerReceiver(screen, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) }) }.isSuccess
         if (!beat.isAlive) runCatching { beat.start() }
         return w
+    }
+
+    private var screenWatched = false
+    private var lastRestart = 0L
+
+    /** A new page after its process ended: the network and the sounds of the old one are closed first. */
+    private fun restartPage() {
+        val old = web ?: return
+        val act = activity
+        (old.parent as? ViewGroup)?.removeView(old)
+        web = null; proxy = null
+        main.removeCallbacks(tick)
+        runCatching { old.destroy() }
+        runCatching { ringer.stopAll() }
+        runCatching { net.stop() }
+        if (inCall) { inCall = false; Notifier.cancelCall(app); releaseLocks(); act?.setCallMode(false) }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastRestart != 0L && now - lastRestart < 60_000L) return       // again at once: left to the next alarm
+        lastRestart = now
+        ensure(app)
+        if (act != null && !act.isFinishing && !act.isDestroyed) act.setContentView(attach(act))
     }
 
     fun attach(act: MainActivity): WebView {
@@ -316,7 +353,7 @@ object Engine {
                     activity?.setCallMode(inCall)
                     if (o == null) releaseLocks()
                 }
-                "sndPlay" -> { val k = a.optString(0); if (k in KINDS) ringer.play(k, a.optString(1), a.optBoolean(2), a.optBoolean(3)) }
+                "sndPlay" -> { val k = a.optString(0); if (k in KINDS || k == "game") ringer.play(k, a.optString(1), a.optBoolean(2), a.optBoolean(3)) }
                 "sndStop" -> ringer.stop(a.optString(0))
                 "sndSet" -> { val k = a.optString(0); if (k in KINDS || k == "vibrate") ringer.set(k, a.optString(1).take(16)) }
                 "sndPick" -> {
@@ -336,6 +373,17 @@ object Engine {
                     io.execute { call(id) { val u = Share.prepareApk(app); main.post { activity?.share(Share.apkIntent(u, text)) }; "shared" } }
                 }
                 "shareText" -> { activity?.share(Share.textIntent(a.optString(0))); answer(id, "shared") }
+                // a message's photos or files to another app: written to the cache in pieces, then the share sheet
+                "shBegin" -> fileIo.execute { call(id) { Share.outBegin(app); null } }
+                "shOpen" -> fileIo.execute { call(id) { Share.outOpen(app, a.getString(0)) } }
+                "shWrite" -> fileIo.execute { call(id) { Share.outWrite(a.getInt(0), Base64.decode(a.getString(1), Base64.NO_WRAP)); true } }
+                "shSend" -> fileIo.execute { call(id) {
+                    val hs = a.getJSONArray(0).let { j -> List(j.length()) { j.getInt(it) } }
+                    // received files: only ours, in the received folder, checked as for opening them
+                    val rs = a.getJSONArray(1).let { j -> List(j.length()) { j.getString(it) } }.filter { downloads.nameOf(it) != null }.map { Uri.parse(it) }
+                    val i = Share.outIntent(app, hs, rs, a.optString(2), a.optString(3))
+                    main.post { activity?.share(i) }; "shared"
+                } }
                 "focus" -> {}
                 "sharePending" -> answer(id, ShareIn.pending())
                 "shareDone" -> { ShareIn.done(); answer(id, null) }

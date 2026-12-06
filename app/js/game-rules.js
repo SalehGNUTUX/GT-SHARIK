@@ -6,6 +6,9 @@
 // state.over: false while playing; then state.winner is 0, 1, or -1 for a draw.
 // The games and their rules follow Mishkat (GT-MISHKATKIDS) by the same author.
 
+import { MEM_THEMES } from './cards.js';
+import { pool } from './pool.js';
+
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const copy = o => JSON.parse(JSON.stringify(o));
 
@@ -397,16 +400,26 @@ const man = {
 // The cards lie face down, laid out from the seed both devices made together. A turn: turn one card, then another.
 // A pair: it is yours, and you play again. Not a pair: both turn back and the next player plays.
 // The most pairs wins. Every device sees every card turned, as the players do at a real table.
-export const MEM_PICS = 32;                                    // pictures to choose from (cards.js)
+// deck: 1 (since 1.3.6, only between devices that both have it): each round its own themed set of pictures and
+// its own card back, both from the seed. Without it, the 32 pictures of 1.3, exactly as 1.3 lays them out.
+export const MEM_PICS = 32;                                    // the pictures of 1.3 (cards.js)
+export const MEM_BACKS = 6;                                    // card-back designs
 const mem = {
-  options: o => ({ size: [8, 12, 18].includes(o && o.size) ? o.size : 8 }),
+  options: o => ({ size: [8, 12, 18].includes(o && o.size) ? o.size : 8, ...(o && o.deck === 1 ? { deck: 1 } : {}) }),
   init: (o, first, seed, np = 2) => {
-    const pairs = mem.options(o).size, R = rng(String(seed || '') + '/mem/' + pairs);
-    const pool = Array.from({ length: MEM_PICS }, (_, i) => i);
+    const op = mem.options(o), pairs = op.size, R = rng(String(seed || '') + '/mem/' + pairs);
+    let pool = Array.from({ length: MEM_PICS }, (_, i) => i), theme = -1, back = 0;
+    if (op.deck) {
+      // a set of its own (its own generator, so the classic layout above is untouched): a theme, or all mixed
+      const D = rng(String(seed || '') + '/deck');
+      theme = Math.floor(D() * (MEM_THEMES.length + 1));
+      pool = theme < MEM_THEMES.length ? MEM_THEMES[theme].slice() : [...new Set(MEM_THEMES.flat())];
+      back = Math.floor(D() * MEM_BACKS);
+    }
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
     const cards = [...pool.slice(0, pairs), ...pool.slice(0, pairs)];
     for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
-    return { pairs, np, cards, found: Array(cards.length).fill(-1), seen: Array(cards.length).fill(false), open: [], pts: Array(np).fill(0), turn: first, n: 0, over: false, winner: null, last: null };
+    return { pairs, np, cards, theme, back, found: Array(cards.length).fill(-1), seen: Array(cards.length).fill(false), open: [], pts: Array(np).fill(0), turn: first, n: 0, over: false, winner: null, last: null };
   },
   move(s, p, m) {
     if (s.over || p !== s.turn || !m || !int(m.i, 0, s.cards.length - 1) || s.found[m.i] !== -1 || s.open.includes(m.i)) return null;
@@ -424,13 +437,138 @@ const mem = {
   },
 };
 
-export const GAMES = { ttt, c4, dots, dama, chess, odd, rev, man, mem };
+// ------------------------------------------------------------------ nine men's morris (الخربقة)
+// 24 points on three squares joined at their middles. Each player has 9 pieces: first they are placed one by one
+// on empty points, then moved along a line to a next empty point; with only 3 left a player may jump to any empty
+// point ("flying"). Three in a line along a side or a middle line is a mill: the player then removes one of the
+// other's pieces, never one standing in a mill unless all of them do. A move is one message: { t } to place,
+// { f, t } to move, and x, the piece removed, when (and only when) the move closes a mill.
+// Fewer than 3 pieces, or no move, loses. A draw: 50 moves each with nothing removed, or the same position 3 times.
+// Point 8k + j: ring k (0 outer … 2 inner), j going round from the top-left corner (odd j: the middle of a side).
+const MOR_ADJ = Array.from({ length: 24 }, (_, i) => {
+  const k = i >> 3, j = i & 7, out = [8 * k + (j + 1) % 8, 8 * k + (j + 7) % 8];
+  if (j % 2) { if (k > 0) out.push(i - 8); if (k < 2) out.push(i + 8); }
+  return out;
+});
+const MOR_MILLS = [];
+for (let k = 0; k < 3; k++) for (const j of [0, 2, 4, 6]) MOR_MILLS.push([8 * k + j, 8 * k + j + 1, 8 * k + (j + 2) % 8]);
+for (const j of [1, 3, 5, 7]) MOR_MILLS.push([j, 8 + j, 16 + j]);
+const MOR_OF = Array.from({ length: 24 }, (_, i) => MOR_MILLS.filter(m => m.includes(i)));
+const morMill = (b, i, p) => MOR_OF[i].some(m => m.every(x => b[x] === p));
+/** The other's pieces that a mill may remove: those not in a mill, or any if all are. */
+function morTakeable(b, foe) {
+  const all = [], free = [];
+  for (let i = 0; i < 24; i++) if (b[i] === foe) { all.push(i); if (!morMill(b, i, foe)) free.push(i); }
+  return free.length ? free : all;
+}
+/** Every legal move of the player to move, each with its x when it closes a mill. */
+function morMoves(s) {
+  if (s.over) return [];
+  const p = s.turn, b = s.b, out = [], own = b.filter(x => x === p).length;
+  const steps = [];
+  if (s.hand[p] > 0) { for (let t = 0; t < 24; t++) if (b[t] === -1) steps.push([-1, t]); }
+  else for (let f = 0; f < 24; f++) if (b[f] === p) for (const t of own === 3 ? b.keys() : MOR_ADJ[f]) if (b[t] === -1) steps.push([f, t]);
+  for (const [f, t] of steps) {
+    const nb = b.slice(); if (f >= 0) nb[f] = -1; nb[t] = p;
+    const xs = morMill(nb, t, p) ? morTakeable(nb, 1 - p) : [];
+    const base = f >= 0 ? { f, t } : { t };
+    if (xs.length) for (const x of xs) out.push({ ...base, x }); else out.push(base);
+  }
+  return out;
+}
+const morKey = s => s.b.map(x => x + 1).join('') + s.turn;
+const MOR_QUIET = 100;
+const mor = {
+  options: () => ({}),
+  init: (o, first) => ({ b: Array(24).fill(-1), hand: [9, 9], turn: first, quiet: 0, seen: {}, n: 0, over: false, winner: null, why: null, last: null }),
+  adj: MOR_ADJ, mills: MOR_MILLS,
+  moves: s => morMoves(s),
+  /** Pieces of player p on the board. */
+  count: (s, p) => s.b.filter(x => x === p).length,
+  move(s, p, m) {
+    if (s.over || p !== s.turn || !m || typeof m !== 'object' || !int(m.t, 0, 23)) return null;
+    if (m.f !== undefined && !int(m.f, 0, 23)) return null;
+    if (m.x !== undefined && !int(m.x, 0, 23)) return null;
+    // the move must be one of the legal ones, exactly: no field more, none missing
+    const ok = morMoves(s).some(v => v.t === m.t && v.f === m.f && v.x === m.x);
+    if (!ok) return null;
+    return morApply(s, m);
+  },
+};
+function morApply(s, m) {
+  const p = s.turn, foe = 1 - p, b = s.b.slice(), hand = s.hand.slice();
+  if (m.f !== undefined) b[m.f] = -1; else hand[p]--;
+  b[m.t] = p;
+  if (m.x !== undefined) b[m.x] = -1;
+  const n = { ...s, b, hand, turn: foe, n: s.n + 1, last: { f: m.f === undefined ? -1 : m.f, t: m.t, x: m.x === undefined ? -1 : m.x } };
+  const moving = !hand[0] && !hand[1];
+  n.quiet = m.x !== undefined || !moving ? 0 : s.quiet + 1;
+  const left = b.filter(x => x === foe).length + hand[foe];
+  if (left < 3) return Object.assign(n, { over: true, winner: p, why: 'few' });
+  if (!morMoves(n).length) return Object.assign(n, { over: true, winner: p, why: 'blocked' });
+  if (moving) {
+    n.seen = { ...s.seen };
+    const key = morKey(n);
+    n.seen[key] = (n.seen[key] || 0) + 1;
+    if (n.seen[key] >= 3) return Object.assign(n, { over: true, winner: -1, why: 'repeat' });
+  }
+  if (n.quiet >= MOR_QUIET) Object.assign(n, { over: true, winner: -1, why: 'fifty' });
+  return n;
+}
+
+// ------------------------------------------------------------------ gomoku (five in a row) on 15×15 or 13×13
+// Free-style: stones are placed in turn on empty points; five or more of one colour in a line (across, down or
+// diagonal) wins. No other rule; a full board is a draw. A move is { r, c }.
+const gmk = {
+  options: o => ({ size: [15, 13].includes(o && o.size) ? o.size : 15 }),
+  init: (o, first) => { const N = gmk.options(o).size; return { N, b: Array(N * N).fill(-1), turn: first, n: 0, over: false, winner: null, line: null, last: -1 }; },
+  move(s, p, m) {
+    const N = s.N;
+    if (s.over || p !== s.turn || !m || !int(m.r, 0, N - 1) || !int(m.c, 0, N - 1)) return null;
+    const i = m.r * N + m.c;
+    if (s.b[i] !== -1) return null;
+    const b = s.b.slice(); b[i] = p;
+    const n = { ...s, b, n: s.n + 1, last: i, turn: 1 - p };
+    const line = gmkLine(b, N, i);
+    if (line) return Object.assign(n, { over: true, winner: p, line, turn: p });
+    if (n.n === N * N) Object.assign(n, { over: true, winner: -1 });
+    return n;
+  },
+};
+/** The line of five or more through point i (all of it), or null. */
+function gmkLine(b, N, i) {
+  const p = b[i], r = Math.floor(i / N), c = i % N;
+  for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+    const line = [i];
+    for (const k of [1, -1]) {
+      let rr = r + dr * k, cc = c + dc * k;
+      while (rr >= 0 && rr < N && cc >= 0 && cc < N && b[rr * N + cc] === p) { line.push(rr * N + cc); rr += dr * k; cc += dc * k; }
+    }
+    if (line.length >= 5) return line.sort((a, b) => a - b);
+  }
+  return null;
+}
+
+export const GAMES = { ttt, c4, dots, dama, chess, odd, rev, man, mem, mor, gmk, pool };
 /** Games more than two can play at once (in a group); the others are played two at a time, in turns. */
 export const MULTI = new Set(['dots', 'odd', 'mem']);
 /** What version 1.2 knows: a device that has not said it knows more is only offered these, at these sizes. */
 export const LEGACY = { ttt: o => o.size === 3, c4: o => o.size === 7, dots: () => true, dama: o => o.size === 8, chess: () => true, odd: () => true };
+/** Games added later, with the first version that has them: a device on an older version is never offered them. */
+export const SINCE = { mor: '1.3.6', gmk: '1.3.6', pool: '1.3.6', 'mem:deck': '1.3.6' };   // 'mem:deck': matching cards' themed sets
+const verCmp = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
+/**
+ * Whether a device running version `peer` ('' for 1.2, which does not say) knows game g with options o.
+ * A device as new as this one (`mine`) knows everything this one knows, even before the version is raised.
+ */
+export function peerKnows(g, o, peer, mine = '') {
+  if (!Object.hasOwn(GAMES, g)) return false;
+  if (!peer) return !!LEGACY[g] && LEGACY[g](GAMES[g].options(o));
+  const k = g === 'mem' && o && o.deck ? 'mem:deck' : g;
+  return !SINCE[k] || verCmp(peer, SINCE[k]) >= 0 || (!!mine && verCmp(peer, mine) >= 0);
+}
 /** Inside parts for the computer player (game-ai.js). */
-export const INNER = { linesOf, rvFlips, rvMoves, dmJumps, dmSteps, chLegal: (s, i) => chLegal(s, i), chApply: (s, f, mv, pr) => chApply(s, f, mv, pr), chInCheck: (b, p) => chInCheck(b, p), topOf };
+export const INNER = { linesOf, rvFlips, rvMoves, dmJumps, dmSteps, morMoves, morApply, morMill, gmkLine, chLegal: (s, i) => chLegal(s, i), chApply: (s, f, mv, pr) => chApply(s, f, mv, pr), chInCheck: (b, p) => chInCheck(b, p), topOf };
 export const GAME_IDS = Object.keys(GAMES);
 export const C4 = { W: C4_W, H: C4_H };
 export const DAMA_N = DM;

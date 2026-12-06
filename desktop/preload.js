@@ -49,5 +49,6 @@ contextBridge.exposeInMainWorld('sharikNative', {
   share: {
     installer: () => ipcRenderer.invoke('share:installer'),
     text: t => ipcRenderer.invoke('share:text', String(t).slice(0, 4000)),
+    image: bytes => ipcRenderer.invoke('share:image', bytes),
   },
 });

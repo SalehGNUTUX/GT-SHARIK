@@ -33,7 +33,23 @@ class KeepAliveService : Service() {
         else startForeground(Notifier.RUNNING_ID, n)
         Engine.ensure(application as Application)
         Wake.setRunning(this, true); Wake.schedule(this)
+        // started without the app on screen (reboot, alarm, restart by the system): the 1-pixel window now
+        Wake.ensureVisible(this)
         return START_STICKY
+    }
+
+    /** Swiped away from the recent apps: some phones kill the whole app a moment later. Back in a few seconds then. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (!Wake.running(this)) return
+        Wake.schedule(this, Wake.SOON_MS)
+        Wake.ensureVisible(this)
+    }
+
+    /** Stopped by the system while it should run (not by "Quit"): started again by the alarm in a few seconds. */
+    override fun onDestroy() {
+        if (Wake.running(this)) Wake.schedule(this, Wake.SOON_MS)
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

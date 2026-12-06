@@ -85,7 +85,7 @@ async function boot() {
   calls = new Calls(core);
   gcalls = new GroupCalls(core);
   games = new Games(core);
-  gui = initGameUi({ core, games, h, icon, avatar, toast, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), inCall: () => !!((calls && calls.call) || (gcalls && gcalls.call)) });
+  gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), inCall: () => !!((calls && calls.call) || (gcalls && gcalls.call)) });
   if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
@@ -101,7 +101,12 @@ function wire() {
   core.on('nearby', () => { renderList(); if (ui.dialog === 'add') renderAddList(); });
   core.on('presence', id => { renderList(); if (ui.chat === id) { renderHead(); renderComposer(); } });
   core.on('message', (m, notify) => onMessage(m, notify));
-  core.on('deleted', m => { const el = document.getElementById('m-' + m.id); if (el) el.remove(); renderList(); });
+  core.on('deleted', m => {
+    const el = document.getElementById('m-' + m.id); if (el) el.remove();
+    for (const v of document.querySelectorAll('.viewer')) if (v.dataset.mid === m.id) v.remove();
+    if (ui.sel && ui.sel.delete(m.id)) { if (ui.sel.size) renderHead(); else exitSelect(); }
+    renderList();
+  });
   core.on('cleared', chat => { if (ui.chat === chat) renderMessages(); renderList(); });
   core.on('unread', () => { renderList(); updateTitle(); });
   core.on('progress', (id, p) => { const el = document.querySelector(`#m-${id} .prog i`); if (el) el.style.width = Math.round(p * 100) + '%'; });
@@ -158,9 +163,11 @@ function wire() {
   document.addEventListener('click', () => closeMenu());
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
-    const lb = $('.lightbox');
-    if (!ui.dialog && !$('#menu') && !lb) { gui.back(); return; }   // nothing else open: make the game window small
-    closeMenu(); closeDialog(); if (lb) lb.remove();
+    if (closeTopLayer()) return;
+    if ($('#menu')) { closeMenu(); return; }
+    if (ui.dialog) { closeDialog(); return; }
+    if (ui.sel) { exitSelect(); return; }
+    gui.back();                                                     // nothing else open: make the game window small
   });
 }
 
@@ -320,7 +327,9 @@ function renderWelcome() {
 
 function openChat(id) {
   if (!core.contacts.has(id) && !core.groups.has(id)) { ui.chat = null; renderWelcome(); $('#app').classList.remove('chatting'); return; }
+  if (ui.chat !== id) { ui.sel = null; ui.reply = null; }
   ui.chat = id;
+  ui.msgMap = new Map();
   for (const u of ui.urls.values()) URL.revokeObjectURL(u);
   ui.urls.clear();
   $('#app').classList.add('chatting');
@@ -335,8 +344,9 @@ function openChat(id) {
 
 // the phone's Back key: close a menu, dialog, photo or the open chat first (true = handled)
 window.__sharikBack = () => {
-  const lb = $('.lightbox'); if (lb) { lb.remove(); return true; }
+  if (closeTopLayer()) return true;
   if ($('#menu')) { closeMenu(); return true; }
+  if (ui.sel) { exitSelect(); return true; }
   if (ui.dialog === 'settings' && ui.setSec) { settingsDialog(); return true; }
   if (ui.dialog) { if (ui.dialog === 'pair') core.cancelPairing(); closeDialog(); return true; }
   if (gui && gui.back()) return true;
@@ -344,10 +354,12 @@ window.__sharikBack = () => {
   return false;
 };
 
-function closeChat() { ui.chat = null; $('#app').classList.remove('chatting'); renderWelcome(); renderList(); }
+function closeChat() { ui.sel = null; ui.reply = null; ui.chat = null; $('#app').classList.remove('chatting'); renderWelcome(); renderList(); }
 
 function renderHead() {
   const id = ui.chat, el = $('#head'); if (!el) return;
+  if (ui.sel) { renderSelBar(el); return; }
+  el.classList.remove('selbar');
   const g = core.groups.get(id), c = core.contacts.get(id);
   const direct = !g && core.isDirect(id);
   let status;
@@ -398,10 +410,9 @@ function msgNodes(m, prev) {
   const wrap = h('div', { class: `msg ${mine ? 'out' : 'in'}${first ? ' first' : ''}`, id: 'm-' + m.id, 'data-from': m.from });
   if (!mine && first && m.chat.startsWith('g:')) wrap.append(h('div', { class: 'sender', text: core.displayName(m.from) }));
   wrap.append(bubble(m, mine));
-  wrap.addEventListener('contextmenu', e => { e.preventDefault(); msgMenu(e, m); });
-  let pressTimer;
-  wrap.addEventListener('touchstart', e => { pressTimer = setTimeout(() => msgMenu(e.touches[0], m), 550); }, { passive: true });
-  wrap.addEventListener('touchend', () => clearTimeout(pressTimer));
+  if (ui.msgMap) ui.msgMap.set(m.id, m);
+  if (ui.sel && ui.sel.has(m.id)) wrap.classList.add('sel');
+  msgGestures(wrap, m);
   out.push(wrap);
   return out;
 }
@@ -422,12 +433,14 @@ function stateIcon(m) {
 
 function bubble(m, mine) {
   const b = h('div', { class: 'bubble' });
-  const emo = m.kind === 'text' && onlyEmojis(m.text);
+  if (m.fw) b.append(h('div', { class: 'fwd' }, icon('forward'), t('forwarded')));
+  if (m.re) b.append(quoteBox(m.re));
+  const emo = m.kind === 'text' && !m.re && !m.fw && onlyEmojis(m.text);   // the list of emojis, or false
   if (emo) { b.classList.add('emoonly'); b.append(bigEmojis(h, emo)); }
   else if (m.kind === 'text') b.append(h('div', { class: 'text', dir: 'auto', text: m.text }));
   else if (m.kind === 'image' && (m.state !== 'receiving' && m.state !== 'failed' && m.state !== 'cancelled' || mine)) {
     b.classList.add('media');
-    const img = h('img', { class: 'photo', alt: m.file.name, onclick: () => lightbox(img.src) });
+    const img = h('img', { class: 'photo', alt: m.file.name, onclick: () => { if (img.src) viewer(m, img.src); } });
     blobUrl(m.id).then(u => { if (u) img.src = u; });
     b.append(img);
     if (m.state === 'sending' || m.state === 'receiving') b.append(h('div', { class: 'prog' }, h('i')));
@@ -528,6 +541,7 @@ function sysText(m) {
 function onMessage(m, notify) {
   if (m.kind === 'voice' && m.state === 'unread') gui.voiceIn(m);      // heard from inside a game too
   if (ui.chat === m.chat) {
+    if (ui.msgMap) ui.msgMap.set(m.id, m);
     const el = $('#msgs');
     const old = document.getElementById('m-' + m.id);
     if (old) {
@@ -568,6 +582,7 @@ function renderComposer() {
     const may = core.canPost(id);
     if (!may.ok && may.why !== 'slow') { el.append(h('div', { class: 'notice', id: 'nopost', text: refusedText(may) })); return; }
   }
+  if (ui.reply && ui.reply.chat === id) el.append(replyBar());
   if (ui.rec) return renderRecording(el);
   const ta = h('textarea', { rows: 1, placeholder: t('writeMsg'), dir: 'auto', maxlength: 8000 });
   ta.value = ui.drafts && ui.drafts[id] || '';
@@ -578,7 +593,7 @@ function renderComposer() {
     action.replaceChildren(icon(hasText ? 'send' : 'mic'));
     action.title = hasText ? t('send') : t('record');
   };
-  const send = () => { const v = ta.value; if (!v.trim()) return; ta.value = ''; (ui.drafts ||= {})[id] = ''; autosize(); setAction(); core.sendText(id, v); };
+  const send = () => { const v = ta.value; if (!v.trim()) return; ta.value = ''; (ui.drafts ||= {})[id] = ''; autosize(); setAction(); core.sendText(id, v, takeReply(id)); };
   const autosize = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
   ta.addEventListener('input', () => { (ui.drafts ||= {})[id] = ta.value; autosize(); setAction(); if (ta.value) core.typing(id); });
   ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
@@ -632,8 +647,7 @@ async function takeShare() {
 function shareDialog() {
   const sh = ui.share; if (!sh) return;
   const chosen = new Set();
-  const chats = [...core.contacts.values()].filter(c => !c.needsRepair && core.isDirect(c.id)).map(c => ({ id: c.id, name: c.nick || c.name }))
-    .concat([...core.groups.values()].filter(g => !g.closed && !g.removed && core.canPost(g.id).ok).map(g => ({ id: g.id, name: g.name })));
+  const chats = chatTargets();
   const send = h('button', { class: 'btn primary', id: 'sharesend', disabled: true, onclick: async () => {
     const list = [...chosen], s = ui.share; ui.share = null; closeDialog(); renderList();
     for (const id of list) {
@@ -646,10 +660,7 @@ function shareDialog() {
     toast(t('shareSent'));
     if (list.length === 1) openChat(list[0]);
   } }, icon('send'), t('shareSend', 0));
-  const rows = chats.map(c => h('label', { class: 'pick' }, h('input', { type: 'checkbox', value: c.id, onchange: e => {
-    if (e.target.checked) chosen.add(c.id); else chosen.delete(c.id);
-    send.disabled = !chosen.size; send.lastChild.textContent = t('shareSend', chosen.size);
-  } }), avatar(c.id, 'sm'), h('span', { dir: 'auto', text: c.name }), core.isOnline(c.id) || c.id.startsWith('g:') ? null : h('small', { class: 'muted', text: t('offline') })));
+  const rows = pickRows(chats, chosen, () => { send.disabled = !chosen.size; send.lastChild.textContent = t('shareSend', chosen.size); });
   const what = h('div', { class: 'sharewhat' }, sh.items.map(f => h('div', { class: 'sharefile' }, icon(/^image\//.test(f.type) ? 'image' : 'file'), h('span', { dir: 'auto', text: f.name }), h('small', { text: size(f.size) }))),
     sh.text ? h('div', { class: 'sharefile' }, icon('comments'), h('span', { dir: 'auto', text: sh.text.slice(0, 200) })) : null);
   dialog('share', t('shareTitle'), [what, h('div', { class: 'section' }, rows.length ? rows : h('p', { class: 'muted', text: t('shareNone') }))],
@@ -663,9 +674,11 @@ function refusedText(may) {
 }
 
 function sendFiles(files) {
+  let meta = takeReply(ui.chat);                                  // a reply: on the first of them
   for (const f of files) {
     const kind = /^image\/(jpeg|png|webp|gif)$/.test(f.type) ? 'image' : 'file';
-    core.sendFile(ui.chat, f, kind, f.name);
+    core.sendFile(ui.chat, f, kind, f.name, {}, meta);
+    meta = {};
   }
 }
 
@@ -687,7 +700,7 @@ function stopRecording(send) {
   r.rec.onstop = () => {
     r.stream.getTracks().forEach(x => x.stop());
     const dur = Math.round((Date.now() - r.started) / 1000);
-    if (send && dur >= 1) core.sendFile(r.chat, new Blob(r.parts, { type: 'audio/webm' }), 'voice', `voice-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.webm`, { dur });
+    if (send && dur >= 1) core.sendFile(r.chat, new Blob(r.parts, { type: 'audio/webm' }), 'voice', `voice-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.webm`, { dur }, takeReply(r.chat));
   };
   r.rec.stop();
   renderComposer();
@@ -703,16 +716,15 @@ function renderRecording(el) {
 function msgMenu(e, m) {
   closeMenu();
   const items = [];
+  if (canReply(m)) items.push(['reply', t('reply'), () => startReply(m)]);
   if (m.kind === 'text') items.push(['copy', t('copy'), () => { navigator.clipboard.writeText(m.text).then(() => toast(t('copied'))); }]);
+  if (shareable(m)) items.push(['forward', t('forward'), () => forwardDialog([m])], ['share', t('shareMsg'), () => shareSheet([m])]);
+  if (!ui.sel) items.push(['selectAll', t('select'), () => enterSelect(m)]);
   if (m.file && m.file.path) items.push(['folder', t('showFolder'), () => native.files.show(m.file.path)]);
   if (m.from === core.myId && m.state === 'failed') items.push(['refresh', t('retry'), () => core.retry(m.id)]);
   if (m.state === 'sending' || m.state === 'receiving') items.push(['close', t('cancel'), () => core.cancelTransfer(m.id)]);
-  items.push(['trash', t('delete'), () => core.deleteForMe(m.id), 'danger']);
-  const menu = h('div', { class: 'menu', id: 'menu' }, items.map(([ic, label, fn, cls]) => h('button', { class: cls || '', onclick: ev => { ev.stopPropagation(); closeMenu(); fn(); } }, icon(ic), label)));
-  document.body.append(menu);
-  const r = menu.getBoundingClientRect();
-  menu.style.left = Math.min(e.clientX, innerWidth - r.width - 8) + 'px';
-  menu.style.top = Math.min(e.clientY, innerHeight - r.height - 8) + 'px';
+  items.push(['trash', t('delete'), async () => { if (await ask(t('confirmDelete1'), { ok: t('delete'), danger: true })) core.deleteForMe(m.id); }, 'danger']);
+  popMenu(e.clientX, e.clientY, items);
 }
 function closeMenu() { const m = $('#menu'); if (m) m.remove(); }
 
@@ -721,7 +733,359 @@ function toast(text) {
   $('#toasts').append(el);
   setTimeout(() => el.remove(), 3500);
 }
-function lightbox(src) { if (!src) return; document.body.append(h('div', { class: 'lightbox', onclick: e => e.currentTarget.remove() }, h('img', { src, alt: '' }))); }
+
+// ------------------------------------------------------------------ layers: the photo viewer, sheets, the confirmation box
+// Above everything else; the Back key and Escape close the top one.
+function layer(el, onClose) { el.classList.add('layer'); el.__close = onClose || (() => el.remove()); document.body.append(el); return el; }
+function closeTopLayer() { const all = document.querySelectorAll('.layer'); const top = all[all.length - 1]; if (!top) return false; closeMenu(); top.__close(); return true; }
+
+/** A yes / no question in the app's own design (never the browser's box). */
+function ask(text, { ok = t('ok'), danger = false } = {}) {
+  return new Promise(res => {
+    closeMenu();
+    let lay = null;
+    const done = v => { if (!lay || !lay.isConnected) return; lay.remove(); res(v); };
+    const okBtn = h('button', { class: 'btn ' + (danger ? 'dangerfill' : 'primary'), id: 'cfmok', onclick: () => done(true) }, ok);
+    lay = layer(h('div', { class: 'overlay askov', onclick: e => { if (e.target === e.currentTarget) done(false); } },
+      h('div', { class: 'dialog ask', role: 'alertdialog', 'aria-modal': 'true' },
+        h('div', { class: 'content' }, h('p', { dir: 'auto', text })),
+        h('footer', {}, h('button', { class: 'btn', id: 'cfmno', onclick: () => done(false) }, t('cancel')), okBtn))), () => done(false));
+    okBtn.focus();
+  });
+}
+
+/** Choices that slide up from the bottom on a phone (a card in the middle on a wide screen). items: [icon, label, sub, fn, id] */
+function sheet(title, items) {
+  let lay = null;
+  const close = () => lay.remove();
+  lay = layer(h('div', { class: 'overlay sheetov', onclick: e => { if (e.target === e.currentTarget) close(); } },
+    h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' },
+      h('header', {}, h('b', { text: title }), h('button', { class: 'iconbtn', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close'))),
+      items.filter(Boolean).map(([ic, label, sub, fn, id]) => h('button', { class: 'sheetrow', id, onclick: () => { close(); fn(); } },
+        h('span', { class: 'si' }, icon(ic)), h('span', { class: 'st' }, h('b', { text: label }), sub ? h('small', { text: sub }) : null))))));
+}
+
+function popMenu(x, y, items) {
+  closeMenu();
+  const menu = h('div', { class: 'menu', id: 'menu' }, items.map(([ic, label, fn, cls]) => h('button', { class: cls || '', onclick: ev => { ev.stopPropagation(); closeMenu(); fn(); } }, icon(ic), label)));
+  document.body.append(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
+}
+
+// ------------------------------------------------------------------ replying
+const whoName = id => id === core.myId ? t('you') : core.displayName(id);
+const REPLYABLE = new Set(['text', 'image', 'voice', 'file']);
+function canCompose(id) {
+  if (core.groups.has(id)) { const may = core.canPost(id); return may.ok || may.why === 'slow'; }
+  const c = core.contacts.get(id);
+  return !!c && !c.needsRepair && core.isDirect(id);
+}
+function canReply(m) { return REPLYABLE.has(m.kind) && m.chat === ui.chat && canCompose(m.chat); }
+function startReply(m) {
+  const re = core.quote(m); if (!re) return;
+  exitSelect();
+  ui.reply = { chat: m.chat, re };
+  renderComposer();
+  const ta = $('#composer textarea'); if (ta) ta.focus();
+}
+/** What the next message carries: the reply being written, used once. */
+function takeReply(chat) {
+  if (!ui.reply || ui.reply.chat !== chat) return {};
+  const re = ui.reply.re; ui.reply = null;
+  const bar = $('#replybar'); if (bar) bar.remove();
+  return { re };
+}
+function quoteBox(re) {
+  const k = { image: 'image', voice: 'mic', file: 'file' }[re.kind];
+  const body = re.kind === 'text' ? re.text : re.kind === 'image' ? t('photo') : re.kind === 'voice' ? t('voiceMsg') : (re.text || t('file'));
+  const q = h('div', { class: 'quote', onclick: () => jumpTo(re.id) },
+    h('div', { class: 'qt' }, h('b', { dir: 'auto', text: whoName(re.from) }), h('span', { dir: 'auto' }, k ? icon(k) : null, String(body).split('\n')[0].slice(0, 160))));
+  if (re.kind === 'image') blobUrl(re.id).then(u => { if (u) q.append(h('img', { class: 'qimg', src: u, alt: '' })); });
+  return q;
+}
+function replyBar() {
+  return h('div', { class: 'replybar', id: 'replybar' }, icon('reply'), quoteBox(ui.reply.re),
+    h('button', { class: 'iconbtn', id: 'replyclose', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => { ui.reply = null; renderComposer(); } }, icon('close')));
+}
+function jumpTo(id) {
+  const el = document.getElementById('m-' + id); if (!el) return;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+}
+
+// ------------------------------------------------------------------ touch and mouse on a message
+// Phone: a long press selects; swiping right replies, left shares. Computer: the right button opens the menu;
+// Ctrl + click selects. While selecting, a tap picks the message instead of what it would otherwise do.
+function msgGestures(wrap, m) {
+  let press = null, fired = false, sx = 0, sy = 0, dx = 0, mode = null, hint = null, pressAt = 0;
+  const longPress = () => {
+    clearTimeout(press); press = null;
+    if (fired) return;
+    fired = true; mode = 'press'; pressAt = Date.now();
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
+    toggleSel(m);
+  };
+  wrap.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if (Date.now() - pressAt < 900) return;                     // the phone's own long press, already handled
+    if (press !== null || mode) { longPress(); return; }        // a long press the phone reports first
+    if (ui.sel) toggleSel(m); else msgMenu(e, m);
+  });
+  wrap.addEventListener('click', e => {
+    if (Date.now() - pressAt < 900) { e.preventDefault(); e.stopPropagation(); return; }
+    if (!ui.sel && !(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault(); e.stopPropagation();
+    toggleSel(m);
+  }, true);
+  wrap.addEventListener('touchstart', e => {
+    clearTimeout(press); press = null;
+    if (e.touches.length !== 1) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; mode = null; fired = false;
+    press = setTimeout(longPress, 500);
+  }, { passive: true });
+  wrap.addEventListener('touchmove', e => {
+    if (e.touches.length !== 1 || mode === 'press') return;
+    const x = e.touches[0].clientX - sx, y = e.touches[0].clientY - sy;
+    if (!mode) {
+      if (Math.abs(x) < 10 && Math.abs(y) < 10) return;
+      clearTimeout(press); press = null;
+      mode = !ui.sel && Math.abs(x) > Math.abs(y) * 1.4 ? 'swipe' : 'scroll';
+      if (mode === 'swipe') { hint = h('span', { class: 'swipehint' }); wrap.append(hint); }
+    }
+    if (mode !== 'swipe') return;
+    dx = Math.max(-90, Math.min(90, x));
+    wrap.style.transform = `translateX(${dx}px)`;
+    hint.replaceChildren(icon(dx > 0 ? 'reply' : 'share'));
+    hint.className = 'swipehint ' + (dx > 0 ? 'l' : 'r') + (Math.abs(dx) > 56 ? ' on' : '');
+  }, { passive: true });
+  const end = () => {
+    clearTimeout(press); press = null;
+    if (mode === 'swipe') {
+      wrap.style.transition = 'transform .18s'; wrap.style.transform = '';
+      setTimeout(() => { wrap.style.transition = ''; }, 200);
+      if (hint) { hint.remove(); hint = null; }
+      if (dx > 56) { if (canReply(m)) startReply(m); }
+      else if (dx < -56) { if (shareable(m)) shareSheet([m]); }
+    }
+    mode = null;
+  };
+  wrap.addEventListener('touchend', end);
+  wrap.addEventListener('touchcancel', end);
+}
+
+// ------------------------------------------------------------------ selecting several messages
+function enterSelect(m) { closeMenu(); ui.sel = new Set([m.id]); markSel(); renderHead(); }
+function exitSelect() { if (!ui.sel) return; ui.sel = null; markSel(); renderHead(); }
+function toggleSel(m) {
+  if (!ui.sel) { enterSelect(m); return; }
+  if (ui.sel.has(m.id)) ui.sel.delete(m.id); else ui.sel.add(m.id);
+  if (!ui.sel.size) { exitSelect(); return; }
+  markSel(); renderHead();
+}
+function markSel() {
+  const box = $('#msgs'); if (!box) return;
+  box.classList.toggle('selecting', !!ui.sel);
+  for (const el of box.querySelectorAll('.msg')) el.classList.toggle('sel', !!ui.sel && ui.sel.has(el.id.slice(2)));
+}
+function selMsgs() { return [...(ui.sel || [])].map(id => ui.msgMap && ui.msgMap.get(id)).filter(Boolean).sort((a, b) => a.ts - b.ts); }
+function renderSelBar(el) {
+  const list = selMsgs(), one = list.length === 1 ? list[0] : null;
+  const texts = list.length > 0 && list.every(m => m.kind === 'text'), canShare = list.some(shareable);
+  const btn = (ic, title, fn, id, cls) => h('button', { class: 'iconbtn' + (cls ? ' ' + cls : ''), id, title, 'aria-label': title, onclick: fn }, icon(ic));
+  el.classList.add('selbar');
+  put(clear(el),
+    h('div', { class: 'hwho' }, btn('close', t('cancel'), exitSelect, 'selclose'), h('b', { class: 'selcount', id: 'selcount', text: t('selectedN', list.length) })),
+    h('div', { class: 'hacts' },
+      one && canReply(one) ? btn('reply', t('reply'), () => startReply(one), 'selreply') : null,
+      texts ? btn('copy', t('copy'), () => copyMsgs(list), 'selcopy') : null,
+      canShare ? btn('forward', t('forward'), () => forwardDialog(list), 'selfwd') : null,
+      canShare ? btn('share', t('shareMsg'), () => shareSheet(list), 'selshare') : null,
+      btn('trash', t('delete'), () => deleteMsgs(list), 'seldel', 'danger'),
+      one ? btn('dots', t('more'), e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); msgMenu({ clientX: r.left, clientY: r.bottom + 4 }, one); }, 'selmore') : null));
+}
+function copyMsgs(list) {
+  const text = list.length === 1 ? list[0].text : list.map(m => `[${time(m.ts)}] ${whoName(m.from)}: ${m.text}`).join('\n');
+  navigator.clipboard.writeText(text).then(() => toast(t('copied')), () => toast(t('shareFailed')));
+  exitSelect();
+}
+async function deleteMsgs(list) {
+  if (!list.length) return;
+  if (!await ask(list.length === 1 ? t('confirmDelete1') : t('confirmDeleteN', list.length), { ok: t('delete'), danger: true })) return;
+  exitSelect();
+  for (const m of list) await core.deleteForMe(m.id);
+}
+
+// ------------------------------------------------------------------ forwarding and sharing
+/** Messages that can be passed on: text, and photos / voice / files that are complete. */
+function shareable(m) {
+  if (m.kind === 'text') return true;
+  if (!m.file || !['image', 'voice', 'file'].includes(m.kind)) return false;
+  return !['receiving', 'failed', 'cancelled'].includes(m.state);
+}
+async function msgBlob(m) { return (m.file && m.file.inApp ? await S.blobs.get(m.id) : null) || core.outFiles.get(m.id) || null; }
+/** Chats one can write to now: contacts added with the code, and groups that accept my messages. */
+function chatTargets() {
+  return [...core.contacts.values()].filter(c => !c.needsRepair && core.isDirect(c.id)).map(c => ({ id: c.id, name: c.nick || c.name }))
+    .concat([...core.groups.values()].filter(g => !g.closed && !g.removed && core.canPost(g.id).ok).map(g => ({ id: g.id, name: g.name })));
+}
+function pickRows(chats, chosen, onChange) {
+  return chats.map(c => h('label', { class: 'pick' }, h('input', { type: 'checkbox', value: c.id, onchange: e => {
+    if (e.target.checked) chosen.add(c.id); else chosen.delete(c.id);
+    onChange();
+  } }), avatar(c.id, 'sm'), h('span', { dir: 'auto', text: c.name }), core.isOnline(c.id) || c.id.startsWith('g:') ? null : h('small', { class: 'muted', text: t('offline') })));
+}
+function msgLine(m) {
+  const k = { image: 'image', voice: 'mic', file: 'file', text: 'comments' }[m.kind] || 'file';
+  const what = m.kind === 'text' ? m.text.split('\n')[0].slice(0, 120) : m.kind === 'image' ? t('photo') : m.kind === 'voice' ? t('voiceMsg') : m.file.name;
+  return h('div', { class: 'sharefile' }, icon(k), h('span', { dir: 'auto', text: what }), m.file ? h('small', { text: size(m.file.size || 0) }) : null);
+}
+function forwardDialog(list) {
+  list = list.filter(shareable);
+  if (!list.length) { toast(t('nothingToShare')); return; }
+  closeTopLayer();
+  const chosen = new Set();
+  const send = h('button', { class: 'btn primary', id: 'fwdsend', disabled: true, onclick: async () => {
+    const to = [...chosen]; closeDialog(); exitSelect();
+    let ok = 0, missing = 0;
+    for (const m of list) { const r = await core.forward(m.id, to); if (r === 'ok') ok++; else if (r === 'nofile') missing++; }
+    toast(missing ? (ok ? t('forwardSome') : t('forwardNoFile')) : t('forwardDone'));
+    if (to.length === 1 && ok && to[0] !== ui.chat) openChat(to[0]);
+  } }, icon('send'), t('shareSend', 0));
+  const rows = pickRows(chatTargets(), chosen, () => { send.disabled = !chosen.size; send.lastChild.textContent = t('shareSend', chosen.size); });
+  const what = h('div', { class: 'sharewhat' }, list.slice(0, 4).map(msgLine), list.length > 4 ? h('small', { class: 'muted', text: '+' + (list.length - 4) }) : null);
+  dialog('forward', t('forwardTitle'), [what, h('div', { class: 'section', id: 'fwdlist' }, rows.length ? rows : h('p', { class: 'muted', text: t('shareNone') }))],
+    [h('button', { class: 'btn', onclick: closeDialog }, t('cancel')), send]);
+}
+function shareSheet(list) {
+  list = list.filter(shareable);
+  if (!list.length) { toast(t('nothingToShare')); return; }
+  const phone = native.platform === 'phone', one = list.length === 1 ? list[0] : null;
+  sheet(t('shareMsg'), [
+    ['forward', t('shareInApp'), t('shareInAppSub'), () => forwardDialog(list), 'shin'],
+    phone && native.share && native.share.outSend ? ['share', t('shareOutApp'), t('shareOutAppSub'), () => shareOut(list), 'shout'] : null,
+    !phone && one && one.kind === 'image' && native.share && native.share.image ? ['copy', t('copyImage'), t('copyImageSub'), () => copyImage(one), 'shcopyimg'] : null,
+    !phone && list.every(m => m.kind === 'text') ? ['copy', t('copy'), '', () => copyMsgs(list), 'shcopy'] : null,
+    one && one.file ? (one.file.path ? ['folder', t('showFolder'), '', () => native.files.show(one.file.path), 'shfolder'] : ['save', t('saveCopy'), t('saveCopySub'), () => saveCopy(one), 'shsave']) : null,
+  ]);
+}
+/** To another app on the phone: text as text; files written to the app's cache in pieces, or received ones as they are. */
+async function shareOut(list) {
+  exitSelect();
+  const texts = list.filter(m => m.kind === 'text').map(m => m.text).join('\n\n');
+  const media = list.filter(m => m.kind !== 'text');
+  try {
+    if (!media.length) { await native.share.text(texts); return; }
+    await native.share.outBegin();
+    const handles = [], received = [], kinds = new Set();
+    for (const m of media) {
+      kinds.add(m.kind === 'image' ? 'image/*' : m.kind === 'voice' ? 'audio/*' : '*/*');
+      if (m.from !== core.myId && m.file.path) { received.push(m.file.path); continue; }
+      const blob = await msgBlob(m); if (!blob) continue;
+      const hd = await native.share.outOpen(m.file.name);
+      for (let o = 0; o < blob.size; o += 512 * 1024) await native.share.outWrite(hd, new Uint8Array(await blob.slice(o, o + 512 * 1024).arrayBuffer()));
+      handles.push(hd);
+    }
+    if (!handles.length && !received.length) { toast(t('forwardNoFile')); return; }
+    await native.share.outSend(handles, received, kinds.size === 1 ? [...kinds][0] : '*/*', texts);
+  } catch (e) { toast(t('shareFailed')); }
+}
+async function copyImage(m) {
+  const blob = await msgBlob(m); if (!blob) { toast(t('forwardNoFile')); return; }
+  try { toast((await native.share.image(new Uint8Array(await blob.arrayBuffer()))) === 'copied' ? t('imageCopied') : t('shareFailed')); }
+  catch (e) { toast(t('shareFailed')); }
+}
+/** A copy in Downloads › GT-SHARIK (where received files go), through the same safe writer. */
+async function saveCopy(m) {
+  const blob = await msgBlob(m); if (!blob) { toast(t('forwardNoFile')); return; }
+  let hd = null;
+  try {
+    hd = await native.files.open(m.file.name, blob.size);
+    for (let o = 0; o < blob.size; o += 512 * 1024) await native.files.write(hd, new Uint8Array(await blob.slice(o, o + 512 * 1024).arrayBuffer()));
+    await native.files.commit(hd); hd = null;
+    toast(t('savedCopy'));
+  } catch (e) {
+    if (hd !== null) native.files.abort(hd).catch(() => {});
+    toast(/space/.test(e && e.message) ? t('noSpace') : t('shareFailed'));
+  }
+}
+
+// ------------------------------------------------------------------ the photo viewer
+// Full screen; ✕ closes, ⋮ offers reply, forward, share, save and delete. Double tap / double click, pinch or
+// Ctrl + wheel zoom; when zoomed, the photo is dragged (finger or mouse) to look around.
+function viewer(m, src) {
+  closeMenu();
+  let z = 1, lay = null, lastTap = 0, pinch = null, drag = null;
+  const img = h('img', { src, alt: m.file ? m.file.name : '', draggable: 'false' });
+  const stage = h('div', { class: 'vstage' }, img);
+  const close = () => { if (lay) lay.remove(); };
+  const more = h('button', { class: 'iconbtn', id: 'vmore', title: t('more'), 'aria-label': t('more'), onclick: e => {
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    popMenu(r.left, r.bottom + 4, [
+      canReply(m) ? ['reply', t('reply'), () => { close(); startReply(m); }] : null,
+      ['forward', t('forward'), () => { close(); forwardDialog([m]); }],
+      native.platform === 'phone' && native.share && native.share.outSend ? ['share', t('shareOutApp'), () => shareOut([m])] : null,
+      native.platform !== 'phone' && native.share && native.share.image ? ['copy', t('copyImage'), () => copyImage(m)] : null,
+      m.file && m.file.path ? ['folder', t('showFolder'), () => native.files.show(m.file.path)] : ['save', t('saveCopy'), () => saveCopy(m)],
+      ['trash', t('delete'), async () => { if (await ask(t('confirmDelete1'), { ok: t('delete'), danger: true })) { close(); core.deleteForMe(m.id); } }, 'danger'],
+    ].filter(Boolean));
+  } }, icon('dots'));
+  lay = layer(h('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true', 'data-mid': m.id },
+    h('header', {},
+      h('button', { class: 'iconbtn', id: 'vclose', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close')),
+      h('div', { class: 'vwho' }, h('b', { dir: 'auto', text: whoName(m.from) }), h('small', { text: day(m.ts) + ' · ' + time(m.ts) })),
+      more),
+    stage), close);
+  const zoom = (nz, cx, cy) => {
+    const r = stage.getBoundingClientRect();
+    cx = cx === undefined ? r.width / 2 : cx - r.left; cy = cy === undefined ? r.height / 2 : cy - r.top;
+    const fx = (stage.scrollLeft + cx - img.offsetLeft) / (img.offsetWidth || 1), fy = (stage.scrollTop + cy - img.offsetTop) / (img.offsetHeight || 1);
+    z = Math.max(1, Math.min(5, nz));
+    stage.classList.toggle('zoomed', z > 1);
+    if (z === 1) { img.style.width = img.style.height = ''; return; }
+    const f = Math.min(r.width / (img.naturalWidth || 1), r.height / (img.naturalHeight || 1), 1);
+    img.style.width = Math.round(img.naturalWidth * f * z) + 'px'; img.style.height = Math.round(img.naturalHeight * f * z) + 'px';
+    stage.scrollLeft = fx * img.offsetWidth + img.offsetLeft - cx; stage.scrollTop = fy * img.offsetHeight + img.offsetTop - cy;
+  };
+  stage.addEventListener('click', e => { if (e.target === stage && z === 1) close(); });
+  img.addEventListener('dblclick', e => { if (Date.now() - lastTap < 600) return; zoom(z > 1 ? 1 : 2.5, e.clientX, e.clientY); });
+  stage.addEventListener('wheel', e => { if (!e.ctrlKey && z === 1 && e.deltaY > 0) return; if (!e.ctrlKey && z > 1) return; e.preventDefault(); zoom(z * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX, e.clientY); }, { passive: false });
+  const dist = t2 => Math.hypot(t2[0].clientX - t2[1].clientX, t2[0].clientY - t2[1].clientY);
+  stage.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) pinch = { d: dist(e.touches), z };
+    else if (e.touches.length === 1) drag = { x: e.touches[0].clientX, y: e.touches[0].clientY, moved: false };
+  }, { passive: true });
+  stage.addEventListener('touchmove', e => {
+    if (pinch && e.touches.length === 2) {
+      e.preventDefault();
+      zoom(pinch.z * dist(e.touches) / pinch.d, (e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2);
+    } else if (drag && e.touches.length === 1) {
+      const x = e.touches[0].clientX, y = e.touches[0].clientY;
+      if (Math.abs(x - drag.x) + Math.abs(y - drag.y) > 8) drag.moved = true;
+      if (z > 1) { e.preventDefault(); stage.scrollLeft -= x - drag.x; stage.scrollTop -= y - drag.y; drag.x = x; drag.y = y; }
+    }
+  }, { passive: false });
+  stage.addEventListener('touchend', e => {
+    if (e.touches.length) return;
+    if (pinch) { pinch = null; drag = null; return; }
+    if (drag && !drag.moved && e.changedTouches.length === 1) {
+      const now = Date.now();
+      if (now - lastTap < 320) { lastTap = now; e.preventDefault(); zoom(z > 1 ? 1 : 2.5, e.changedTouches[0].clientX, e.changedTouches[0].clientY); lastTap = now + 400; }
+      else lastTap = now;
+    }
+    drag = null;
+  });
+  // the mouse drags the zoomed photo
+  img.addEventListener('mousedown', e => { if (z === 1 || e.button !== 0) return; e.preventDefault(); drag = { mx: e.clientX, my: e.clientY }; stage.classList.add('grab'); });
+  window.addEventListener('mousemove', function mv(e) {
+    if (!lay.isConnected) { window.removeEventListener('mousemove', mv); return; }
+    if (!drag || drag.mx === undefined) return;
+    stage.scrollLeft -= e.clientX - drag.mx; stage.scrollTop -= e.clientY - drag.my; drag.mx = e.clientX; drag.my = e.clientY;
+  });
+  window.addEventListener('mouseup', function up() { if (!lay.isConnected) { window.removeEventListener('mouseup', up); return; } if (drag && drag.mx !== undefined) { drag = null; stage.classList.remove('grab'); } });
+}
 
 // ------------------------------------------------------------------ dialogs
 function dialog(name, title, content, footer, back) {
@@ -815,9 +1179,9 @@ function infoDialog(id) {
       h('button', { class: 'btn', onclick: () => { closeDialog(); startCall(id, false); } }, icon('phone'), t('voiceCall')),
       h('button', { class: 'btn', onclick: () => { closeDialog(); startCall(id, true); } }, icon('video'), t('videoCall'))),
     h('div', { class: 'section' },
-      h('button', { class: 'btn wide danger', onclick: async () => { if (confirm(t('confirmClear'))) { await core.clearChat(id); closeDialog(); } } }, icon('trash'), t('clearChat'))),
+      h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true })) { await core.clearChat(id); closeDialog(); } } }, icon('trash'), t('clearChat'))),
     h('div', { class: 'section' },
-      h('button', { class: 'btn wide danger', onclick: async () => { if (confirm(t('confirmRemove', c.nick || c.name))) { await core.removeContact(id); closeDialog(); closeChat(); render(); } } }, icon('close'), t('removeContact'))),
+      h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmRemove', c.nick || c.name), { ok: t('removeContact'), danger: true })) { await core.removeContact(id); closeDialog(); closeChat(); render(); } } }, icon('close'), t('removeContact'))),
   ], [h('button', { class: 'btn primary', onclick: async () => { await core.renameContact(id, nick.value === c.name ? '' : nick.value); closeDialog(); toast(t('saved')); } }, t('save'))]);
 }
 
@@ -839,8 +1203,8 @@ function groupInfo(g) {
       if (lim !== 'slow') items.push(['clock', t('limitSlowDo'), () => act({ limit: { [id]: 'slow' } })]);
       if (lim !== 'mute') items.push(['micOff', t('limitMuteDo'), () => act({ limit: { [id]: 'mute' } })]);
       if (lim) items.push(['check', t('limitFree'), () => act({ limit: { [id]: '' } })]);
-      items.push(['leave', t('removeMember'), () => { if (confirm(t('confirmRemoveMember', core.displayName(id)))) act({ remove: [id] }); }, 'danger']);
-      items.push(['ban', t('banMember'), () => { if (confirm(t('confirmBan', core.displayName(id)))) act({ ban: [id] }); }, 'danger']);
+      items.push(['leave', t('removeMember'), async () => { if (await ask(t('confirmRemoveMember', core.displayName(id)), { ok: t('removeMember'), danger: true })) act({ remove: [id] }); }, 'danger']);
+      items.push(['ban', t('banMember'), async () => { if (await ask(t('confirmBan', core.displayName(id)), { ok: t('banMember'), danger: true })) act({ ban: [id] }); }, 'danger']);
     }
     if (!items.length) return;
     const menu = h('div', { class: 'menu', id: 'menu' }, items.map(([ic, label, fn, cls]) => h('button', { class: cls || '', onclick: ev => { ev.stopPropagation(); closeMenu(); fn(); } }, icon(ic), label)));
@@ -879,10 +1243,10 @@ function groupInfo(g) {
     h('div', { class: 'section' }, h('b', { text: t('groupMembers') }), members),
     boxes.length ? h('div', { class: 'section' }, h('b', { text: t('addMembers') }), boxes) : null,
     bannedBox,
-    h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (confirm(t('confirmClear'))) { await core.clearChat(g.id); closeDialog(); } } }, icon('trash'), t('clearChat'))),
+    h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true })) { await core.clearChat(g.id); closeDialog(); } } }, icon('trash'), t('clearChat'))),
     owner && !g.closed
-      ? h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'gdelete', onclick: async () => { if (confirm(t('confirmDeleteGroup'))) { await core.deleteGroup(g.id); closeDialog(); closeChat(); render(); toast(t('groupDeleted')); } } }, icon('trash'), t('deleteGroup')))
-      : h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (confirm(g.closed || g.removed ? t('confirmRemoveGroup') : t('confirmLeave'))) { await core.leaveGroup(g.id); closeDialog(); closeChat(); render(); if (!g.closed && !g.removed) toast(t('leftGroup')); } } }, icon('leave'), g.closed || g.removed ? t('removeGroup') : t('leaveGroup'))),
+      ? h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'gdelete', onclick: async () => { if (await ask(t('confirmDeleteGroup'), { ok: t('deleteGroup'), danger: true })) { await core.deleteGroup(g.id); closeDialog(); closeChat(); render(); toast(t('groupDeleted')); } } }, icon('trash'), t('deleteGroup')))
+      : h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(g.closed || g.removed ? t('confirmRemoveGroup') : t('confirmLeave'), { ok: g.closed || g.removed ? t('removeGroup') : t('leaveGroup'), danger: true })) { await core.leaveGroup(g.id); closeDialog(); closeChat(); render(); if (!g.closed && !g.removed) toast(t('leftGroup')); } } }, icon('leave'), g.closed || g.removed ? t('removeGroup') : t('leaveGroup'))),
   ], manage ? [h('button', { class: 'btn primary', id: 'gsave', onclick: async () => {
     const add = boxes.map(b => b.querySelector('input')).filter(i => i.checked).map(i => i.value);
     const ch = { add };
@@ -1147,18 +1511,18 @@ function updateDialog() {
 function callBack(m) {
   if (calls.call) return;
   const c = m.call || {}, who = core.displayName(m.chat);
-  ask(c.video ? t('videoCall') : t('voiceCall'), t('callBackQ', who), c.video ? 'video' : 'phone', t('callBack'), () => startCall(m.chat, !!c.video));
+  askAction(c.video ? t('videoCall') : t('voiceCall'), t('callBackQ', who), c.video ? 'video' : 'phone', t('callBack'), () => startCall(m.chat, !!c.video));
 }
 /** A game in the chat: tapping it offers to play it again. */
 function playAgain(m) {
   const g = m.game || {}, who = core.displayName(m.chat);
   if (!core.isOnline(m.chat)) { toast(t('callOffline')); return; }
-  ask(gui.logLabel(m), t('playAgainQ', who), 'gamepad', t('playAgain'), async () => {
+  askAction(gui.logLabel(m), t('playAgainQ', who), 'gamepad', t('playAgain'), async () => {
     const r = await games.invite(m.chat, g.g, g.o || {});
     if (r === 'busy') toast(t('gameBusy')); else if (r === 'offline') toast(t('callOffline')); else if (r === 'pairFirst') toast(t('pairFirst'));
   });
 }
-function ask(title, text, ic, okLabel, onOk) {
+function askAction(title, text, ic, okLabel, onOk) {
   dialog('ask', title, h('p', { text }), [h('button', { class: 'btn', onclick: closeDialog }, t('cancel')),
     h('button', { class: 'btn primary', id: 'askok', onclick: () => { closeDialog(); onOk(); } }, icon(ic), okLabel)]);
 }

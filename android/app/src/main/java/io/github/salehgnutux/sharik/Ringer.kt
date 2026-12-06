@@ -45,8 +45,8 @@ class Ringer(private val ctx: Context) {
             .setUsage(if (call) AudioAttributes.USAGE_NOTIFICATION_RINGTONE else AudioAttributes.USAGE_NOTIFICATION_EVENT)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
         // the phone's own tones are played by Android's ringtone player (it may read them; this app may not)
-        val custom = prefs.getString("uri.$kind", null)
-        val phoneTone = when { tone == "system" -> systemUri(call); tone == "custom" && custom != null && !custom.startsWith("file:") -> Uri.parse(custom); else -> null }
+        val custom = if (kind == "game") null else prefs.getString("uri.$kind", null)
+        val phoneTone = if (kind == "game") null else when { tone == "system" -> systemUri(call); tone == "custom" && custom != null && !custom.startsWith("file:") -> Uri.parse(custom); else -> null }
         if (phoneTone != null) {
             val r = RingtoneManager.getRingtone(ctx, phoneTone)
             // Android 8 cannot loop a Ringtone: a ringing call then plays the same tone through MediaPlayer below
@@ -58,6 +58,8 @@ class Ringer(private val ctx: Context) {
         try {
             mp.setAudioAttributes(attrs)
             when {
+                // a game invitation: always its own tone, so it is never taken for a call or a message
+                kind == "game" -> ctx.assets.openFd("app/sounds/game-invite.ogg").use { mp.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
                 phoneTone != null -> mp.setDataSource(ctx, phoneTone)
                 tone == "system" -> return mp.release()
                 tone == "custom" -> {

@@ -7,6 +7,7 @@ const { _electron } = require('playwright');
 const fs = require('fs'), path = require('path'), os = require('os');
 const DESK = process.argv[2], OUT = process.argv[3];
 const ELECTRON = require(path.join(DESK, 'node_modules', 'electron'));
+const okIf = async p => { const b = await p.waitForSelector('#cfmok', { timeout: 1500 }).catch(() => null); if (b) await b.click(); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let failures = 0;
 const check = (label, ok, extra = '') => { console.log(`${ok ? 'OK  ' : 'FAIL'} ${label}${extra ? ' — ' + extra : ''}`); if (!ok) failures++; };
@@ -66,7 +67,7 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     await A.page.click('#gameagain');
     g = await G(A.page);
     check('another round starts', g.round === 2 && !g.st.over);
-    await A.page.click('#gameclose');
+    await A.page.click('#gameclose'); await okIf(A.page);
     await waitFor(async () => !(await G(A.page)), 4000);
 
     // ---------------------------------------------------------------- alone against the computer: connect four 8×7, mancala, reversi, cards
@@ -93,7 +94,7 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
       check(`computer plays ${game}${opt ? ' ' + opt : ''}`, ok && answered && g.st.n >= moves, `n=${g.st.n}`);
       if (game === 'c4') check('c4 8×7 board', g.st.W === 8 && g.st.H === 7 && (await A.page.locator('#gameboard .cell').count()) === 56);
       if (game === 'mem') { check('cards: 16 cards, turned ones show a picture', (await A.page.locator('.mcard').count()) === 16 && (await A.page.locator('.mcard.up .mpic path').count()) >= 0); await shot(A, 'mem-ai'); }
-      await A.page.click('#gameclose');
+      await A.page.click('#gameclose'); await okIf(A.page);
       await waitFor(async () => !(await G(A.page)), 4000);
     }
 
@@ -137,10 +138,10 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     await B.page.evaluate(() => window.__sharik.games.emote(0));
     await sleep(400);
     check('window not rebuilt (no flicker)', await A.page.evaluate(() => window.__win === document.querySelector('.gamewin')));
-    await B.page.click('#gameresign');
+    await B.page.click('#gameresign'); await okIf(B.page);
     check('resign: A wins, B sees the losing card', await waitFor(async () => (await B.page.locator('.rcard-wrap.lose').count()) > 0 && (await A.page.locator('.rcard-wrap.win').count()) > 0));
     await shot(B, 'card-lose');
-    await A.page.click('#cardclose'); await A.page.click('#gameleave');
+    await A.page.click('#cardclose'); await A.page.click('#gameleave'); await okIf(A.page);
     await waitFor(async () => !(await G(A.page)) && !(await G(B.page)));
 
     // matching cards between two devices
@@ -166,7 +167,7 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     check('cards: a found pair stays face up afterwards', faceUp);
     await shot(B, 'mem-found');
     check('then B can play', await waitFor(async () => !(await B.page.locator(`.mcard[data-i="${other}"]`).isDisabled()), 3000));
-    await A.page.click('#gameclose');
+    await A.page.click('#gameclose'); await okIf(A.page);
     await waitFor(async () => !(await G(A.page)) && !(await G(B.page)));
 
     // ---------------------------------------------------------------- emojis
@@ -196,7 +197,7 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     const ct = await A.page.textContent('#callpill #callstatus');
     check('in a call: the small bar counts the time', /^\d+:\d\d$/.test(ct) && ct !== '0:00', ct);
     await shot(A, 'play-in-call');
-    await A.page.click('#gameclose'); await waitFor(async () => !(await G(A.page)));
+    await A.page.click('#gameclose'); await okIf(A.page); await waitFor(async () => !(await G(A.page)));
     await A.page.evaluate(() => window.__sharik.calls.hangup());
     await waitFor(() => B.page.evaluate(() => !window.__sharik.calls.call));
 
@@ -227,7 +228,7 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     await A.page.waitForSelector('#gamestart:not([disabled])', { timeout: 10000 }); await A.page.click('#gamestart');
     check('group game starts on both', await waitFor(async () => (await G(A.page))?.step === 'playing' && (await G(B.page))?.step === 'playing'));
     await shot(A, 'group-game');
-    await A.page.click('#gameclose');
+    await A.page.click('#gameclose'); await okIf(A.page);
     await waitFor(async () => !(await G(A.page)));
     // a group call: A starts it from the chat header, B joins from the ringing screen
     await A.page.click('#gcallbtn');

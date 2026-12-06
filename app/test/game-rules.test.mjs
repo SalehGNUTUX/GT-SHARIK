@@ -16,11 +16,13 @@ function legal(g, s) {
     out.push(promo ? { f, t: x.t, pr: 'qrbn'[Math.floor(Math.random() * 4)] } : { f, t: x.t });
   }
   if (g === 'odd') for (let i = -1; i < s.q.n; i++) out.push({ i });
+  if (g === 'mor') out.push(...GAMES.mor.moves(s), ...GAMES.mor.moves(s).filter(m => m.x !== undefined).map(m => ({ f: m.f, t: m.t })));   // a mill with no piece removed: refused
+  if (g === 'gmk') for (let i = 0; i < s.N * s.N; i++) out.push({ r: Math.floor(i / s.N), c: i % s.N });
   return out.filter(m => GAMES[g].move(s, s.turn, m));
 }
 const tally = {};
-for (const g of Object.keys(GAMES)) for (let k = 0; k < (g === 'chess' ? 20 : 150); k++) {
-  const sizes = { ttt: [3, 4, 5], c4: [7, 8, 9], dots: [3, 4, 5], dama: [8, 10, 8], rev: [6, 8, 10], mem: [8, 12, 18] }[g] || [0, 0, 0];
+for (const g of Object.keys(GAMES).filter(g => g !== 'pool')) for (let k = 0; k < (g === 'chess' ? 20 : g === 'mor' ? 60 : 150); k++) {
+  const sizes = { ttt: [3, 4, 5], c4: [7, 8, 9], dots: [3, 4, 5], dama: [8, 10, 8], rev: [6, 8, 10], mem: [8, 12, 18], gmk: [15, 13, 15] }[g] || [0, 0, 0];
   const np = (g === 'dots' || g === 'odd' || g === 'mem') && k % 5 === 4 ? 2 + (k % 4) : 2;
   let s = GAMES[g].init({ size: sizes[k % 3], seeds: 3 + k % 4, diff: ['easy', 'medium', 'hard'][k % 3] }, k % np, 'seed' + k, np), plies = 0;
   ok(g + ' first player', s.turn === k % np);
@@ -77,4 +79,42 @@ let diffSeen = false; for (let k = 0; k < 20; k++) if (JSON.stringify(O.init({},
 const h = O.move(a, 0, { i: a.q.at }); ok('odd hit scores and passes the turn', h.pts[0] === 1 && h.turn === 1 && h.last.hit);
 const mi = O.move(a, 0, { i: -1 }); ok('odd timeout scores nothing', mi.pts[0] === 0 && mi.turn === 1);
 ok('odd: different difficulty sizes', O.init({ diff: 'easy' }, 0, 'q').q.n === 9 && O.init({ diff: 'hard' }, 0, 'q').q.n === 25 && O.init({ diff: 'zzz' }, 0, 'q').q.n === 16);
+// nine men's morris: a mill removes a piece, but not one in a mill while another can be taken
+const M = GAMES.mor; let ms = M.init({}, 0);
+for (const t of [0, 8, 1, 9]) ms = M.move(ms, ms.turn, { t });
+ok('mor: placing', ms && ms.hand.join() === '7,7' && ms.b[0] === 0 && ms.b[8] === 1);
+ok('mor: closing a mill needs the piece to remove', M.move(ms, 0, { t: 2 }) === null);
+ok('mor: a mill removes a piece', M.move(ms, 0, { t: 2, x: 8 })?.b[8] === -1);
+ok('mor: no removal without a mill', M.move(ms, 0, { t: 3, x: 8 }) === null);
+ok('mor: moving before all are placed is refused', M.move(ms, 0, { f: 0, t: 7 }) === null);
+ok('mor: own piece cannot be removed', M.move(ms, 0, { t: 2, x: 1 }) === null);
+// gomoku: five wins, four does not; occupied points refused
+const Gk = GAMES.gmk; let gs = Gk.init({}, 0);
+for (let c = 0; c < 4; c++) { gs = Gk.move(gs, 0, { r: 7, c }); gs = Gk.move(gs, 1, { r: 0, c }); }
+ok('gmk: four is not a win', !gs.over); ok('gmk: occupied refused', Gk.move(gs, 0, { r: 7, c: 0 }) === null);
+gs = Gk.move(gs, 0, { r: 7, c: 4 }); ok('gmk: five wins', gs.over && gs.winner === 0 && gs.line.length === 5);
+// matching cards: 1.3's layout unchanged without the themed sets; with them, the same deck from the same seed
+const Mm = GAMES.mem, c13 = Mm.init({ size: 18 }, 0, 'seed!');
+ok('mem classic: the 32 pictures of 1.3', c13.cards.every(x => x < 32) && c13.theme === -1 && c13.back === 0 && JSON.stringify(Mm.options({ size: 12, deck: 'x' })) === '{"size":12}');
+const d1 = Mm.init({ size: 18, deck: 1 }, 0, 'seed!'), d2 = Mm.init({ size: 18, deck: 1 }, 0, 'seed!');
+ok('mem deck: same seed, same cards and back', JSON.stringify(d1) === JSON.stringify(d2));
+const themesSeen = new Set(), backsSeen = new Set(); for (let k = 0; k < 60; k++) { const d = Mm.init({ size: 18, deck: 1 }, 0, 'r' + k); themesSeen.add(d.theme); backsSeen.add(d.back); ok('mem deck: 18 distinct pairs', new Set(d.cards).size === 18); }
+ok('mem deck: rounds differ', themesSeen.size >= 5 && backsSeen.size >= 4, [...themesSeen] + ' / ' + [...backsSeen]);
 console.log(JSON.stringify(tally)); console.log(fails ? fails + " FAILED" : "ALL OK"); process.exit(fails ? 1 : 0);
+
+// billiards: shots are not a list to enumerate; the computer plays both sides to the end, every shot checked
+{
+  const { poolAi } = await import('../js/pool.js');
+  for (let k = 0; k < 6; k++) {
+    let s = GAMES.pool.init({ style: k % 2 ? 'uk' : 'us' }, k % 2, 'pool' + k), n = 0;
+    while (!s.over && n < 400) {
+      const m = poolAi(s, s.turn, ['easy', 'medium', 'hard', 'pro'][k % 4], () => 0.5);
+      ok('pool has a shot', !!m); if (!m) break;
+      ok('pool wrong player refused', GAMES.pool.move(s, 1 - s.turn, m) === null);
+      const t = GAMES.pool.move(s, s.turn, m); ok('pool shot accepted', !!t); if (!t) break;
+      ok('pool same shot, same table', JSON.stringify(GAMES.pool.move(s, s.turn, m).b) === JSON.stringify(t.b));
+      s = t; n++;
+    }
+    ok('pool ends', s.over, s.why);
+  }
+}

@@ -2,6 +2,7 @@
 <!-- FileProvider: the APK copy made for sharing the app; on Android 8–9 also the received files (Download/GT-SHARIK) -->
 <paths>
     <cache-path name="shared_apk" path="shared_apk/" />
+    <cache-path name="shared_out" path="shared_out/" />
     <external-path name="received" path="Download/GT-SHARIK/" />
     <external-files-path name="received_app" path="Download/GT-SHARIK/" />
 </paths>

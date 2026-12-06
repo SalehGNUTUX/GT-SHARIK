@@ -59,8 +59,11 @@ const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
       await B.page.click('#gameaccept');
       return waitFor(async () => (await G(A.page))?.step === 'playing' && (await G(B.page))?.step === 'playing');
     }
+    // the app's own confirmation box (never the browser's): yes
+    const yes = async d => { await d.page.waitForSelector('#cfmok', { timeout: 3000 }); await d.page.click('#cfmok'); };
     async function leave() {
       await A.page.click('#gameclose');
+      if ((await G(A.page))?.step === 'playing') await yes(A);
       await waitFor(async () => !(await G(A.page)) && !(await G(B.page)));
       await sleep(300);
     }
@@ -70,7 +73,7 @@ const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
     console.log('\n1. tic-tac-toe');
     await A.page.click('#gamebtn');
     await A.page.waitForSelector('.gtiles');
-    check('eight games to pick from', (await A.page.$$('.gtile')).length === 8);
+    check('eleven games to pick from', (await A.page.$$('.gtile')).length === 11);
     await A.page.screenshot({ path: path.join(OUT, 'g-pick.png') });
     await A.page.click('#gpick-ttt .gmain');
     await A.page.waitForSelector('#gamecancel');
@@ -154,6 +157,8 @@ const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
     check('a jump captures the piece in between', !dm.st.b[sq('e5')] && dm.st.b[sq('f6')] && dm.st.b[sq('f6')].p === 0);
     await B.page.screenshot({ path: path.join(OUT, 'g-dama.png') });
     await B.page.click('#gameresign');
+    check('resigning asks first, in the app\'s own box', !!(await B.page.waitForSelector('#cfmok', { timeout: 3000 }).catch(() => null)) && !(await G(B.page)).st.over);
+    await B.page.click('#cfmok');
     check('B resigns: A wins the round', await waitFor(async () => (await G(A.page)).st.over && (await G(A.page)).score.join() === '1,0' && (await G(B.page)).score.join() === '1,0'));
     await leave();
 
@@ -199,6 +204,10 @@ const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
     await A.page.keyboard.press('Escape');
     check('Escape makes it small again', !!(await A.page.$('#gamepill')));
     await A.page.click('#gamepill');
+    await A.page.click('#gameclose');
+    check('leaving asks first; cancelling keeps the game', !!(await A.page.waitForSelector('#cfmno', { timeout: 3000 }).catch(() => null)));
+    await A.page.click('#cfmno');
+    check('still playing after cancel', (await G(A.page))?.step === 'playing');
     await leave();
     check('leaving: B is told', await B.page.locator('.toast', { hasText: 'خرج' }).count() > 0);
 
@@ -230,19 +239,164 @@ const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
     await B.page.click('#calldecline');
     await sleep(500);
 
+    // 10b. the new games between two devices: five in a row, and nine men's morris (a mill removes a piece)
+    console.log('\n10b. five in a row and nine men\'s morris, two devices');
+    check('five in a row started (13×13)', await start('gmk', '13×13') && (await G(B.page)).st.N === 13);
+    for (let k = 0; k < 5; k++) {
+      await A.page.click(`#gameboard .gx[data-r="6"][data-c="${k + 2}"]`); await waitFor(async () => (await G(B.page)).st.n === 2 * k + 1);
+      if (k < 4) { await B.page.click(`#gameboard .gx[data-r="0"][data-c="${k}"]`); await waitFor(async () => (await G(A.page)).st.n === 2 * k + 2); }
+    }
+    const gk = await G(B.page);
+    check('five in a line wins, on both screens', gk.st.over && gk.st.winner === 0 && gk.st.line.length === 5 && (await G(A.page)).st.winner === 0);
+    await A.page.screenshot({ path: path.join(OUT, 'g-gmk.png') });
+    await leave();
+    check('morris started', await start('mor'));
+    const tapMor = async (d, i) => { await d.page.click(`#gameboard .mhit[data-i="${i}"]`); };
+    for (const [d, i] of [[A, 0], [B, 8], [A, 1], [B, 9]]) { await tapMor(d, i); await waitFor(async () => (await G(A.page)).st.n === (await G(B.page)).st.n && (await G(A.page)).st.turn !== (d === A ? 0 : 1)); }
+    await tapMor(A, 2);
+    check('closing a mill asks which piece to remove (nothing sent yet)', (await A.page.$$('#gameboard .mhit.take')).length === 2 && (await G(B.page)).st.n === 4);
+    check('the status says so', (await A.page.textContent('#gamestatus')).includes('طاحونة'));
+    await A.page.screenshot({ path: path.join(OUT, 'g-mor-take.png') });
+    await tapMor(A, 9);
+    check('the piece is removed on both screens', await waitFor(async () => (await G(B.page)).st.b[9] === -1 && (await G(A.page)).st.b[9] === -1 && (await G(B.page)).st.hand.join() === '6,7'));
+    // a cheating device sends a mill without removing: refused, the game ends
+    await tapMor(B, 9); await waitFor(async () => (await G(A.page)).st.n === 6);
+    await B.page.evaluate(() => { const g = window.__sharik.games; window.__sharik.core.sendTo(g.s.peer, { t: 'game-mv', gid: g.s.gid, r: g.s.round, n: 6, mv: { t: 7, x: 99 } }); });
+    check('a morris move the rules refuse ends the game', await waitFor(async () => !(await G(A.page)) && !(await G(B.page))));
+    await sleep(500);
+
+    // 10c. playing the computer: the level in sight and changeable, the info button, the new games to the end
+    console.log('\n10c. alone against the computer');
+    await A.page.click('#playalone');
+    await A.page.waitForSelector('#ailevel');
+    await A.page.locator('#ailevel button', { hasText: 'سهل' }).click();
+    // the "i" button: the idea, the rules and the levels, in the app's sheet; closing it leaves the list as it was
+    await A.page.click('#ginfo-chess');
+    const info = await A.page.waitForSelector('#ginfo', { timeout: 3000 }).catch(() => null);
+    const infoText = info ? await A.page.textContent('#ginfo') : '';
+    check('the info sheet opens from a tile', !!info && infoText.includes('الشطرنج') && infoText.includes('التبييت') && infoText.includes('محترف'));
+    await A.page.screenshot({ path: path.join(OUT, 'g-info.png') });
+    await A.page.keyboard.press('Escape');
+    check('Escape closes it, the game list stays', !(await A.page.$('#ginfo')) && !!(await A.page.$('#gpick-chess')));
+    for (const g of ['ttt', 'c4', 'gmk', 'dots', 'mem', 'rev', 'man', 'mor', 'dama', 'chess']) {
+      await A.page.click('#ginfo-' + g);
+      const ok = await A.page.waitForSelector('#ginfo li', { timeout: 2000 }).then(() => true, () => false);
+      check('info for ' + g, ok && (await A.page.$$('#ginfo .glv li')).length === 4);
+      await A.page.click('#ginfoclose');
+    }
+    await A.page.click('#gpick-gmk .gmain');
+    check('a local game against the computer started', await waitFor(async () => (await G(A.page))?.step === 'playing'));
+    check('its level is shown in the game\'s header', (await A.page.textContent('#gamelevel')).includes('سهل'));
+    check('no stray "null" in the game window', !(await A.page.textContent('#game')).includes('null'));
+    await A.page.click('#gameinfo');
+    check('the info button inside the game', !!(await A.page.waitForSelector('#ginfo', { timeout: 2000 }).catch(() => null)));
+    await A.page.click('#ginfoclose');
+    await A.page.click('#gamelevel');
+    await A.page.locator('#levelpick button', { hasText: 'صعب' }).click();
+    check('the level can be changed in the game', await waitFor(() => A.page.evaluate(() => window.__sharik.games.s.ai === 'hard')) && (await A.page.textContent('#gamelevel')).includes('صعب'));
+    // played to the end through the screen: this side taps any free point, the computer answers
+    for (let k = 0; k < 120 && !(await G(A.page)).st.over; k++) {
+      if (!(await waitFor(() => A.page.evaluate(() => { const g = window.__sharik.games; return g.s.st.over || g.myTurn(); }), 15000))) break;
+      if ((await G(A.page)).st.over) break;
+      const free = A.page.locator('#gameboard .gx:not([disabled])');
+      await free.nth(Math.floor(Math.random() * await free.count())).click();
+      await sleep(100);
+    }
+    const lg = await G(A.page);
+    check('five in a row against the computer, to the end', lg.st.over, JSON.stringify([lg.st.n, lg.st.winner]));
+    await A.page.screenshot({ path: path.join(OUT, 'g-gmk-ai.png') });
+    await A.page.click('#gameclose'); await yes(A); await waitFor(async () => !(await G(A.page))); await sleep(300);
+    // nine men's morris against the computer (pro), this side's moves through the rules (games.play), to the end
+    await A.page.click('#playalone'); await A.page.waitForSelector('#ailevel');
+    await A.page.locator('#ailevel button', { hasText: 'متوسط' }).click();
+    await A.page.click('#gpick-mor .gmain');
+    await waitFor(async () => (await G(A.page))?.step === 'playing');
+    await A.page.screenshot({ path: path.join(OUT, 'g-mor-ai.png') });
+    const morEnd = await A.page.evaluate(async () => {
+      const { GAMES } = await import('./js/game-rules.js'), g = window.__sharik.games;
+      const t0 = Date.now();
+      while (g.s && !g.s.st.over && Date.now() - t0 < 240000) {
+        if (g.myTurn()) { const ms = GAMES.mor.moves(g.s.st); const take = ms.filter(m => m.x !== undefined); const pool = take.length ? take : ms; g.play(pool[Math.floor(Math.random() * pool.length)]); }
+        await new Promise(r => setTimeout(r, 60));
+      }
+      return g.s ? { over: g.s.st.over, why: g.s.st.why, n: g.s.st.n } : null;
+    });
+    check('nine men\'s morris against the computer, to the end', !!morEnd && morEnd.over, JSON.stringify(morEnd));
+    await A.page.screenshot({ path: path.join(OUT, 'g-mor-end.png') });
+    await A.page.click('#gameclose'); await yes(A); await waitFor(async () => !(await G(A.page))); await sleep(300);
+
+    // 10d. matching cards: the computer knows only what it saw turned, this round
+    console.log('\n10d. matching cards: no cheating');
+    const memCheck = await A.page.evaluate(async () => {
+      const { GAMES } = await import('./js/game-rules.js'), { memMove, memSee, memMind } = await import('./js/game-ai.js');
+      // an empty memory: a whole turn (two cards) finds a pair only by luck, about 1 in 15 with 16 cards
+      let pairs = 0; const N = 3000;
+      for (let k = 0; k < N; k++) {
+        let st = GAMES.mem.init({ size: 8 }, 1, 'm' + k), mind = memMind();
+        st = GAMES.mem.move(st, 1, memMove(st, mind, 'pro')); memSee(mind, st, 'pro');
+        const mv = memMove(st, new Map([...mind].filter(([i]) => st.open.includes(i))), 'pro');
+        if (st.cards[mv.i] === st.cards[st.open[0]]) pairs++;
+      }
+      // a full memory (pro) of every card seen: it does take the pair it knows
+      let st = GAMES.mem.init({ size: 8 }, 1, 'x'), mind = memMind();
+      const a = st.cards.indexOf(st.cards[0], 1);
+      mind.set(0, st.cards[0]); mind.set(a, st.cards[a]);
+      const first = memMove(st, mind, 'pro');
+      return { rate: pairs / N, knownPair: first.i === 0 || first.i === a };
+    });
+    check('with nothing remembered, pairs only by chance', memCheck.rate < 0.12, memCheck.rate.toFixed(3));
+    check('a remembered pair is taken (pro)', memCheck.knownPair);
+    await A.page.click('#playalone'); await A.page.waitForSelector('#ailevel');
+    await A.page.locator('#ailevel button', { hasText: 'محترف' }).click();
+    await A.page.click('#gpick-mem .gmain');
+    await waitFor(async () => (await G(A.page))?.step === 'playing');
+    // play some turns; the computer's memory only ever holds cards turned this round
+    const memRun = await A.page.evaluate(async () => {
+      const g = window.__sharik.games, s = g.s; let bad = 0, t0 = Date.now();
+      while (Date.now() - t0 < 25000 && !s.st.over) {
+        if (g.myTurn()) { const st = s.st; const h = st.cards.map((_, i) => i).filter(i => st.found[i] === -1 && !st.open.includes(i)); g.play({ i: h[Math.floor(Math.random() * h.length)] }); }
+        for (const [i, pic] of s.aiMem) if (!s.st.seen[i] || s.st.cards[i] !== pic) bad++;
+        await new Promise(r => setTimeout(r, 120));
+      }
+      g.resign(); await new Promise(r => setTimeout(r, 200));
+      g.again();
+      const fresh = s.aiMem.size === 0 && s.st.seen.every(x => !x);
+      return { bad, fresh, round: s.round };
+    });
+    check('the computer remembers only cards turned this round', memRun.bad === 0, JSON.stringify(memRun));
+    check('a new round: its memory is empty again', memRun.fresh && memRun.round === 2);
+    check('no stray "null" under the cards', !(await A.page.textContent('#game')).includes('null'));
+    await A.page.screenshot({ path: path.join(OUT, 'g-mem-ai.png') });
+    await A.page.click('#gameclose'); await yes(A); await waitFor(async () => !(await G(A.page))); await sleep(300);
+
     // 11. phone width: the boards fit
     console.log('\n11. phone width');
     for (const d of both) await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(380, 760));
     await sleep(500);
-    const OPT = { dots: '5×5', mem: '6×6', rev: '10×10', c4: '9×8', ttt: '5×5', dama: '10×10' };
-    for (const g of ['chess', 'dots', 'mem', 'rev', 'man', 'c4', 'ttt', 'dama']) {
+    const OPT = { dots: '5×5', mem: '6×6', rev: '10×10', c4: '9×8', ttt: '5×5', dama: '10×10', gmk: '15×15' };
+    for (const g of ['chess', 'dots', 'mem', 'rev', 'man', 'c4', 'ttt', 'dama', 'mor', 'gmk']) {
       check(g + ' started', await start(g, OPT[g] || null));
       await sleep(600);
       const fits = await B.page.evaluate(() => { const w = document.querySelector('.gamewin'), b = document.querySelector('#gameboard').getBoundingClientRect(); return b.right <= innerWidth + 1 && b.left >= -1 && w.scrollWidth <= w.clientWidth + 1; });
       check(g + ': no part outside the phone screen', fits);
+      if (g === 'mem') { const ma = await G(A.page), mb = await G(B.page); check('mem: both devices lay out the same themed cards', ma.st.theme >= 0 && JSON.stringify(ma.st.cards) === JSON.stringify(mb.st.cards) && ma.st.back === mb.st.back); }
       await B.page.screenshot({ path: path.join(OUT, `g-phone-${g}.png`) });
       await leave();
     }
+    // on the phone, alone: the level is in the header and the info sheet fits (Escape: from the chat back to the list)
+    await A.page.evaluate(() => window.__sharikBack()); await A.page.waitForSelector('#playalone', { state: 'visible' });
+    await A.page.click('#playalone'); await A.page.waitForSelector('#ailevel');
+    check('phone: the level choice is in sight when choosing a game', await A.page.locator('#ailevel').isVisible());
+    await A.page.click('#gpick-chess .gmain');
+    await waitFor(async () => (await G(A.page))?.step === 'playing');
+    check('phone: the level chip is in the header', await A.page.locator('#gamelevel').isVisible() && await A.page.locator('#gameinfo').isVisible());
+    await A.page.click('#gameinfo'); await A.page.waitForSelector('#ginfo');
+    check('phone: the info sheet fits the width', await A.page.evaluate(() => { const r = document.querySelector('#ginfo .sheet').getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1; }));
+    await A.page.screenshot({ path: path.join(OUT, 'g-phone-info.png') });
+    await A.page.click('#ginfoclose');
+    await A.page.screenshot({ path: path.join(OUT, 'g-phone-level.png') });
+    await A.page.click('#gameclose'); await yes(A); await sleep(300);
+    await A.page.locator('.row', { hasText: 'الحاسوب' }).first().click(); await A.page.waitForSelector('#gamebtn');
     await A.page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
     check('light theme', await start('dama'));
     await sleep(500);

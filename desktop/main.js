@@ -210,6 +210,13 @@ function setupIpc() {
     shell.openExternal(RELEASES); return 'opened';
   });
   handle('share:text', t => { clipboard.writeText(String(t)); return 'copied'; });
+  // a photo from the chat to the clipboard, to paste in another program (decoded by Electron: a bad image is just refused)
+  handle('share:image', bytes => {
+    if (!(bytes instanceof Uint8Array) || bytes.length > 30 * 1024 * 1024) return 'failed';
+    const img = nativeImage.createFromBuffer(Buffer.from(bytes));
+    if (img.isEmpty()) return 'failed';
+    clipboard.writeImage(img); return 'copied';
+  });
 }
 
 function createWindow() {
