@@ -330,7 +330,7 @@ async function updateTitle(items) {
 function renderWelcome() {
   clear($('#main')).append(h('div', { class: 'welcome' },
     h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('pickChat') }), h('p', { text: t('pickChatHint') }),
-    h('span', { class: 'lockline' }, icon('lock'), t('e2e'))));
+    h('span', { class: 'lockline' }, icon('lock'), t(core.overlay ? 'e2eVpn' : 'e2e'))));
 }
 
 function openChat(id) {
@@ -372,7 +372,7 @@ function renderHead() {
   const direct = !g && core.isDirect(id);
   let status;
   if (g) status = h('span', { text: g.members.map(m => m === core.myId ? t('you') : core.displayName(m)).join('، ') });
-  else if (core.isOnline(id)) status = h('span', { class: 'on', text: core.via(id) === 'bt' ? t('onlineBt') : t('online') });
+  else if (core.isOnline(id)) status = h('span', { class: 'on', text: core.via(id) === 'bt' ? t('onlineBt') : core.via(id) === 'vpn' ? t('onlineVpn') : t('online') });
   else status = h('span', { text: c && c.lastSeen ? t('lastSeen', shortWhen(c.lastSeen)) : t('offline') });
   // two lines on a phone: who (name and status, full width) above the action buttons
   put(clear(el),
@@ -402,7 +402,7 @@ async function renderMessages() {
   const list = await S.messages.chat(chat, 300);
   if (seq !== msgSeq || chat !== ui.chat) return;
   clear(el);
-  el.append(h('div', { class: 'sys' }, icon('lock'), t('e2e')));
+  el.append(h('div', { class: 'sys' }, icon('lock'), t(core.overlay ? 'e2eVpn' : 'e2e')));
   let prev = null;
   for (const m of list) { el.append(...msgNodes(m, prev)); prev = m; }
   ui.lastMsg = prev;
@@ -1113,7 +1113,8 @@ function closeDialog() { clear($('#modals')); ui.dialog = null; ui.setSec = null
 
 function addDialog() {
   dialog('add', t('addTitle'), [h('p', { class: 'muted', text: t('addHint') }), h('div', { id: 'devs', class: 'devlist' }), h('div', { class: 'scan' }, h('i', { class: 'spinner' }), t('searching')),
-    btPairBox(), h('p', { class: 'hint' }, icon('shield'), t('pairWhy'))]);
+    btPairBox(), core.info.edition === 'global' ? h('button', { class: 'btn ghost wide', id: 'addbyaddr', onclick: () => settingsDialog('remote') }, icon('globe'), t('addByAddr')) : null,
+    h('p', { class: 'hint' }, icon('shield'), t('pairWhy'))]);
   if (native.bt) core.btLookNow();
   renderAddList();
 }
@@ -1293,6 +1294,7 @@ const SECTIONS = [
   { key: 'sounds', icon: 'bell', color: '#F5A623', title: () => t('secSounds'), sub: () => t('secSoundsSub') },
   { key: 'background', icon: 'bolt', color: '#FF7043', title: () => t('secBackground'), sub: () => native.platform === 'phone' ? t('secBackgroundSubPhone') : t('secBackgroundSubPc'), when: () => !!native.background },
   { key: 'appearance', icon: 'palette', color: '#9C8CFF', title: () => t('appearance'), sub: () => t('secAppearanceSub') },
+  { key: 'remote', icon: 'globe', color: '#5C9DFF', title: () => t('secRemote'), sub: () => t('secRemoteSub'), when: () => core.info.edition === 'global' },
   { key: 'privacy', icon: 'shield', color: '#4FC3F7', title: () => t('secPrivacy'), sub: () => t('secPrivacySub') },
   { key: 'files', icon: 'folder', color: '#7CB342', title: () => t('secFiles'), sub: () => t('secFilesSub') },
   { key: 'updates', icon: 'refresh', color: '#26C6DA', title: () => t('updates'), sub: () => t('secUpdatesSub'), when: () => !!native.updates },
@@ -1447,6 +1449,52 @@ const SECTION_BODY = {
     ]];
   },
 
+  // the global edition: devices away from home, through a virtual network both have (Tailscale, ZeroTier, Yggdrasil…)
+  remote() {
+    const box = h('div', { id: 'vpnbox', class: 'vpnbox' });
+    const fmt = (a, port) => (a.includes(':') ? `[${a}]` : a) + (port && port !== 53530 ? ':' + port : '');
+    const draw = async () => {
+      const o = await core.overlayInfo();
+      if (!box.isConnected && ui.setSec !== 'remote') return;
+      clear(box);
+      box.append(h('label', { class: 'pick' }, h('input', { type: 'checkbox', id: 'vpnon', checked: core.overlay, onchange: async e => {
+        const want = e.target.checked; e.target.disabled = true;
+        const on = await core.setOverlay(want);
+        if (want && !on) toast(t('vpnFailed'));
+        draw();
+      } }), h('span', { text: t('vpnOn') })));
+      if (!core.overlay) return;
+      // this device's addresses, to give to the other person
+      box.append(h('div', { class: 'section' }, h('b', { text: t('vpnMine') }),
+        o.addrs.length ? o.addrs.map(a => h('div', { class: 'fp vpnaddr', dir: 'ltr', text: fmt(a, o.port) })) : h('p', { class: 'hint', text: t('vpnNoIf') })));
+      // the one being added opens the door for two minutes
+      const open = h('button', { class: 'btn wide', id: 'vpnopen', onclick: () => { core.openByAddress(core.addrOpenUntil <= Date.now()); tickOpen(); } });
+      const tickOpen = () => {
+        const left = Math.ceil((core.addrOpenUntil - Date.now()) / 1000);
+        clear(open); open.classList.toggle('primary', left > 0);
+        open.append(icon(left > 0 ? 'link' : 'shield'), left > 0 ? t('vpnOpenFor', left) : t('vpnOpen'));
+      };
+      tickOpen();
+      const timer = setInterval(() => { if (!open.isConnected) { clearInterval(timer); return; } tickOpen(); }, 1000);
+      box.append(h('div', { class: 'section' }, open, h('p', { class: 'hint', text: t('vpnOpenHint') })));
+      // adding the other one by its address
+      const addr = h('input', { type: 'text', id: 'vpnaddr', dir: 'ltr', placeholder: t('vpnAddr'), maxlength: 60, autocomplete: 'off', spellcheck: 'false' });
+      const go = h('button', { class: 'btn primary', id: 'vpnadd', onclick: async () => {
+        const a = parseAddr(addr.value);
+        if (!a) { toast(t('vpnBad')); return; }
+        pairDialog({ role: 'out', peer: { name: a.host }, step: 'wait' });
+        try {
+          const r = await core.pairAt(a.host, a.port);
+          if (r === 'connected') { closeDialog(); const c = [...core.contacts.values()].find(x => x.vpn === a.host); toast(t('pairDone', c ? core.displayName(c.id) : a.host)); if (c) openChat(c.id); }
+          else if (r === 'refused' || r === 'failed') { /* the pairing dialog said it */ }
+        } catch (e) { closeDialog(); toast(e.message === 'bad address' ? t('vpnBad') : e.message === 'busy' ? t('pairBusy') : t('pairFailed')); }
+      } }, icon('personAdd'), t('vpnAdd'));
+      box.append(h('div', { class: 'section' }, h('b', { text: t('vpnAddTitle') }), h('div', { class: 'vpnrow' }, addr, go), h('p', { class: 'hint', text: t('vpnAddHint') })));
+    };
+    draw();
+    return [[h('p', { class: 'hint' }, icon('globe'), t('vpnText')), box, h('p', { class: 'hint' }, icon('shield'), t('vpnPrivacy'))]];
+  },
+
   files() {
     return [[h('div', { class: 'section' }, h('p', { class: 'muted', text: core.info.downloads || '' }),
       h('button', { class: 'btn wide', onclick: () => native.files.show('') }, icon('folder'), t('openFolder')))]];
@@ -1501,7 +1549,7 @@ const SECTION_BODY = {
 
   about() {
     return [[
-      h('div', { class: 'about' }, h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('brand') + ' — GT-SHARIK' }), h('span', { text: 'v' + core.info.version })),
+      h('div', { class: 'about' }, h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('brand') + ' — GT-SHARIK' }), h('span', { text: 'v' + core.info.version + ' · ' + t(core.info.edition === 'global' ? 'editionGlobal' : 'editionLocal') })),
       h('p', { class: 'hint' }, icon('shield'), t('privacyText')),
       h('p', { class: 'hint', text: t('aboutText') }),
       h('div', { class: 'aboutlinks' },
@@ -1512,6 +1560,14 @@ const SECTION_BODY = {
 };
 
 const fp = id => id.match(/.{4}/g).join(' ');
+/** "100.1.2.3", "100.1.2.3:53531", "[200:ab::1]:53531" or a bare IPv6 → { host, port } (null if not an address). */
+function parseAddr(s) {
+  s = String(s || '').trim();
+  let m = /^\[([0-9a-f:]+)\](?::(\d{1,5}))?$/i.exec(s) || /^((?:\d{1,3}\.){3}\d{1,3})(?::(\d{1,5}))?$/.exec(s);
+  if (m) return { host: m[1].toLowerCase(), port: m[2] ? Number(m[2]) : 53530 };
+  if (/^[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7}$/i.test(s)) return { host: s.toLowerCase(), port: 53530 };
+  return null;
+}
 
 // ------------------------------------------------------------------ updates
 async function checkUpdates(manual) {

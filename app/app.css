@@ -215,6 +215,11 @@ input, textarea { font: inherit; color: inherit; }
 .dialog > .content .seg .btn, .dialog > .content .seg .btn *, .dialog > .content .gopt { overflow-wrap: normal; word-break: keep-all; }
 .gopt { white-space: nowrap; unicode-bidi: isolate; direction: ltr; }
 .seg .btn.on { border-color: var(--accent); color: var(--accent); }
+/* remote contact (global edition): this device's addresses, and adding one by its address */
+.vpnbox { display: flex; flex-direction: column; gap: .6rem; }
+.vpnaddr { margin-top: .35rem; user-select: all; -webkit-user-select: all; }
+.vpnrow { display: flex; gap: .5rem; margin-top: .35rem; }
+.vpnrow input { flex: 1; min-width: 0; text-align: left; }
 .pick { display: flex; align-items: center; gap: .6rem; padding: .45rem .3rem; border-radius: 10px; cursor: pointer; }
 .pick:hover { background: var(--hover); }
 .pick input { width: 18px; height: 18px; accent-color: var(--accent); }
@@ -792,8 +797,11 @@ body.callsmall .gamepill { bottom: 5.2rem; }
 /* ---- billiards ---- */
 .gtag.beta { background: color-mix(in srgb, var(--gold) 26%, transparent); color: var(--gold); }
 .gamewin.wide { width: min(1100px, 100vw); }
-.gboard.g-pool { width: 100%; max-width: 100%; flex: 1; min-height: 0; display: flex; }
-.poolwrap { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; gap: .45rem; }
+.gboard.g-pool { width: 100%; max-width: 100%; flex: 1 0 auto; min-height: 0; display: flex; }   /* never squeezed under its content: a very small screen scrolls instead of piling things up */
+.poolwrap { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; gap: .4rem; }
+.gamewin.wide .gbody { gap: .4rem; }
+.gamewin.wide .gcommwrap { flex: none; }
+.gamewin.wide .gplayers .gpl { padding: .25rem .5rem; }
 .poolinfo { display: flex; gap: .5rem; justify-content: space-between; }
 .pchip { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .45rem; padding: .3rem .6rem; border-radius: 12px; background: var(--panel2); border: 1px solid var(--line); }
 .pchip.turn { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
@@ -803,10 +811,14 @@ body.callsmall .gamepill { bottom: 5.2rem; }
 .pdots .pb { width: 11px; height: 11px; border-radius: 50%; background: var(--c); box-shadow: inset -2px -2px 3px rgba(0,0,0,.35); }
 .pdots .pb.in { opacity: .2; }
 .pdots .pb.st { background: linear-gradient(#f8f6ef 0 26%, var(--c) 26% 74%, #f8f6ef 74%); box-shadow: inset -2px -2px 3px rgba(0,0,0,.3), 0 0 0 .5px rgba(0,0,0,.25); }
-.pooltable { height: clamp(200px, calc(100dvh - 330px), 640px); display: grid; place-items: center; }   /* a fixed height: the table turns upright when it is taller than wide */
+.pooltable { flex: 1 1 0; min-height: 170px; max-height: 640px; overflow: hidden; display: grid; place-items: center; }   /* whatever is left once the rest is laid out: nothing is pushed over the buttons below */
 .poolcv { display: block; touch-action: none; border-radius: 10px; }
-.poolnote { min-height: 1.3em; text-align: center; font-size: .85rem; color: var(--gold); }
-.poolctl { display: flex; align-items: center; gap: .5rem; justify-content: center; flex-wrap: wrap; }
+.poolnote { flex: none; min-height: 2.6em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-align: center; font-size: .82rem; line-height: 1.3; color: var(--gold); }
+/* the controls in two tidy rows: aim ‹ ›, the power, the spin; then the tips, the shot, the turn of the screen */
+.poolctl { flex: none; display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "aim power spin" "tips shoot rot"; align-items: center; justify-items: center; gap: .45rem .6rem; width: 100%; max-width: 560px; margin-inline: auto; }
+.poolctl .poolaim { grid-area: aim; } .poolctl .poolpower { grid-area: power; justify-self: stretch; max-width: none; min-width: 0; }
+.poolctl .poolspin { grid-area: spin; } .poolctl .pooltips { grid-area: tips; } .poolctl .poolrot { grid-area: rot; }
+.poolctl .poolshoot { grid-area: shoot; justify-self: stretch; max-width: 260px; width: 100%; margin-inline: auto; }
 .poolctl.off { opacity: .45; pointer-events: none; }
 .poolaim { display: flex; gap: .2rem; }
 .poolfine { font-size: 1.6rem; line-height: 1; background: var(--panel2); border: 1px solid var(--line); }
@@ -872,8 +884,8 @@ body.callsmall .gamepill { bottom: 5.2rem; }
   .poolinfo { gap: .25rem; }
   .pchip { padding: .15rem .45rem; }
   .pchip .pdots { display: none; }
-  .poolnote { grid-area: note; font-size: .74rem; min-height: 0; }
-  .poolctl { grid-area: ctl; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; align-content: flex-start; gap: .3rem; }
+  .poolnote { grid-area: note; font-size: .74rem; min-height: 0; -webkit-line-clamp: 4; }
+  .poolctl { grid-area: ctl; display: flex; max-width: none; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; align-content: flex-start; gap: .3rem; }
   .poolpower { min-width: 0; width: 100%; flex: 1 1 100%; height: 34px; }
   .poolctl .iconbtn, .poolspin { width: 36px; height: 36px; }
   .poolshoot { min-width: 0; padding: .3rem .7rem; }
@@ -895,6 +907,7 @@ body.callsmall .gamepill { bottom: 5.2rem; }
 /* the other player does not play: said above the board, with the way to take the round */
 .gstall { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .4rem .7rem; width: 100%; max-width: 520px; padding: .5rem .8rem; border-radius: 14px;
   background: color-mix(in srgb, #f59e0b 14%, var(--panel2)); border: 1px solid color-mix(in srgb, #f59e0b 45%, transparent); font-size: .9rem; text-align: center; }
+.gstall[hidden] { display: none; }
 .gstall small { color: var(--muted); }
 .gstall .btn { padding: .35rem .9rem; }
 /* the main screen: what the phone still has to allow, one tap each */

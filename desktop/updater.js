@@ -63,10 +63,15 @@ function kind(app) {
   try { execFileSync('rpm', ['-q', 'gt-sharik'], { stdio: 'ignore' }); return 'rpm'; } catch (e) {}
   return 'unknown';
 }
-const ASSET = { appimage: /^GT-SHARIK-.*\.AppImage$/, deb: /^gt-sharik_.*_amd64\.deb$/, rpm: /^gt-sharik-.*\.x86_64\.rpm$/ };
+// each edition updates only to its own files: the global ones are named so that no pattern of the local edition
+// (nor of the versions before 1.4, which knew only the local one) can ever match them
+const ASSETS = {
+  local: { appimage: /^GT-SHARIK-\d[\d.]*\.AppImage$/, deb: /^gt-sharik_\d[\d.]*_amd64\.deb$/, rpm: /^gt-sharik-\d[\d.]*\.x86_64\.rpm$/ },
+  global: { appimage: /^Sharik-Global-\d[\d.]*\.AppImage$/, deb: /^sharik-global_\d[\d.]*_amd64\.deb$/, rpm: /^sharik-global-\d[\d.]*\.x86_64\.rpm$/ },
+};
 
 class Updater {
-  constructor(app) { this.app = app; this.found = null; }
+  constructor(app, edition) { this.app = app; this.found = null; this.asset = ASSETS[edition === 'global' ? 'global' : 'local']; }
 
   async check() {
     const list = JSON.parse((await get(`https://api.github.com/repos/${REPO}/releases?per_page=20`, { json: true })).toString('utf8'));
@@ -76,7 +81,7 @@ class Updater {
     for (const r of Array.isArray(list) ? list : []) {
       const v = ver(r.tag_name);
       if (!v || r.draft) continue;
-      const asset = (r.assets || []).find(a => (ASSET[k] || ASSET.appimage).test(a.name)); // unknown kind: still report it
+      const asset = (r.assets || []).find(a => (this.asset[k] || this.asset.appimage).test(a.name)); // unknown kind: still report it
       const sums = (r.assets || []).find(a => a.name === 'SHA256SUMS.txt');
       if (!asset || !sums) continue;
       if (!best || newer(v, best.v)) best = { v, r, asset, sums };
@@ -98,7 +103,7 @@ class Updater {
     const f = this.found;
     if (!f) return 'none';
     const k = kind(this.app);
-    if (!ASSET[k]) return 'manual';
+    if (!this.asset[k]) return 'manual';
     const sums = (await get(f.sums.browser_download_url)).toString('utf8');
     const line = sums.split('\n').map(l => l.trim().split(/\s+/)).find(p => p[1] === f.asset.name || p[1] === '*' + f.asset.name);
     if (!line || !/^[0-9a-f]{64}$/.test(line[0])) throw new Error('no checksum for ' + f.asset.name);

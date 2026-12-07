@@ -60,13 +60,16 @@ cd desktop
 npm install
 npm start                                  # تشغيل التطبيق
 SHARIK_PROFILE=b npm start                 # نسخة ثانية بالبيانات منفصلة على الجهاز نفسه للتجربة
-npm run dist                               # الحزم في desktop/dist
+npm run dist                               # الحزم في desktop/dist (النسخة «المحلية»)
+npm run dist:global                        # النسخة «الشاملة» في desktop/dist-global
 node ../app/test/channel.test.mjs          # اختبار المصافحة والتشفير
 node ../app/test/game-rules.test.mjs       # قواعد الألعاب
 node ../app/test/game-ai.test.mjs          # مستويات اللاعب الآلي
 ```
 
-أندرويد: `cd android && ./gradlew assembleRelease` (التوقيع من `android/keystore.properties`، غير موجود في المستودع).
+أندرويد: `cd android && ./gradlew assembleRelease` (التوقيع من `android/keystore.properties`، غير موجود في المستودع)، والنسخة «الشاملة»: `./gradlew assembleRelease -Pedition=global`.
+
+**النسختان:** الشيفرة واحدة، والنسخة تُختار عند البناء. «المحلية» (LOCAL، الافتراضية) لا تتصل إلا بشبكة البيت أبداً، والقفل في طبقة النظام نفسها (`desktop/net.js` و`LanNet.kt`) لا في الواجهة. «الشاملة» (GLOBAL) تضيف «التواصل عن بعد» في الإعدادات، معطلاً افتراضياً. المرحلة 0 منه: الشبكات الافتراضية الخاصة (Tailscale وHeadscale وZeroTier وYggdrasil) والإضافة بالعنوان. اختبارها في شبكة معزولة بواجهة `tailscale0` وهمية، دون أي اتصال بالشبكة الحقيقية: `unshare -rn sh test/overlay-net.sh node test/overlay.js "$PWD" /tmp/shots` من مجلد `desktop`.
 
 اختبار شامل بثلاث نسخ حقيقية (إضافة، رسائل، إشعارات القراءة، ملف 5 م.ب، صورة، رسالة صوتية، مكالمة فيديو، رسائل الغياب، مجموعة): `desktop/test/e2e.js` (يحتاج `playwright`). والألعاب من الشاشة بنسختين: `desktop/test/games.js`، وما جاء في 1.3 (الأحجام والألوان والبطاقات والمجموعات والمكالمة الجماعية): `desktop/test/v13.js`. تُشغَّل الاختبارات مع `SHARIK_TEST_NET=1` (مضبوط فيها) فلا ترى نسخُ الاختبار الأجهزةَ الحقيقية في الشبكة.
 

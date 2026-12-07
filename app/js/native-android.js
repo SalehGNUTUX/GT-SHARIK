@@ -43,6 +43,8 @@
       drain: function (id) { return call('drain', id); },
       close: function (id) { send('close', id); },
       addresses: function () { return call('addresses'); },
+      overlay: function () { return call('overlay'); },
+      setOverlay: function (on) { return call('setOverlay', !!on); },
       onData: function (f) { L.data.push(f); },
       onConnection: function (f) { L.conn.push(f); },
       onClosed: function (f) { L.closed.push(f); },

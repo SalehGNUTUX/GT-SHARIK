@@ -150,8 +150,11 @@ async function shoot(p, frac = 0.55) {
     await sleep(700);
     await A.page.screenshot({ path: path.join(OUT, 'pool-phone.png') });
     console.log('rects', JSON.stringify(await A.page.evaluate(() => ['.gamewin', '.gbody', '.gboard', '.poolwrap', '.pooltable', '.poolcv'].map(q => { const r = document.querySelector(q).getBoundingClientRect(); return q + ' ' + Math.round(r.width) + 'x' + Math.round(r.height); }))));
-    const fit = await A.page.evaluate(() => { const r = document.querySelector('.poolcv').getBoundingClientRect(), c = document.querySelector('.poolctl').getBoundingClientRect(); return { w: r.width, h: r.height, right: r.right, ctlBottom: c.bottom, vw: innerWidth, vh: innerHeight }; });
-    check('phone: the table stands upright and fits', fit.h > fit.w && fit.right <= fit.vw + 1 && fit.ctlBottom <= fit.vh + 1, JSON.stringify(fit));
+    const fit = await A.page.evaluate(() => { const r = document.querySelector('.poolcv').getBoundingClientRect(), c = document.querySelector('.poolctl').getBoundingClientRect(), b = document.querySelector('.pooltable').getBoundingClientRect();
+      return { w: r.width, h: r.height, right: r.right, bottom: r.bottom, boxW: b.width, boxH: b.height, ctlTop: c.top, ctlBottom: c.bottom, vw: innerWidth, vh: innerHeight }; });
+    // upright or sideways: whichever shows it bigger in the room left; it fills that room one way, and stays above the controls
+    check('phone: the table fits, as big as the room allows, above the controls', fit.right <= fit.vw + 1 && fit.ctlBottom <= fit.vh + 1 && fit.bottom <= fit.ctlTop + 1
+      && (fit.w >= fit.boxW - 2 || fit.h >= fit.boxH - 2), JSON.stringify(fit));
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
     await sleep(700);
     await A.page.screenshot({ path: path.join(OUT, 'pool-land.png') });
@@ -190,6 +193,23 @@ async function shoot(p, frac = 0.55) {
       if (k === 2) { await A.page.screenshot({ path: path.join(OUT, 'pool-peer-a.png') }); await B.page.screenshot({ path: path.join(OUT, 'pool-peer-b.png') }); }
     }
     check('both devices see every shot end the same', same && played >= 5, `${played} shots`);
+    // a phone held upright in a game with someone (the call, voice and emoji buttons under the table): nothing overlaps,
+    // and no empty bar where the "other player away" notice is not showing
+    for (const [w, hgt] of [[360, 740], [390, 844]]) {
+      const cdp = await A.page.context().newCDPSession(A.page);
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: hgt, deviceScaleFactor: 2, mobile: true });
+      await sleep(800);
+      await A.page.screenshot({ path: path.join(OUT, `pool-peer-phone-${w}.png`) });
+      const lay = await A.page.evaluate(() => {
+        const r = q => { const e = document.querySelector(q); if (!e || !e.offsetParent) return null; const b = e.getBoundingClientRect(); return { t: Math.round(b.top), b: Math.round(b.bottom), l: Math.round(b.left), r: Math.round(b.right) }; };
+        const parts = ['.gplayers', '.gstatus', '.poolinfo', '.poolcv', '.poolnote', '.poolctl', '.gcommwrap', '.gamewin > footer'].map(q => [q, r(q)]).filter(x => x[1]);
+        const bad = []; for (let i = 1; i < parts.length; i++) if (parts[i][1].t < parts[i - 1][1].b - 1) bad.push(parts[i - 1][0] + '/' + parts[i][0]);
+        return { bad, stall: !!r('#gstall'), cv: r('.poolcv'), vw: innerWidth, vh: innerHeight };
+      });
+      check(`phone ${w}×${hgt} in a game with someone: no part over another, all on screen, no empty bar`, !lay.bad.length && !lay.stall && lay.cv.r <= lay.vw + 1 && lay.cv.b - lay.cv.t > 150, JSON.stringify(lay));
+      await cdp.send('Emulation.clearDeviceMetricsOverride'); await cdp.detach();
+    }
+    await sleep(500);
     // the other leaves the app on their turn: said on this side, and after a while this side may take the round
     {
       const R = p => p.evaluate(() => { const s = window.__sharik.games.s; return s && { over: !!s.st.over, why: s.result && s.result.why }; });

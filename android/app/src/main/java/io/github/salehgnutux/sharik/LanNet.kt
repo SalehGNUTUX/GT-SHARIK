@@ -33,6 +33,27 @@ class LanNet(private val events: (JSONObject) -> Unit) {
         const val MAX_PACKET = 1500
         const val LOW_WATER = 1L shl 20       // drain() resolves once less than 1 MB waits to be written
         private val ID_RE = Regex("^[0-9a-f]{32}$")
+        /** The edition, fixed at build time (gradle -Pedition=global): only "global" may ever use the virtual networks. */
+        val GLOBAL = BuildConfig.EDITION == "global"
+        // the interfaces of Tailscale, ZeroTier, Yggdrasil, WireGuard... (on Android, a VPN app's tun0); their
+        // addresses are accepted only there: 100.64.0.0/10 is also what many mobile networks give their customers
+        private val TUNNEL_IF = Regex("^(tailscale|zt|ygg|tun|utun|wg|nebula|netbird|wt)", RegexOption.IGNORE_CASE)
+        private val V4 = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)\\.(\\d+)$")
+        private val V6 = Regex("^([0-9a-fA-F]{1,4}):[0-9a-fA-F:]*$")
+
+        /** Addresses of the virtual networks: 100.64.0.0/10 (Tailscale), fc00::/7 (Tailscale, ZeroTier IPv6), 200::/7 (Yggdrasil). */
+        fun isOverlay(ip0: String?): Boolean {
+            val ip = (ip0 ?: return false).removePrefix("::ffff:")
+            V4.find(ip)?.let { val a = it.groupValues[1].toIntOrNull(); val b = it.groupValues[2].toIntOrNull() ?: return false; return a == 100 && b in 64..127 }
+            if (ip.contains('%')) return false
+            val m = V6.find(ip) ?: return false
+            val first = m.groupValues[1].toInt(16)
+            return first in 0xfc00..0xfdff || first in 0x0200..0x03ff
+        }
+
+        /** The local end of a socket is on a virtual network's interface of this device. */
+        fun onTunnel(local: InetAddress?): Boolean =
+            runCatching { NetworkInterface.getByInetAddress(local ?: return false)?.name?.let { TUNNEL_IF.containsMatchIn(it) } ?: false }.getOrDefault(false)
 
         fun isPrivate(ip: String?): Boolean {
             val m = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)\\.(\\d+)$").find(ip ?: return false) ?: return false
@@ -42,7 +63,7 @@ class LanNet(private val events: (JSONObject) -> Unit) {
     }
 
     /** One byte stream: a TCP socket, or a Bluetooth link handed over by BtNet. */
-    private class Conn(val id: Int, val inp: InputStream, val out: OutputStream, val closer: () -> Unit) {
+    private class Conn(val id: Int, val remote: String, val inp: InputStream, val out: OutputStream, val closer: () -> Unit) {
         val queue = LinkedBlockingQueue<ByteArray>()
         val queued = AtomicLong(0)
         val drainWaiters = mutableListOf<() -> Unit>()
@@ -53,6 +74,8 @@ class LanNet(private val events: (JSONObject) -> Unit) {
     private val seq = AtomicInteger(1)
     private var server: ServerSocket? = null
     var port = 0; private set
+    /** Virtual networks allowed: turned on by the person, and never in the local edition. */
+    @Volatile var overlay = false; private set
 
     private var disc: MulticastSocket? = null
     @Volatile private var info: JSONObject? = null
@@ -72,8 +95,8 @@ class LanNet(private val events: (JSONObject) -> Unit) {
             while (!ss.isClosed) {
                 val s = try { ss.accept() } catch (e: IOException) { break }
                 val remote = s.inetAddress?.hostAddress
-                if (conns.size >= MAX_SOCKETS || !isPrivate(remote)) { runCatching { s.close() }; continue }
-                val c = adopt(s)
+                if (conns.size >= MAX_SOCKETS || !(isPrivate(remote) || (overlay && isOverlay(remote) && onTunnel(s.localAddress)))) { runCatching { s.close() }; continue }
+                val c = adopt(s, remote ?: "")
                 events(JSONObject().put("ev", "conn").put("id", c.id).put("remote", remote))
                 startReader(c)
             }
@@ -82,32 +105,34 @@ class LanNet(private val events: (JSONObject) -> Unit) {
     }
 
     fun connect(host: String, port: Int): JSONObject {
-        if (!isPrivate(host)) throw IOException("not a local address")
+        val vpn = !isPrivate(host)
+        if (vpn && !(overlay && isOverlay(host))) throw IOException("not a local address")
         if (conns.size >= MAX_SOCKETS) throw IOException("too many connections")
         val s = Socket()
-        s.connect(InetSocketAddress(host, port), 8000)
-        val c = adopt(s)
+        s.connect(InetSocketAddress(InetAddress.getByName(host), port), 8000)   // a literal address: never a name lookup
+        if (vpn && !onTunnel(s.localAddress)) { runCatching { s.close() }; throw IOException("not a virtual network") }
+        val c = adopt(s, host)
         startReader(c)
         return JSONObject().put("id", c.id).put("remote", host)
     }
 
-    private fun adopt(s: Socket): Conn {
+    private fun adopt(s: Socket, remote: String): Conn {
         s.tcpNoDelay = true
         s.keepAlive = true
-        return adoptStreams(s.getInputStream(), s.getOutputStream()) { s.close() }
+        return adoptStreams(s.getInputStream(), s.getOutputStream(), remote) { s.close() }
     }
 
     /** A connected Bluetooth link (BtNet): the same ids, writing, draining and closing as the TCP sockets. */
     fun adoptExternal(inp: InputStream, out: OutputStream, remote: String, incoming: Boolean, closer: () -> Unit): Int {
         if (conns.size >= MAX_SOCKETS) { runCatching(closer); throw IOException("too many connections") }
-        val c = adoptStreams(inp, out, closer)
+        val c = adoptStreams(inp, out, remote, closer)
         if (incoming) events(JSONObject().put("ev", "conn").put("id", c.id).put("remote", remote))
         startReader(c)
         return c.id
     }
 
-    private fun adoptStreams(inp: InputStream, out: OutputStream, closer: () -> Unit): Conn {
-        val c = Conn(seq.getAndIncrement(), inp, out, closer)
+    private fun adoptStreams(inp: InputStream, out: OutputStream, remote: String, closer: () -> Unit): Conn {
+        val c = Conn(seq.getAndIncrement(), remote, inp, out, closer)
         conns[c.id] = c
         thread(name = "sharik-w${c.id}", isDaemon = true) {
             try {
@@ -180,6 +205,25 @@ class LanNet(private val events: (JSONObject) -> Unit) {
     }
 
     fun addresses(): List<String> = ifaces().map { it.second.hostAddress ?: "" }
+
+    /** Turns the virtual networks on or off (the local edition always answers false); closes what they no longer allow. */
+    fun setOverlay(on: Boolean): Boolean {
+        overlay = GLOBAL && on
+        if (!overlay) for (c in conns.values.toList()) if (isOverlay(c.remote)) close(c.id)
+        return overlay
+    }
+
+    /** This device on the virtual networks: what to give the other person. */
+    fun overlayInfo(): JSONObject {
+        val addrs = org.json.JSONArray()
+        if (GLOBAL) runCatching {
+            for (ni in NetworkInterface.getNetworkInterfaces()) {
+                if (!ni.isUp || !TUNNEL_IF.containsMatchIn(ni.name)) continue
+                for (a in ni.inetAddresses) { val h = a.hostAddress?.substringBefore('%') ?: continue; if (isOverlay(h)) addrs.put(h) }
+            }
+        }
+        return JSONObject().put("global", GLOBAL).put("on", overlay).put("port", port).put("addrs", addrs)
+    }
 
     @Synchronized
     fun startDiscovery(i: JSONObject) {

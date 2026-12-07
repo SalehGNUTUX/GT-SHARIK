@@ -25,9 +25,27 @@ function cleanRe(re) {
 }
 
 const BT_EVERY = 20000, BT_LOOK_EVERY = 10 * 60000;
+const PORT = 53530;
+// virtual networks (global edition): a contact away from home is called on its address there, less often
+const VPN_EVERY = 15000;
+// adding by address: this device accepts it only for a short while after its owner asked for it
+const ADDR_OPEN = 120000;
 const isBt = h => typeof h === 'string' && h.startsWith('bt:');
-/** Where a contact was last reached: its Wi-Fi address, or its Bluetooth one (each kept apart). */
-function setAddr(c, remote) { if (isBt(remote)) c.bt = remote.slice(3); else c.host = remote; }
+/** An address of a virtual network (Tailscale 100.64.0.0/10, fc00::/7, Yggdrasil 200::/7); the native side checks it again. */
+export function isOverlay(ip) {
+  ip = String(ip || '').replace(/^::ffff:/, '');
+  let m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (m) return +m[1] === 100 && +m[2] >= 64 && +m[2] <= 127 && +m[3] <= 255 && +m[4] <= 255;
+  m = /^([0-9a-f]{1,4}):[0-9a-f:]*$/i.exec(ip);
+  if (!m) return false;
+  const first = parseInt(m[1], 16);
+  return (first >= 0xfc00 && first <= 0xfdff) || (first >= 0x0200 && first <= 0x03ff);
+}
+const isVpn = h => typeof h === 'string' && isOverlay(h);
+/** Where a contact was last reached: its Wi-Fi address, its Bluetooth one, or its virtual network one (each kept apart). */
+function setAddr(c, remote) { if (isBt(remote)) c.bt = remote.slice(3); else if (isVpn(remote)) c.vpn = remote; else c.host = remote; }
+/** A link's kind, for keeping the better of two: the home network, then a virtual network, then Bluetooth. */
+const rank = conn => conn.bt ? 0 : conn.vpn ? 1 : 2;
 
 export class Core {
   constructor(native) {
@@ -46,6 +64,8 @@ export class Core {
     this.sending = new Map();      // `${peer}|${fid}` → {acked, cancelled, wake}
     this.lastTry = new Map();
     this.lastPost = new Map();     // `${gid}|${member}` → when their last message arrived (the "slow" limit)
+    this.overlay = false;          // virtual networks on (global edition, the person's choice)
+    this.addrOpenUntil = 0;        // until when someone may add this device by its address
   }
 
   on(ev, fn) { (this.handlers[ev] ||= []).push(fn); }
@@ -76,6 +96,7 @@ export class Core {
     n.onClosed(sid => { const s = this.sockets.get(sid); if (s) { this.sockets.delete(sid); s.ended(); } });
     this.native.discovery.onPeer(p => this._discovered(p));
     this.port = await n.listen();
+    if (this.info.edition === 'global' && n.setOverlay && (await S.kv.get('overlay'))) this.overlay = !!(await n.setOverlay(true).catch(() => false));
     setInterval(() => this._tick(), 5000);
     if (this.profile) this.goOnline();
   }
@@ -103,12 +124,22 @@ export class Core {
     const c = this.contacts.get(p.id);
     if (c && (c.host !== p.host || c.port !== p.port)) { c.host = p.host; c.port = p.port; S.contacts.put(c); }
     if (!was) this.emit('nearby');
-    if (c && (!this.conns.has(p.id) || this.conns.get(p.id).bt)) this._maybeConnect(c);
+    if (c && (!this.conns.has(p.id) || this.conns.get(p.id).bt || this.conns.get(p.id).vpn)) this._maybeConnect(c);
   }
 
   _maybeConnect(c) {
     const on = this.conns.get(c.id);
-    if (!c.host || !c.port || (on && !(on.bt && this.nearby.get(c.id)?.port)) || this.connecting.has(c.id)) return;
+    if (this.connecting.has(c.id)) return;
+    const near = this.nearby.get(c.id)?.port;
+    // away from home: through the virtual network, if both are on one (no answer from the other's home network)
+    if (this.overlay && c.vpn && !near && (!on || on.bt)) {
+      const k = 'vpn|' + c.id, wait = this.myId < c.id ? VPN_EVERY : 2 * VPN_EVERY;
+      if (Date.now() - (this.lastTry.get(k) || 0) < wait) return;
+      this.lastTry.set(k, Date.now());
+      this.connect(c.id, c.vpn, c.vport || PORT, false).catch(() => {});
+      return;
+    }
+    if (!c.host || !c.port || (on && !((on.bt || on.vpn) && near))) return;
     // the device with the smaller id calls first; the other one waits a little, then calls too
     const last = this.lastTry.get(c.id) || 0;
     const wait = this.myId < c.id ? 4000 : 9000;
@@ -144,16 +175,20 @@ export class Core {
     return { knows: async (id, spki) => { const c = this.contacts.get(id); return !!c && (!adding || c.via !== 'group') && C.equal(C.unb64(c.spki), spki); } };
   }
 
-  /** Calls a device. pair=true: to add it (shows a code); otherwise only for an existing contact. */
+  /** Calls a device. pair=true: to add it (shows a code); otherwise only for an existing contact.
+   *  peerId null: a device known only by its address (added by address); whoever answers is checked as usual. */
   async connect(peerId, host, port, pair) {
-    if (this.connecting.has(peerId)) throw new Error('busy');
-    this.connecting.add(peerId);
+    const key = peerId || 'addr|' + host;
+    if (this.connecting.has(key)) throw new Error('busy');
+    this.connecting.add(key);
     try {
       const r = isBt(host) ? await this.native.bt.connect(host.slice(3)) : await this.native.net.connect(host, port);
       const sock = this._wrap(r.id, host);
       let res;
       try { res = await initiate(sock, this.me, this.trust(pair)); } catch (e) { sock.close(); throw e; }
+      if (!peerId && ID_RE.test(res.peer.id) && res.peer.id !== this.myId) peerId = res.peer.id;
       if (res.peer.id !== peerId) { sock.close(); throw new Error('wrong device'); }
+      if (isVpn(host)) { const c = this.contacts.get(peerId); if (c && c.vport !== port) { c.vport = port; S.contacts.put(c); } else if (!c) this.addrPort = port; }
       if (!res.needsCode) { this._register(res, sock, this.myId); return 'connected'; }
       if (!pair) {
         sock.close();
@@ -162,7 +197,39 @@ export class Core {
         return 'needs-pair';
       }
       return await this._pairAsInitiator(res, sock);
-    } finally { this.connecting.delete(peerId); }
+    } finally { this.connecting.delete(key); }
+  }
+
+  /** Adds a device by its address on a virtual network (or the home network, where discovery is blocked).
+   *  Its owner must have opened "let me be added by address" first. */
+  pairAt(host, port) {
+    host = String(host || '').trim().replace(/^\[(.*)\]$/, '$1');
+    port = Number(port) || PORT;
+    if (!(port > 0 && port < 65536)) return Promise.reject(new Error('bad address'));
+    if (!isVpn(host) && !/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) return Promise.reject(new Error('bad address'));
+    if (isVpn(host) && !this.overlay) return Promise.reject(new Error('overlay off'));
+    return this.connect(null, host, port, true);
+  }
+
+  /** Lets someone add this device by its address, for two minutes (0: stop now). */
+  openByAddress(on = true) { this.addrOpenUntil = on ? Date.now() + ADDR_OPEN : 0; this.emit('addr-open', this.addrOpenUntil); return this.addrOpenUntil; }
+
+  /** Virtual networks on or off (global edition): the native side decides; answers whether they are on. */
+  async setOverlay(on) {
+    const n = this.native.net;
+    if (this.info.edition !== 'global' || !n.setOverlay) return false;
+    this.overlay = !!(await n.setOverlay(!!on).catch(() => false));
+    await S.kv.set('overlay', this.overlay);
+    if (!this.overlay) { this.addrOpenUntil = 0; for (const conn of [...this.conns.values()]) if (conn.vpn) conn.channel.close(); }
+    this.emit('overlay', this.overlay);
+    return this.overlay;
+  }
+
+  /** This device on the virtual networks: { global, on, port, addrs }. */
+  async overlayInfo() {
+    const n = this.native.net;
+    if (this.info.edition !== 'global' || !n.overlay) return { global: false, on: false, port: this.port, addrs: [] };
+    return n.overlay().catch(() => ({ global: true, on: this.overlay, port: this.port, addrs: [] }));
   }
 
   async _incoming(sid, remote) {
@@ -170,21 +237,24 @@ export class Core {
     let res;
     try { res = await respond(sock, this.me, this.trust()); } catch (e) { sock.close(); return; }
     if (!res.needsCode) { this._register(res, sock, res.peer.id); return; }
+    // a stranger through a virtual network: only while this device's owner lets someone add it by address
+    if (isVpn(remote) && !(this.overlay && this.addrOpenUntil > Date.now())) { sock.close(); return; }
     this._pairAsResponder(res, sock, remote);
   }
 
   _register(res, sock, initiator) {
     const peerId = res.peer.id;
     const old = this.conns.get(peerId);
-    const bt = isBt(sock.remote);
+    const bt = isBt(sock.remote), vpn = isVpn(sock.remote);
     if (old) {
-      // Wi-Fi is preferred to Bluetooth (faster, and calls need it for video); between two of a kind,
-      // both devices called each other at once: both keep the call made by the smaller id
-      const keepOld = old.bt !== bt ? bt : old.initiator !== initiator && old.initiator < initiator;
+      // the home network is preferred to a virtual network, and that to Bluetooth (faster; calls need it for video);
+      // between two of a kind, both devices called each other at once: both keep the call made by the smaller id
+      const rNew = rank({ bt, vpn }), rOld = rank(old);
+      const keepOld = rOld !== rNew ? rOld > rNew : old.initiator !== initiator && old.initiator < initiator;
       if (keepOld) { sock.close(); return; }
       old.replaced = true; old.channel.close();
     }
-    const conn = { peerId, channel: res.channel, sock, initiator, lastRx: Date.now(), lastTx: Date.now(), host: sock.remote, bt };
+    const conn = { peerId, channel: res.channel, sock, initiator, lastRx: Date.now(), lastTx: Date.now(), host: sock.remote, bt, vpn };
     this.conns.set(peerId, conn);
     const ch = res.channel;
     ch.onJson = m => { conn.lastRx = Date.now(); return this._onMessage(conn, m); };
@@ -198,7 +268,7 @@ export class Core {
       S.contacts.put(c);
     }
     // app: this version, so the other side offers only what both know (1.2 did not send it)
-    this._send(conn, { t: 'hi', name: this.profile.name, pv: this.profile.pv, app: String(this.info.version || '') });
+    this._send(conn, { t: 'hi', name: this.profile.name, pv: this.profile.pv, app: String(this.info.version || ''), port: this.port });
     this._syncGroups(peerId);
     this.flushOutbox(peerId);
     this.emit('presence', peerId, true);
@@ -216,8 +286,8 @@ export class Core {
   }
 
   isOnline(id) { return this.conns.has(id); }
-  /** 'bt' when the link with this device is Bluetooth, 'lan' on Wi-Fi, null when not connected. */
-  via(id) { const c = this.conns.get(id); return c ? (c.bt ? 'bt' : 'lan') : null; }
+  /** 'bt' when the link with this device is Bluetooth, 'vpn' on a virtual network, 'lan' on Wi-Fi, null when not connected. */
+  via(id) { const c = this.conns.get(id); return c ? (c.bt ? 'bt' : c.vpn ? 'vpn' : 'lan') : null; }
 
   // ------------------------------------------------------------------ Bluetooth (phones paired in Android's settings)
   // No shared Wi-Fi: a contact whose phone is paired is reached over Bluetooth, with the same handshake and
@@ -356,11 +426,14 @@ export class Core {
     const c = {
       ...(prev || {}), id: p.peer.id, spki: C.b64(p.spki), name: cleanName(tp.name) || p.peer.name || '?', type: p.peer.type,
       avatar: isAvatar(tp.avatar) ? tp.avatar : (prev && prev.avatar) || null, pv: Number(tp.pv) || 0,
-      host: isBt(p.sock.remote) ? (prev && prev.host) || null : p.sock.remote, bt: isBt(p.sock.remote) ? p.sock.remote.slice(3) : (prev && prev.bt) || null,
+      host: isBt(p.sock.remote) || isVpn(p.sock.remote) ? (prev && prev.host) || null : p.sock.remote, bt: isBt(p.sock.remote) ? p.sock.remote.slice(3) : (prev && prev.bt) || null,
+      vpn: isVpn(p.sock.remote) ? p.sock.remote : (prev && prev.vpn) || null,
       port: (this.nearby.get(p.peer.id) || {}).port || (prev && prev.port) || 0,
       via: 'code', added: (prev && prev.added) || Date.now(), lastSeen: Date.now(), needsRepair: false,
     };
     if (prev && prev.spki !== c.spki) { c.keyChanged = Date.now(); }
+    if (isVpn(p.sock.remote) && p.role === 'out' && this.addrPort) { c.vport = this.addrPort; this.addrPort = 0; }
+    if (isVpn(p.sock.remote) && p.role === 'in') this.addrOpenUntil = 0;     // one device added: the window closes
     this.contacts.set(c.id, c);
     await S.contacts.put(c);
     if (!prev || prev.via === 'group') await this.addSystem(c.id, 'added');
@@ -810,6 +883,8 @@ export class Core {
       case 'ping': return;
       case 'hi':
         conn.app = typeof m.app === 'string' && /^\d+\.\d+(\.\d+)?$/.test(m.app) ? m.app : '';
+        // where it listens: to call it back on its virtual network address
+        if (c && conn.vpn && Number.isInteger(m.port) && m.port > 0 && m.port < 65536 && c.vport !== m.port) { c.vport = m.port; S.contacts.put(c); }
         if (c && (c.pv || 0) !== Number(m.pv)) this._send(conn, { t: 'prof-req' });
         this.emit('presence', from, true);
         return;

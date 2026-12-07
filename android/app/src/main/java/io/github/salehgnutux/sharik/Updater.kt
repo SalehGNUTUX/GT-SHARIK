@@ -26,7 +26,9 @@ import java.security.MessageDigest
 object Updater {
     private const val API = "https://api.github.com/repos/SalehGNUTUX/GT-SHARIK/releases?per_page=20"
     private val HOSTS = Regex("^(api\\.github\\.com|github\\.com|objects\\.githubusercontent\\.com|release-assets\\.githubusercontent\\.com)$")
-    private val ASSET = Regex("^GT-SHARIK-.*\\.apk$")
+    // each edition updates only to its own file; the global one is named so that the local edition's pattern
+    // (and that of the versions before 1.4) can never match it
+    private val ASSET = if (BuildConfig.EDITION == "global") Regex("^Sharik-Global-\\d[\\d.]*\\.apk$") else Regex("^GT-SHARIK-\\d[\\d.]*\\.apk$")
     const val ACTION = "io.github.salehgnutux.sharik.INSTALL_RESULT"
 
     private class Found(val version: String, val apkUrl: String, val apkName: String, val size: Long, val sumsUrl: String)

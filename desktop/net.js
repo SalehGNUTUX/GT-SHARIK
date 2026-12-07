@@ -11,10 +11,16 @@ const PORT = 53530;
 const MAGIC = process.env.SHARIK_TEST_NET ? 'GTSK-TEST' : 'GTSK';
 const MAX_SOCKETS = 48;
 const MAX_PACKET = 1500;
+// Virtual networks (the "global" edition only, and only once the person turns them on): the interfaces of
+// Tailscale, ZeroTier, Yggdrasil, WireGuard and the like. Their addresses are accepted only on such an interface:
+// 100.64.0.0/10 is also what many mobile networks give their customers, who must never reach this device.
+const TUNNEL_IF = /^(tailscale|zt|ygg|tun|utun|wg|nebula|netbird|wt)/i;
 
 class Net {
-  constructor(emit) {
+  constructor(emit, edition) {
     this.emit = emit;                // (channel, ...args) → renderer
+    this.global = edition === 'global';
+    this.overlay = false;            // virtual networks allowed (never in the local edition)
     this.sockets = new Map();        // id → net.Socket
     this.seq = 1;
     this.server = null;
@@ -28,28 +34,33 @@ class Net {
 
   listen(preferred = PORT) {
     return new Promise(resolve => {
-      const start = p => {
+      const start = (p, any) => {
         const srv = net.createServer(sock => this._adopt(sock, true));
         srv.on('error', err => {
-          if (p !== 0 && err.code === 'EADDRINUSE') start(0);     // another copy runs here: take any free port
+          if (p !== 0 && err.code === 'EADDRINUSE') start(0, any);     // another copy runs here: take any free port
+          else if (any === '::') start(p, '0.0.0.0');                 // no IPv6 on this system
           else resolve(0);
         });
-        srv.listen(p, '0.0.0.0', () => { this.server = srv; this.port = srv.address().port; resolve(this.port); });
+        srv.listen(p, any, () => { this.server = srv; this.port = srv.address().port; resolve(this.port); });
       };
-      start(preferred);
+      // the global edition listens on IPv6 too (Yggdrasil and the IPv6 of the virtual networks)
+      start(preferred, this.global ? '::' : '0.0.0.0');
     });
   }
 
   connect(host, port) {
     return new Promise((resolve, reject) => {
       if (this.sockets.size >= MAX_SOCKETS) return reject(new Error('too many connections'));
-      if (!isPrivate(host)) return reject(new Error('not a local address'));   // local network only, never the internet
+      host = String(host || '');
+      const vpn = !isPrivate(host);
+      if (vpn && !(this.overlay && isOverlay(host))) return reject(new Error('not a local address'));   // local network only, never the internet
       const sock = net.connect({ host, port: Number(port), timeout: 8000 });
       const fail = err => { sock.destroy(); reject(err); };
       sock.once('error', fail);
       sock.once('timeout', () => fail(new Error('timeout')));
       sock.once('connect', () => {
         sock.removeListener('error', fail);
+        if (vpn && !onTunnel(sock.localAddress)) return fail(new Error('not a virtual network'));
         sock.setTimeout(0);
         resolve(this._adopt(sock, false));
       });
@@ -58,7 +69,7 @@ class Net {
 
   _adopt(sock, incoming) {
     const remote = (sock.remoteAddress || '').replace(/^::ffff:/, '');
-    if (incoming && (this.sockets.size >= MAX_SOCKETS || !isPrivate(remote))) { sock.destroy(); return null; }
+    if (incoming && (this.sockets.size >= MAX_SOCKETS || !this._allowedIn(remote, sock.localAddress))) { sock.destroy(); return null; }
     const id = this.seq++;
     this.sockets.set(id, sock);
     sock.setNoDelay(true);
@@ -149,12 +160,51 @@ class Net {
 
   addresses() { return this._ifaces(); }
 
+  _allowedIn(remote, local) { return isPrivate(remote) || (this.overlay && isOverlay(remote) && onTunnel(local)); }
+
+  /** Turns the virtual networks on or off; the local edition always answers false. Closes what they no longer allow. */
+  setOverlay(on) {
+    this.overlay = this.global && !!on;
+    if (!this.overlay) for (const s of this.sockets.values()) if (!isPrivate((s.remoteAddress || '').replace(/^::ffff:/, ''))) s.destroy();
+    return this.overlay;
+  }
+
+  /** This device on the virtual networks: what to give the other person. */
+  overlayInfo() {
+    const addrs = [];
+    if (this.global) for (const [name, list] of Object.entries(os.networkInterfaces())) {
+      if (!TUNNEL_IF.test(name)) continue;
+      for (const a of list || []) if (!a.internal && isOverlay(a.address)) addrs.push(a.address);
+    }
+    return { global: this.global, on: this.overlay, port: this.port, addrs };
+  }
+
   stop() {
     clearInterval(this.timer);
     try { this.disc && this.disc.close(); } catch (e) {}
     try { this.server && this.server.close(); } catch (e) {}
     for (const s of this.sockets.values()) s.destroy();
   }
+}
+
+/** The address (as a socket gives it) is on a virtual network's interface of this device. */
+function onTunnel(local) {
+  const ip = String(local || '').replace(/^::ffff:/, '').replace(/%.*$/, '');
+  for (const [name, list] of Object.entries(os.networkInterfaces())) {
+    if (TUNNEL_IF.test(name) && (list || []).some(a => a.address.replace(/%.*$/, '') === ip)) return true;
+  }
+  return false;
+}
+
+/** Addresses of the virtual networks: 100.64.0.0/10 (Tailscale), fc00::/7 (Tailscale, ZeroTier IPv6), 200::/7 (Yggdrasil). */
+function isOverlay(ip) {
+  ip = String(ip || '').replace(/^::ffff:/, '');
+  let m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(ip);
+  if (m) return Number(m[1]) === 100 && Number(m[2]) >= 64 && Number(m[2]) <= 127 && Number(m[3]) <= 255 && Number(m[4]) <= 255;
+  m = /^([0-9a-f]{1,4}):[0-9a-f:]*$/i.exec(ip);
+  if (!m || ip.includes('%')) return false;
+  const first = parseInt(m[1], 16);
+  return (first >= 0xfc00 && first <= 0xfdff) || (first >= 0x0200 && first <= 0x03ff);
 }
 
 /** Private, link-local or loopback IPv4: the app never talks to the internet. */
@@ -165,4 +215,4 @@ function isPrivate(ip) {
   return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
 }
 
-module.exports = { Net, isPrivate, PORT };
+module.exports = { Net, isPrivate, isOverlay, PORT };

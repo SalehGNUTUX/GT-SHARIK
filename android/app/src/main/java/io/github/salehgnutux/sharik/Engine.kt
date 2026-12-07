@@ -361,6 +361,8 @@ object Engine {
                 "drain" -> net.drain(a.getInt(0)) { answer(id, null) }
                 "close" -> net.close(a.getInt(0))
                 "addresses" -> answer(id, JSONArray(net.addresses()))
+                "overlay" -> answer(id, net.overlayInfo())
+                "setOverlay" -> answer(id, net.setOverlay(a.optBoolean(0)))
                 "btStatus" -> answer(id, BtNet.status(app))
                 "btBonded" -> io.execute { call(id) { bt?.bonded() ?: JSONArray() } }
                 "btFind" -> { val act = activity ?: return fail(id, "no window"); act.btFind { mac, why -> if (mac != null) answer(id, JSONObject().put("mac", mac).put("name", why ?: mac)) else answer(id, JSONObject().put("error", why ?: "failed")) } }
@@ -481,7 +483,7 @@ object Engine {
         val dev = runCatching { Settings.Global.getString(app.contentResolver, "device_name") }.getOrNull()
         return JSONObject().put("version", BuildConfig.VERSION_NAME).put("platform", "android")
             .put("host", Build.MODEL).put("user", dev ?: Build.MODEL).put("profile", "")
-            .put("downloads", "Download/${Downloads.FOLDER}").put("debug", BuildConfig.DEBUG)
+            .put("downloads", "Download/${Downloads.FOLDER}").put("debug", BuildConfig.DEBUG).put("edition", BuildConfig.EDITION)
     }
 
     private fun holdMulticast() {

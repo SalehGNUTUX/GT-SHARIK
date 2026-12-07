@@ -15,6 +15,9 @@ contextBridge.exposeInMainWorld('sharikNative', {
     drain: id => ipcRenderer.invoke('net:drain', id),
     close: id => ipcRenderer.send('net:close', id),
     addresses: () => ipcRenderer.invoke('net:addresses'),
+    // virtual networks (global edition): { global, on, port, addrs }; setOverlay answers whether they are on
+    overlay: () => ipcRenderer.invoke('net:overlay'),
+    setOverlay: on => ipcRenderer.invoke('net:set-overlay', !!on),
     onData: f => listeners['net:data'].push(f),
     onConnection: f => listeners['net:conn'].push(f),
     onClosed: f => listeners['net:closed'].push(f),

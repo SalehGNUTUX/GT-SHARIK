@@ -1,7 +1,7 @@
 {
   "name": "gt-sharik",
   "productName": "GT-SHARIK",
-  "version": "1.3.8",
+  "version": "1.4.0",
   "description": "شارك — GT-SHARIK: family messenger and file sharing on the local network",
   "homepage": "https://salehgnutux.github.io/GT-SHARIK/",
   "author": {
@@ -14,7 +14,8 @@
   "scripts": {
     "sync-app": "node scripts/sync-app.js",
     "start": "npm run sync-app && electron .",
-    "dist": "npm run sync-app && electron-builder --linux deb rpm AppImage"
+    "dist": "npm run sync-app && electron-builder --linux deb rpm AppImage",
+    "dist:global": "npm run sync-app && electron-builder --linux deb rpm AppImage -c.extraMetadata.sharikEdition=global -c.directories.output=dist-global -c.deb.artifactName='sharik-global_${version}_${arch}.${ext}' -c.rpm.artifactName='sharik-global-${version}.${arch}.${ext}' -c.appImage.artifactName='Sharik-Global-${version}.${ext}'"
   },
   "build": {
     "appId": "io.github.salehgnutux.sharik",

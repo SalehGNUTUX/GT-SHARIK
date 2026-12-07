@@ -76,6 +76,9 @@ div.dlcard > b span { color: var(--text); }
 .cta.ghost.rel { color: var(--text); border-color: var(--border); background: var(--card); margin-top: .4rem; }
 .dlcard.soon { background: var(--card); color: var(--text); border: 1px dashed var(--border); box-shadow: none; }
 .dlcard.soon span { color: var(--muted); }
+/* the global edition: its own heading and cards under the local ones */
+.edition { color: var(--text); margin: 2.2rem 0 .3rem; font-size: 1.25rem; }
+.edition + .note { margin: 0 0 .9rem; }
 .note { color: var(--muted); font-size: .92rem; margin-top: .8rem; }
 .foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .5rem; color: var(--muted); font-size: .88rem; padding: 2rem 1rem; border-top: 1px solid var(--border); text-align: center; }
 .foot img { border-radius: 10px; }

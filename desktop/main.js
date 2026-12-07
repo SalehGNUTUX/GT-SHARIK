@@ -29,6 +29,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json',
   '.ogg': 'audio/ogg', '.jpg': 'image/jpeg' };
 const RELEASES = 'https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest';
+// The edition, fixed when the app is built: 'local' (the home network only, always) or 'global'
+// (electron-builder -c.extraMetadata.sharikEdition=global). Unpackaged runs (the tests) may pick it with SHARIK_EDITION.
+const EDITION = (!app.isPackaged && process.env.SHARIK_EDITION ? process.env.SHARIK_EDITION : require('./package.json').sharikEdition) === 'global' ? 'global' : 'local';
 const START_HIDDEN = process.argv.includes('--hidden');   // started with the computer: straight to the tray
 let win = null;
 let network = null;
@@ -138,17 +141,19 @@ function handle(ch, fn) { ipcMain.handle(ch, (e, ...a) => { if (!fromApp(e)) thr
 function on(ch, fn) { ipcMain.on(ch, (e, ...a) => { if (fromApp(e)) fn(...a); }); }
 
 function setupIpc() {
-  network = new Net(emit);
+  network = new Net(emit, EDITION);
   cleanParts();
 
   handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, host: os.hostname(), user: os.userInfo().username, debug: !!process.env.SHARIK_DEBUG,
-    profile, downloads: downloadsDir() }));
+    edition: EDITION, profile, downloads: downloadsDir() }));
   handle('net:listen', p => network.listen(p));
   handle('net:connect', (h, p) => network.connect(h, p));
   handle('net:drain', id => network.drain(id));
   on('net:write', (id, data) => network.write(id, data));
   on('net:close', id => network.close(id));
   handle('net:addresses', () => network.addresses());
+  handle('net:overlay', () => network.overlayInfo());
+  handle('net:set-overlay', on => network.setOverlay(on));
   handle('disc:start', info => network.startDiscovery(info));
   on('disc:update', info => network.updateInfo(info));
 
@@ -191,7 +196,7 @@ function setupIpc() {
       }
     }
   });
-  const updater = new Updater(app);
+  const updater = new Updater(app, EDITION);
   handle('upd:check', () => updater.check());
   handle('upd:install', () => updater.install(p => emit('upd:progress', p)));
   on('ui:focus', () => showWindow());
