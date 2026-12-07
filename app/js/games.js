@@ -13,7 +13,7 @@
 //
 // Seats: the rules number the players of a round 0, 1, … ("seats"); s.seats[k] is the index in s.players of
 // whoever sits at seat k. A colour belongs to a seat, so every device shows the same player in the same colour.
-import { GAMES, MULTI, peerKnows } from './game-rules.js';
+import { GAMES, MULTI, peerKnows, verCmp } from './game-rules.js';
 import { randomId, hex, random, sha256, enc } from './crypto.js';
 import { oddPlan, memMove, memSee, memMind, LEVELS } from './game-ai.js';
 import * as S from './store.js';
@@ -22,6 +22,9 @@ const HISTORY_MAX = 2000;          // sittings kept in the game history (the old
 
 const ID_RE = /^[0-9a-f]{24}$/, HEX64 = /^[0-9a-f]{64}$/, HEX32 = /^[0-9a-f]{32}$/, PEER_RE = /^[0-9a-f]{32}$/, GRP_RE = /^g:[0-9a-f]{24}$/;
 const INVITE_TIMEOUT = 60000;
+// a player who does not play (since 1.3.8): out of reach or out of the app this long, or this long past the shot
+// clock, and the other may take the round; the late one's device is first asked to say "time" itself
+const AWAY_CLAIM = 45000, LATE_GRACE = 8000, LATE_CLAIM = 20000, CLAIM_SINCE = '1.3.8';
 const MAX_MULTI = 6, MAX_TABLE = 8;
 const known = g => typeof g === 'string' && Object.hasOwn(GAMES, g);   // never an inherited name such as "constructor"
 /** Quick reactions sent during a game: only these, by their number, so nothing else can be shown. */
@@ -117,6 +120,54 @@ export class Games {
     else if (s.kind === 'group') this._gBroadcast({ t: 'game-gmv', r: s.round, n: s.st.n, mv });
     this._apply(next);
     return true;
+  }
+
+  /**
+   * When the other player does not play (a game with one person on another device): why — 'off' (out of reach),
+   * 'away' (they left the app), 'late' (past the shot clock) — and in how many ms this device may take the round
+   * (0: now; -1: never, their version does not know it). null while all is well, or on this device's turn.
+   */
+  stall() {
+    const s = this.s;
+    if (!s || s.kind !== 'peer' || s.step !== 'playing' || s.st.over || this.myTurn()) return null;
+    const now = Date.now(), base = s.movedAt || s.t0;
+    let why = null, at = 0;
+    if (!this.core.isOnline(s.peer)) { s.offSince ||= now; why = 'off'; at = s.offSince + AWAY_CLAIM; } else s.offSince = 0;
+    if (!why && s.peerAway) { why = 'away'; at = Math.max(s.peerAway, base) + AWAY_CLAIM; }
+    if (!why && s.st.clock) {
+      const due = base + ((s.st.last && s.st.last.ms) || 0) + s.st.clock * 1000;
+      if (now > due + LATE_GRACE) {
+        why = 'late'; at = due + LATE_GRACE + LATE_CLAIM;
+        if (s.lateSent !== s.round + ':' + s.st.n) { s.lateSent = s.round + ':' + s.st.n; this._send({ t: 'game-late', r: s.round, n: s.st.n }); }
+      }
+    }
+    if (!why) return null;
+    const v = this.core.peerApp(s.peer);
+    return { why, claim: v && verCmp(String(v), CLAIM_SINCE) >= 0 ? Math.max(0, at - now) : -1 };
+  }
+
+  /** Take the round from a player who does not play (see stall). */
+  claim() {
+    const s = this.s, st = this.stall();
+    if (!st || st.claim !== 0) return false;
+    this._send({ t: 'game-claim', r: s.round });
+    this._roundOver(s.me, 'away');
+    return true;
+  }
+
+  /** Where this player aims (billiards): shown to the other one as it moves; not part of the game, not kept. */
+  aim(o) {
+    const s = this.s;
+    if (!s || s.kind !== 'peer' || s.step !== 'playing' || s.st.over || !this.myTurn()) return;
+    this._send({ t: 'game-aim', r: s.round, a: o });
+  }
+
+  /** This device's game is out of sight (the app left) or back: said to the other player. */
+  away(on) {
+    const s = this.s;
+    if (!s || s.kind !== 'peer' || s.step !== 'playing' || !!s.iAway === !!on) return;
+    s.iAway = !!on;
+    this._send({ t: 'game-away', on: !!on });
   }
 
   resign() {
@@ -312,6 +363,7 @@ export class Games {
       s.first = r === 1 ? 0 : s.lastWinner === 0 || s.lastWinner === 1 ? s.lastWinner : 1 - s.first;
     }
     s.st = GAMES[s.g].init(s.o, s.first, s.seed + ':' + r, np);
+    s.movedAt = Date.now();
     // matching cards against the computer: a new round, new cards; it remembers nothing of the last one
     if (s.kind === 'local' && s.ai) s.aiMem = memMind();
     s.step = 'playing';
@@ -323,6 +375,7 @@ export class Games {
   _apply(next) {
     const s = this.s;
     s.st = next;
+    s.movedAt = Date.now();
     // matching cards against the computer: only what it saw turned (this round), and it forgets as a player does
     if (s.kind === 'local' && s.ai && s.g === 'mem') memSee(s.aiMem, next, s.ai);
     if (next.over) this._roundOver(next.winner, next.why || 'end'); else { this._state(); this._flushPending(); this._aiMaybe(); }
@@ -472,8 +525,13 @@ export class Games {
       case 'game-busy': this._finish('busy'); return;
       case 'game-end': this._finish(s.step === 'invited' ? 'missed' : 'left'); return;
       case 'game-mv': {
-        if (s.step === 'playing' && m.r === s.round && s.st.over) return;   // crossed with a resignation: dropped
+        if (s.step === 'playing' && m.r === s.round && s.st.over) {          // crossed with a resignation: dropped
+          // this device took the round while they were gone: they must hear it again, or they wait forever
+          if (s.result && s.result.why === 'away' && s.result.winner === s.me) this._send({ t: 'game-claim', r: s.round });
+          return;
+        }
         if (s.step !== 'playing' || m.r !== s.round || m.n !== s.st.n) return bad();
+        s.peerAway = 0;                                      // they play: they are here
         const next = GAMES[s.g].move(s.st, 1 - s.me, m.mv);
         if (!next) return bad();                             // the rules refuse it: never applied
         this._apply(next);
@@ -482,6 +540,20 @@ export class Games {
       case 'game-resign':
         if (s.step !== 'playing' || m.r !== s.round || s.st.over) return;
         this._roundOver(s.me, 'resign');
+        return;
+      case 'game-claim':                                     // the other took the round: this device did not play in time
+        if (s.step !== 'playing' || m.r !== s.round || s.st.over || s.st.turn !== s.me) return;
+        this._roundOver(1 - s.me, 'away');
+        return;
+      case 'game-late':                                      // the other says this device's shot clock ran out
+        if (s.step === 'playing' && m.r === s.round && m.n === s.st.n && s.st.turn === s.me && !s.st.over && GAMES[s.g].move(s.st, s.me, { timeout: 1 })) this.play({ timeout: 1 });
+        return;
+      case 'game-aim':
+        if (s.step === 'playing' && m.r === s.round && !s.st.over && s.st.turn !== s.me && m.a && typeof m.a === 'object') this.emit('aim', m.a);
+        return;
+      case 'game-away':
+        s.peerAway = m.on ? Date.now() : 0;
+        this._state();
         return;
       case 'game-again':
         if (s.step !== 'playing' || !s.st.over || m.r !== s.round + 1) return;

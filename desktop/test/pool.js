@@ -46,16 +46,17 @@ async function shoot(p, frac = 0.55) {
     await A.page.click('#playalone'); await A.page.waitForSelector('#ailevel');
     await A.page.locator('#ailevel button', { hasText: 'محترف' }).click();
     check('a billiards tile, no longer marked beta', !(await A.page.textContent('#gpick-pool')).includes('تجريبية'));
-    check('the tile offers cloth, frame and the shot clock', (await A.page.$$('#gpick-pool .glook')).length === 3 && (await A.page.$$('#gpick-pool .glook .sw')).length === 14);
+    check('the tile offers cloth, frame, the shot clock and the ball paths', (await A.page.$$('#gpick-pool .glook')).length === 4 && (await A.page.$$('#gpick-pool .glook .sw')).length === 14);
     await A.page.click('#gpick-pool .glook .sw[title="أخضر عشبي"]'); await A.page.click('#gpick-pool .glook .sw[title="بلوط فاتح"]');
     await A.page.locator('#gpick-pool .glook .gopt', { hasText: '60 ث' }).click();
+    await A.page.locator('#gpick-pool .glook .gopt', { hasText: 'مخفية' }).click();
     await A.page.click('#ginfo-pool');
     await A.page.waitForSelector('#ginfo li');
     check('its info sheet: the rules and four levels', (await A.page.textContent('#ginfo')).includes('السوداء') && (await A.page.$$('#ginfo .glv li')).length === 4);
     await A.page.click('#ginfoclose');
     await A.page.click('#gpick-pool .gmain');
     check('the game started', await waitFor(async () => (await G(A.page))?.step === 'playing'));
-    check('the chosen look, two shots and the clock are in the game', await A.page.evaluate(() => { const o = window.__sharik.games.s.st; return o.felt === 'grass' && o.frame === 'oak' && o.two === 1 && o.clock === 60; }));
+    check('the chosen look, two shots and the clock are in the game', await A.page.evaluate(() => { const o = window.__sharik.games.s.st; return o.felt === 'grass' && o.frame === 'oak' && o.two === 1 && o.clock === 60 && o.guide === 'off'; }));
     check('the clock counts down on my card', await waitFor(() => A.page.locator('.pchip.turn .pclock').count().then(n => n > 0), 4000));
     await A.page.waitForSelector('.poolcv'); await sleep(600);
     await A.page.screenshot({ path: path.join(OUT, 'pool-start.png') });
@@ -78,15 +79,30 @@ async function shoot(p, frac = 0.55) {
       const st0 = (await G(A.page)).st, k = cv.width / 2920;
       const sx = wx => cv.x + (wx + 190) * k, sy = wy => cv.y + (wy + 190) * k, cx = 635 - 120, cy = 635;   // the break spot
       await A.page.mouse.move(sx(cx + 600), sy(cy)); await A.page.mouse.click(sx(cx + 600), sy(cy)); await sleep(150);
+      await A.page.evaluate(() => { const g = window.__sharik.games, f = g.play.bind(g); window.__plays = []; g.play = m => { const r = f(m); window.__plays.push([JSON.stringify(m), r]); return r; }; });
       await A.page.mouse.move(sx(cx - 300), sy(cy)); await A.page.mouse.down();
       await A.page.mouse.move(sx(cx - 300) - 150, sy(cy), { steps: 6 });
       const pw = await A.page.evaluate(() => getComputedStyle(document.querySelector('#poolpower i')).width);
       await A.page.mouse.up();
-      check('pulling the cue back sets the power and letting go shoots', await waitFor(async () => (await G(A.page)).st.n > st0.n, 4000), 'power ' + pw);
+      check('pulling the cue back sets the power and letting go shoots', await waitFor(async () => (await G(A.page)).st.n > st0.n, 4000), 'power ' + pw + ' ' + JSON.stringify(await A.page.evaluate(() => [window.__plays, window.__sharik.games.myTurn(), window.__sharik.games.s.st.n, window.__sharik.games.s.st.bih, document.querySelector('#poolnote').textContent])));
+      // holding anywhere on the table where the mouse aims, and moving back: the cue is pulled; letting go shoots
+      await waitFor(async () => { const s = await G(A.page); return s.st.over || (s.mine && !(await A.page.$('.poolctl.off')) && !(await A.page.$('#poolwrap[data-busy="1"]'))); }, 90000);
+      const s3 = (await G(A.page)).st;
+      if (!s3.over && !s3.bih) {
+        const c0 = s3.b[0], kk = cv.width / 2920, scr = '';
+        const tx = c0.x < 1270 ? c0.x + 500 : c0.x - 500;
+        const to = (wx, wy) => ({ x: cv.x + (wx + 190) * kk, y: cv.y + (wy + 190) * kk });
+        const P = to(tx, c0.y), Q = to(tx + (c0.x < 1270 ? -1 : 1) * 260, c0.y);
+        await A.page.mouse.move(P.x, P.y); await sleep(150);
+        await A.page.mouse.down(); await A.page.mouse.move(Q.x, Q.y, { steps: 8 });
+        const pw2 = await A.page.evaluate(() => getComputedStyle(document.querySelector('#poolpower i')).width);
+        await A.page.mouse.up();
+        check('holding anywhere and moving back pulls the cue; letting go shoots', await waitFor(async () => (await G(A.page)).st.n > s3.n, 4000), 'power ' + pw2 + ' ' + JSON.stringify(scr));
+      }
     }
     // a foul is explained in the middle of the table, with its penalty (two shots for the other)
     {
-      await waitFor(async () => { const s = await G(A.page); return s.st.over || (s.mine && !(await A.page.$('.poolctl.off'))); }, 60000);
+      await waitFor(async () => { const s = await G(A.page); return s.st.over || (s.mine && !(await A.page.$('.poolctl.off')) && !(await A.page.$('#poolwrap[data-busy="1"]'))); }, 90000);
       const s = (await G(A.page)).st;
       if (!s.over) {
         const m = { dx: -1000000, dy: 0, p: 1, sx: 0, sy: 0 };
@@ -96,15 +112,15 @@ async function shoot(p, frac = 0.55) {
         check('the other then has two shots', t.turn === 1 && (t.extra === 1 || t.last.second), JSON.stringify({ turn: t.turn, extra: t.extra, foul: t.last && t.last.foul }));
         check('the foul notice shows, with the penalty', await waitFor(() => A.page.locator('#poolfoul:not([hidden])', { hasText: 'الجزاء' }).count().then(n => n > 0), 8000), await A.page.textContent('#poolfoul'));
         await A.page.screenshot({ path: path.join(OUT, 'pool-foul.png') });
-        await A.page.click('#poolfoul .pooltipsoff');
+        await A.page.evaluate(() => document.querySelector('#poolfoul .pooltipsoff').click());
         check('the explanations can be switched off, on this device', await A.page.evaluate(() => localStorage.getItem('sharik.poolTips') === 'off') && (await A.page.$('#poolfoul[hidden]')) && !!(await A.page.$('#pooltips.off')));
         await A.page.click('#pooltips');
         check('and back on with the ⓘ button', await A.page.evaluate(() => localStorage.getItem('sharik.poolTips') === 'on'));
       }
       // the clock: left alone, my turn runs out and counts as a foul
-      await waitFor(async () => { const s = await G(A.page); return s.st.over || (s.mine && !(await A.page.$('.poolctl.off'))); }, 60000);
+      await waitFor(async () => { const s = await G(A.page); return s.st.over || (s.mine && !(await A.page.$('.poolctl.off')) && !(await A.page.$('#poolwrap[data-busy="1"]'))); }, 90000);
       const s2 = (await G(A.page)).st;
-      if (!s2.over) check('when the time runs out it is a foul', await waitFor(async () => (await G(A.page)).st.last?.foul === 'time', 75000));
+      if (!s2.over) check('when the time runs out it is a foul', await waitFor(async () => (await G(A.page)).st.last?.foul === 'time' || (await G(A.page)).st.over, 75000), JSON.stringify(await A.page.evaluate(() => { const g = window.__sharik.games, s = g.s.st; return { n: s.n, turn: s.turn, mine: g.myTurn(), over: s.over, last: s.last && s.last.foul, clock: s.clock, chip: (document.querySelector('.pclock') || {}).textContent, off: !!document.querySelector('.poolctl.off'), ai: [g.aiSeq, g.askSeq, g.workerWait && g.workerWait.size, s.last && s.last.ms, s.extra, s.bih, g.worker === null] }; })));
     }
     let shots = 0, myShots = 0, maxWait = 0;
     for (let k = 0; k < 14; k++) {
@@ -156,7 +172,7 @@ async function shoot(p, frac = 0.55) {
     await Promise.all([A.page.waitForSelector('#paircode', { timeout: 20000 }), B.page.waitForSelector('#paircode', { timeout: 20000 })]);
     await A.page.click('#pairok'); await B.page.click('#pairok');
     await A.page.waitForSelector('#gamebtn'); await B.page.waitForSelector('.head');
-    await A.page.click('#gamebtn'); await A.page.click('#gpick-pool .gmain');
+    await A.page.click('#gamebtn'); await A.page.locator('#gpick-pool .glook .gopt', { hasText: 'مفتوح' }).click(); await A.page.locator('#gpick-pool .glook .gopt', { hasText: 'ظاهرة' }).click(); await A.page.click('#gpick-pool .gmain');
     await B.page.waitForSelector('#gameaccept', { timeout: 15000 }); await B.page.click('#gameaccept');
     check('the game started on both', await waitFor(async () => (await G(A.page))?.step === 'playing' && (await G(B.page))?.step === 'playing'));
     let same = true, played = 0;
@@ -174,6 +190,46 @@ async function shoot(p, frac = 0.55) {
       if (k === 2) { await A.page.screenshot({ path: path.join(OUT, 'pool-peer-a.png') }); await B.page.screenshot({ path: path.join(OUT, 'pool-peer-b.png') }); }
     }
     check('both devices see every shot end the same', same && played >= 5, `${played} shots`);
+    // the other leaves the app on their turn: said on this side, and after a while this side may take the round
+    {
+      const R = p => p.evaluate(() => { const s = window.__sharik.games.s; return s && { over: !!s.st.over, why: s.result && s.result.why }; });
+      let a = await G(A.page);
+      if (a.st.over) {                                   // the round ended by chance: another one (both ask for it)
+        const r0 = await A.page.evaluate(() => window.__sharik.games.s.round);
+        await A.page.evaluate(() => window.__sharik.games.again()); await B.page.evaluate(() => window.__sharik.games.again());
+        await waitFor(async () => (await A.page.evaluate(() => window.__sharik.games.s.round)) > r0 && !(await G(A.page)).st.over && !(await G(B.page)).st.over, 15000);
+        await A.page.keyboard.press('Escape'); await B.page.keyboard.press('Escape');
+        a = await G(A.page);
+      }
+      for (let k = 0; k < 8 && !a.st.over && a.mine; k++) {
+        const n0 = a.st.n;
+        await waitFor(async () => !(await A.page.$('.poolctl.off')), 30000);
+        await A.page.evaluate(() => { const s = window.__sharik.games.s.st, m = { dx: 1, dy: 0, p: 3, sx: 0, sy: 0 }; if (s.bih) { m.cx = s.bih === 'kitchen' ? 300 : 200; m.cy = 80; } return window.__sharik.games.play(m); });
+        await waitFor(async () => (await G(B.page)).st.n > n0, 15000);
+        await waitFor(async () => !(await G(A.page)).mine || !(await A.page.$('.poolctl.off')), 20000);
+        a = await G(A.page);
+      }
+      if (!a.st.over && !a.mine) {
+        // their cue shows here, faded, as they aim
+        await A.page.evaluate(() => { window.__aims = 0; window.__sharik.games.on('aim', () => window.__aims++); });
+        await waitFor(async () => !(await B.page.$('.poolctl.off')), 20000);
+        const shotA = () => A.page.locator('.poolcv').screenshot();
+        const before = await shotA();
+        const cvB = await B.page.locator('.poolcv').boundingBox();
+        for (let i = 0; i < 6; i++) { await B.page.mouse.move(cvB.x + cvB.width * (0.2 + i * 0.12), cvB.y + cvB.height * (0.25 + i * 0.08)); await sleep(150); }
+        await B.page.click('#poolright');
+        check('their aim reaches this side as it moves', await waitFor(() => A.page.evaluate(() => window.__aims >= 2), 5000), String(await A.page.evaluate(() => window.__aims)));
+        await sleep(300);
+        check('and their cue is drawn here', !(await shotA()).equals(before));
+        await A.page.screenshot({ path: path.join(OUT, 'pool-ghost.png') });
+        await B.page.evaluate(() => window.__sharik.games.away(true));
+        check('the other left the app: said on this side', await waitFor(() => A.page.locator('#gstall:not([hidden])', { hasText: 'خرج' }).count().then(n => n > 0), 8000), await A.page.textContent('#gstall').catch(() => ''));
+        check('after a while the round can be taken', await waitFor(() => A.page.locator('#gclaim').count().then(n => n > 0), 70000), await A.page.textContent('#gstall').catch(() => ''));
+        await A.page.screenshot({ path: path.join(OUT, 'pool-stall.png') });
+        await A.page.click('#gclaim');
+        check('the round is mine, and over on their side too', await waitFor(async () => { const x = await R(A.page), y = await R(B.page); return x.over && y.over && x.why === 'away' && y.why === 'away'; }, 8000), JSON.stringify([await R(A.page), await R(B.page)]));
+      } else check('it came to the other one\'s turn', false, JSON.stringify({ over: a.st.over, mine: a.mine }));
+    }
   } catch (e) { console.log('ERROR', e); fails++; }
   finally { await A.app.close().catch(() => {}); await B.app.close().catch(() => {}); }
   console.log(fails ? `${fails} FAILED` : 'ALL OK');

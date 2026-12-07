@@ -67,6 +67,76 @@ class MainActivity : ComponentActivity() {
         val cb = resultCb; resultCb = null
         cb?.invoke(if (r.resultCode == RESULT_OK) r.data else null)
     }
+    // Android's own "pick a nearby device" sheet (pairing a phone over Bluetooth without leaving the app)
+    private var senderCb: ((Intent?) -> Unit)? = null
+    private val senderLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        val cb = senderCb; senderCb = null
+        cb?.invoke(if (r.resultCode == RESULT_OK) r.data else null)
+    }
+
+    /**
+     * Pair a phone over Bluetooth from inside the app: Android lists the devices around (no location permission
+     * needed), the user picks one, both phones confirm the pairing number; done(mac, name) or done(null, why).
+     */
+    @android.annotation.SuppressLint("MissingPermission")
+    fun btFind(done: (String?, String?) -> Unit) {
+        if (Build.VERSION.SDK_INT >= 31 && !granted(Manifest.permission.BLUETOOTH_CONNECT))
+            return askRuntime(arrayOf(Manifest.permission.BLUETOOTH_CONNECT)) { if (granted(Manifest.permission.BLUETOOTH_CONNECT)) btFind(done) else done(null, "denied") }
+        val ad = BtNet.adapter(this) ?: return done(null, "none")
+        if (!ad.isEnabled) return launch(Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE)) { if (ad.isEnabled) btFind(done) else done(null, "off") }
+        val cdm = getSystemService(android.companion.CompanionDeviceManager::class.java) ?: return done(null, "none")
+        val req = android.companion.AssociationRequest.Builder()
+            .addDeviceFilter(android.companion.BluetoothDeviceFilter.Builder().build()).setSingleDevice(false).build()
+        val cb = object : android.companion.CompanionDeviceManager.Callback() {
+            @Deprecated("Deprecated in Java")
+            override fun onDeviceFound(sender: android.content.IntentSender) {
+                senderCb?.invoke(null); senderCb = { data -> picked(data, cdm, done) }
+                try { senderLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build()) } catch (e: Exception) { senderCb = null; done(null, "failed") }
+            }
+            override fun onFailure(error: CharSequence?) { done(null, "none") }
+        }
+        try { @Suppress("DEPRECATION") cdm.associate(req, cb, null) } catch (e: Exception) { done(null, "failed") }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun picked(data: Intent?, cdm: android.companion.CompanionDeviceManager, done: (String?, String?) -> Unit) {
+        if (data == null) return done(null, "cancelled")
+        @Suppress("DEPRECATION")
+        var dev = data.getParcelableExtra<android.os.Parcelable>(android.companion.CompanionDeviceManager.EXTRA_DEVICE) as? android.bluetooth.BluetoothDevice
+        var assoc = -1
+        if (Build.VERSION.SDK_INT >= 33) {
+            val a = data.getParcelableExtra(android.companion.CompanionDeviceManager.EXTRA_ASSOCIATION, android.companion.AssociationInfo::class.java)
+            if (a != null) { assoc = a.id; if (dev == null) a.deviceMacAddress?.toString()?.uppercase()?.let { m -> dev = BtNet.adapter(this)?.getRemoteDevice(m) } }
+        }
+        val d = dev ?: return done(null, "failed")
+        val forget = { runCatching { if (Build.VERSION.SDK_INT >= 33 && assoc >= 0) cdm.disassociate(assoc) else @Suppress("DEPRECATION") cdm.disassociate(d.address) } }
+        val finish = { ok: Boolean -> forget(); if (ok) done(d.address, d.name ?: d.address) else done(null, "failed") }
+        if (d.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED) return finish(true)
+        // the pairing itself: both phones show the same number to confirm
+        var over = false
+        val rx = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: Intent) {
+                @Suppress("DEPRECATION")
+                val x = i.getParcelableExtra<android.os.Parcelable>(android.bluetooth.BluetoothDevice.EXTRA_DEVICE) as? android.bluetooth.BluetoothDevice
+                if (x?.address != d.address || over) return
+                val st = i.getIntExtra(android.bluetooth.BluetoothDevice.EXTRA_BOND_STATE, -1)
+                if (st == android.bluetooth.BluetoothDevice.BOND_BONDED || st == android.bluetooth.BluetoothDevice.BOND_NONE) {
+                    over = true; runCatching { unregisterReceiver(this) }; finish(st == android.bluetooth.BluetoothDevice.BOND_BONDED)
+                }
+            }
+        }
+        ContextCompat.registerReceiver(this, rx, android.content.IntentFilter(android.bluetooth.BluetoothDevice.ACTION_BOND_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
+        if (!d.createBond()) { over = true; runCatching { unregisterReceiver(rx) }; finish(d.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED) }
+        else window.decorView.postDelayed({ if (!over) { over = true; runCatching { unregisterReceiver(rx) }; finish(d.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED) } }, 90_000)
+    }
+
+    /** Make this phone findable by the other one for two minutes (Android asks the user). */
+    fun btVisible(done: (Boolean) -> Unit) {
+        if (Build.VERSION.SDK_INT >= 31 && !granted(Manifest.permission.BLUETOOTH_ADVERTISE))
+            return askRuntime(arrayOf(Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)) { if (granted(Manifest.permission.BLUETOOTH_ADVERTISE)) btVisible(done) else done(false) }
+        launch(Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(android.bluetooth.BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)) { done(true) }
+    }
+
     private fun launch(i: Intent, cb: (Intent?) -> Unit) {
         resultCb?.invoke(null); resultCb = cb
         try { resultLauncher.launch(i) } catch (e: Exception) { resultCb = null; cb(null) }
@@ -100,9 +170,14 @@ class MainActivity : ComponentActivity() {
 
     /** "Answer" / "Answer with camera" pressed in the call notification. */
     private fun callFrom(i: Intent?) {
-        val action = i?.getStringExtra(Notifier.EXTRA_CALL) ?: return
-        i.removeExtra(Notifier.EXTRA_CALL)
-        Engine.callAction(action)
+        if (i == null) return
+        // only the app's own buttons (they carry this run's token): another app cannot answer a call or a game
+        val mine = i.getStringExtra(Notifier.EXTRA_TOKEN) == Notifier.TOKEN
+        val action = i.getStringExtra(Notifier.EXTRA_CALL); val act = i.getStringExtra(Notifier.EXTRA_ACT)
+        i.removeExtra(Notifier.EXTRA_CALL); i.removeExtra(Notifier.EXTRA_ACT); i.removeExtra(Notifier.EXTRA_TOKEN)
+        if (!mine) return
+        if (action != null) Engine.callAction(action)
+        if (act != null) Engine.act(act)
     }
 
     /**
@@ -171,6 +246,11 @@ class MainActivity : ComponentActivity() {
                 if (!BtNet.usable(this)) return launch(Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE)) { after() }
                 return launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) { after() }      // to pair a phone
             }
+            "notifications" -> if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS) &&
+                    !getSharedPreferences("perm", MODE_PRIVATE).getBoolean("notifAsked", false)) {
+                getSharedPreferences("perm", MODE_PRIVATE).edit().putBoolean("notifAsked", true).apply()
+                return askRuntime(arrayOf(Manifest.permission.POST_NOTIFICATIONS), done)
+            }
             "location" -> {
                 if (!granted(Manifest.permission.ACCESS_COARSE_LOCATION)) return askRuntime(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), done)
                 return launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) { after() }
@@ -191,11 +271,12 @@ class MainActivity : ComponentActivity() {
         runCatching { startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
     }
 
-    override fun onResume() { super.onResume(); Engine.foreground = true; Notifier.clear(this) }
+    override fun onResume() { super.onResume(); Engine.foreground = true; Notifier.clear(this); Popup.hide(null) }
+    // the app out of sight / back: a game in play tells the other player
     override fun onPause() { super.onPause(); Engine.foreground = false }
     // out of sight: the 1-pixel window keeps the app from being frozen (only with the user's "over other apps" permission)
-    override fun onStart() { super.onStart(); Wake.uiShown = true; Wake.keepVisible(this, false) }
-    override fun onStop() { super.onStop(); Wake.uiShown = false; Wake.ensureVisible(this) }
+    override fun onStart() { super.onStart(); Wake.uiShown = true; Wake.keepVisible(this, false); Engine.seen(true) }
+    override fun onStop() { super.onStop(); Wake.uiShown = false; Wake.ensureVisible(this); Engine.seen(false) }
     override fun onDestroy() { Engine.detach(this); super.onDestroy() }
 
     private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED

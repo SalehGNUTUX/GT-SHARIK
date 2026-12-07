@@ -14,6 +14,7 @@ import { FELTS, FRAMES, CLOCKS } from './pool.js';
 const NS = 'http://www.w3.org/2000/svg';
 const ODD_MS = { easy: 12000, medium: 14000, hard: 16000 };
 const REVEAL_MS = 1600;
+const INVITE_MS = 60000;    // how long an invitation's pop-up stays (as the invitation itself)
 // "odd one out" (1.2) is still played when a device invites to it, but is no longer offered: matching cards took its place
 const ORDER = ['ttt', 'c4', 'gmk', 'dots', 'mem', 'rev', 'man', 'mor', 'dama', 'chess', 'pool'];
 const BETA = new Set([]);       // still being polished: marked so on its tile and in its window
@@ -43,7 +44,7 @@ const TX = {
     multi: 'للجميع', pair: 'لاثنين', size: 'الحجم', diff: 'الصعوبة', diffs: { easy: 'سهل', medium: 'متوسط', hard: 'صعب' }, seeds: n => `${n} بذور`,
     needUpdate: 'يحتاج إصداراً أحدث من «شارك» عند الطرف الآخر',
     alone: 'العب على هذا الجهاز', aloneHint: 'ضد الجهاز، أو مع شخص بجانبك تتبادلان الدور.', vsAi: 'ضد الجهاز', twoHere: 'شخصان هنا', level: 'المستوى',
-    beta: 'تجريبية', lookOf: { felt: 'القماش', frame: 'الإطار', clock: 'وقت كل ضربة' }, clockOpen: 'مفتوح', secs: n => `${n} ث`,
+    beta: 'تجريبية', lookOf: { felt: 'القماش', frame: 'الإطار', clock: 'وقت كل ضربة', guide: 'مسارات الكرات' }, guideOn: 'ظاهرة', guideOff: 'مخفية (أصعب)', clockOpen: 'مفتوح', secs: n => `${n} ث`,
     felts: { green: 'أخضر البطولات', grass: 'أخضر عشبي', blue: 'أزرق', red: 'أحمر', wine: 'خمري', purple: 'بنفسجي', teal: 'فيروزي', tan: 'جملي', black: 'فحمي' },
     frames: { walnut: 'جوز داكن', oak: 'بلوط فاتح', mahogany: 'ماهوجني', black: 'أسود لامع', white: 'أبيض عصري' }, histTitle: 'سجل اللعب', histAll: 'سجل اللعب كله', histWith: n => `سجل اللعب مع «${n}»`, histNone: 'لم تُلعب أي جولة بعد.',
     histSum: (r, w, l, d) => `${r} جولة: فزت ${w}، خسرت ${l}، تعادل ${d}`, histW: n => `فوز ${n}`, histL: n => `خسارة ${n}`, histD: n => `تعادل ${n}`, histRounds: n => `${n} جولة`, histByGame: 'حسب اللعبة', histList: 'الجلسات بتاريخها', soundOff: 'إسكات أصوات اللعبة', soundOn: 'إعادة أصوات اللعبة', poolStyles: { us: 'كرات مرقّمة', uk: 'حمراء وصفراء' },
@@ -58,7 +59,7 @@ const TX = {
     cardWin: 'فزت!', cardLose: 'خسرت هذه الجولة', cardDraw: 'تعادل', cardLoseHint: 'لا بأس، الجولة القادمة لك!', cardClose: 'إغلاق (تبقى في اللعبة)',
     watching: 'تشاهد هذه الجولة', watchers: 'ينتظرون دورهم', queueNote: 'الفائز يبقى، ويدخل التالي في الدور',
     pass: n => `لا حركة لـ«${n}»، فيلعب الآخر مرة أخرى`,
-    why: { resign: 'بالاستسلام', mate: 'كِش مات', stalemate: 'لا حركة للملك (جمود)', repeat: 'تكرّر الوضع ثلاث مرات', fifty: '50 حركة بلا أسر', material: 'لا قطع تكفي للفوز', left: 'خرج لاعب', few: 'بقيت له قطعتان فقط', blocked: 'لا تستطيع قطعه الحركة',
+    why: { away: 'لم يلعب الخصم في وقته (خرج أو انقطع)', resign: 'بالاستسلام', mate: 'كِش مات', stalemate: 'لا حركة للملك (جمود)', repeat: 'تكرّر الوضع ثلاث مرات', fifty: '50 حركة بلا أسر', material: 'لا قطع تكفي للفوز', left: 'خرج لاعب', few: 'بقيت له قطعتان فقط', blocked: 'لا تستطيع قطعه الحركة',
       eight: 'أدخل السوداء في الجيب المسمّى', eightfoul: 'سقطت السوداء مع خطأ', eightearly: 'سقطت السوداء قبل أوانها', eightwrong: 'سقطت السوداء في جيب غير المسمّى', long: 'طالت المباراة كثيراً' },
     check: 'كِش!', chain: 'تابع القفز بالقرص نفسه', promote: 'رقِّ البيدق إلى:', pieces: { q: 'وزير', r: 'قلعة', b: 'فيل', n: 'حصان' }, back: 'رجوع', close: 'إغلاق',
     oddFind: 'اضغط الصورة المختلفة', oddTimeout: 'انتهى الوقت', oddHit: n => `أصاب ${n}`, oddMiss: n => `أخطأ ${n}`, oddWas: w => `المختلفة: ${w}`,
@@ -70,6 +71,9 @@ const TX = {
       hostleft: n => `خرج «${n}» صاحب اللعبة، فانتهت`, alone: 'انتهت اللعبة: لم يبقَ لاعب آخر', full: 'اكتمل عدد اللاعبين' },
     gone: n => `خرج «${n}» من اللعبة`,
     offline: 'الطرف الآخر غير متصل الآن', busyMe: 'أنهِ اللعبة الحالية أولاً', noneOnline: 'لا أحد من أعضاء المجموعة متصل الآن',
+    stall: { off: n => `انقطع الاتصال بـ«${n}»، بانتظار عودته…`, away: n => `خرج «${n}» من التطبيق، بانتظار عودته…`, late: n => `انتهى وقت «${n}» ولم يلعب…` },
+    claimIn: n => `يمكنك احتساب الجولة لك بعد ${n} ث`, claim: 'احتسب الجولة لي', claimOld: 'إصداره لا يدعم احتساب الجولة، يمكنك الانتظار أو الخروج',
+    popPlay: 'العب', popLater: 'لاحقاً', popGame: 'دعوة لعب', popOpen: 'فتح',
     notifInvite: n => `«${n}» يدعوك إلى لعبة`, logTitle: g => `لعبة: ${g}`, logScore: (a, b) => `النتيجة ${a} – ${b}`, logPlayers: n => `${n} لاعبين`,
     logRounds: r => r === 1 ? 'جولة واحدة' : r === 2 ? 'جولتان' : `${r} جولات`, noRounds: 'لم تكتمل جولة',
     morPlace: n => `ضع قطعة (بقي ${n})`, morMove: 'حرّك قطعة إلى نقطة مجاورة فارغة', morFly: 'بقيت لك ثلاث قطع: تقفز إلى أي نقطة', morTake: 'طاحونة! اختر قطعة للخصم لتزيلها', inHand: 'في اليد',
@@ -86,7 +90,7 @@ const TX = {
     multi: 'Everyone', pair: 'Two', size: 'Size', diff: 'Difficulty', diffs: { easy: 'Easy', medium: 'Medium', hard: 'Hard' }, seeds: n => `${n} seeds`,
     needUpdate: 'Needs a newer Sharik on their side',
     alone: 'Play on this device', aloneHint: 'Against the computer, or with someone next to you, taking turns.', vsAi: 'Computer', twoHere: 'Two here', level: 'Level',
-    beta: 'Beta', lookOf: { felt: 'Cloth', frame: 'Frame', clock: 'Time per shot' }, clockOpen: 'Open', secs: n => `${n} s`,
+    beta: 'Beta', lookOf: { felt: 'Cloth', frame: 'Frame', clock: 'Time per shot', guide: 'Ball paths' }, guideOn: 'Shown', guideOff: 'Hidden (harder)', clockOpen: 'Open', secs: n => `${n} s`,
     felts: { green: 'Tournament green', grass: 'Grass green', blue: 'Blue', red: 'Red', wine: 'Wine', purple: 'Purple', teal: 'Teal', tan: 'Camel', black: 'Charcoal' },
     frames: { walnut: 'Dark walnut', oak: 'Light oak', mahogany: 'Mahogany', black: 'Black gloss', white: 'Modern white' }, histTitle: 'Game history', histAll: 'All game history', histWith: n => `Game history with ${n}`, histNone: 'No round played yet.',
     histSum: (r, w, l, d) => `${r} rounds: won ${w}, lost ${l}, drawn ${d}`, histW: n => `${n} won`, histL: n => `${n} lost`, histD: n => `${n} drawn`, histRounds: n => n === 1 ? '1 round' : `${n} rounds`, histByGame: 'By game', histList: 'Sittings by date', soundOff: 'Mute game sounds', soundOn: 'Turn game sounds back on', poolStyles: { us: 'Numbered', uk: 'Reds & yellows' },
@@ -101,7 +105,7 @@ const TX = {
     cardWin: 'You win!', cardLose: 'You lost this round', cardDraw: 'Draw', cardLoseHint: 'Never mind, the next one is yours!', cardClose: 'Close (you stay in the game)',
     watching: 'You are watching this round', watchers: 'Waiting for their turn', queueNote: 'The winner stays, the next one comes in',
     pass: n => `${n} has no move: the other plays again`,
-    why: { resign: 'by resignation', mate: 'checkmate', stalemate: 'stalemate', repeat: 'same position three times', fifty: '50 moves without a capture', material: 'not enough pieces to win', left: 'a player left', few: 'down to two pieces', blocked: 'none of their pieces can move',
+    why: { away: 'the other player did not play in time (left or cut off)', resign: 'by resignation', mate: 'checkmate', stalemate: 'stalemate', repeat: 'same position three times', fifty: '50 moves without a capture', material: 'not enough pieces to win', left: 'a player left', few: 'down to two pieces', blocked: 'none of their pieces can move',
       eight: 'the 8 in the called pocket', eightfoul: 'the 8 went in with a foul', eightearly: 'the 8 went in too early', eightwrong: 'the 8 went in another pocket than the one called', long: 'the game went on too long' },
     check: 'Check!', chain: 'Keep jumping with the same piece', promote: 'Promote the pawn to:', pieces: { q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight' }, back: 'Back', close: 'Close',
     oddFind: 'Tap the picture that is different', oddTimeout: 'Time is up', oddHit: n => `${n} got it`, oddMiss: n => `${n} missed`, oddWas: w => `The odd one: ${w}`,
@@ -113,6 +117,9 @@ const TX = {
       hostleft: n => `${n}, who started the game, left: it is over`, alone: 'The game is over: no other player is left', full: 'The game is full' },
     gone: n => `${n} left the game`,
     offline: 'They are not connected right now', busyMe: 'Finish the current game first', noneOnline: 'No member of the group is online right now',
+    stall: { off: n => `Lost touch with ${n}, waiting for them…`, away: n => `${n} left the app, waiting for them…`, late: n => `${n}'s time is up and they have not played…` },
+    claimIn: n => `You can take the round in ${n} s`, claim: 'Take the round', claimOld: 'Their version cannot hand over the round; wait or leave',
+    popPlay: 'Play', popLater: 'Later', popGame: 'Game invite', popOpen: 'Open',
     notifInvite: n => `${n} invites you to a game`, logTitle: g => `Game: ${g}`, logScore: (a, b) => `Score ${a} – ${b}`, logPlayers: n => `${n} players`,
     logRounds: r => r === 1 ? 'one round' : `${r} rounds`, noRounds: 'no round finished',
     morPlace: n => `Place a piece (${n} left)`, morMove: 'Move a piece to an empty point next to it', morFly: 'You have three pieces left: jump to any point', morTake: 'A mill! Pick one of the other’s pieces to remove', inHand: 'in hand',
@@ -171,7 +178,7 @@ const INFO = {
         'تستمر في اللعب ما دمت تُدخل من مجموعتك بلا خطأ.',
         'الأخطاء: سقوط البيضاء، ألّا تلمس شيئاً، أن تلمس أولاً كرة ليست لك، ألّا تصل أي كرة إلى الحافة. بعد الخطأ يلعب الآخر ضربتين من حيث تقف البيضاء (وإن سقطت البيضاء يضعها خلف الخط)، ويحتفظ بالضربة الثانية ما دام يُدخل كراته. تظهر وسط الطاولة رسالة تشرح الخطأ وجزاءه.',
         'السوداء: حين تُنهي مجموعتك سمِّ جيبها (المس الجيب). إدخالها في الجيب المسمّى يُكسبك، وإدخالها قبل أوانها أو في جيب آخر أو مع خطأ يُخسرك. وإن سقطت في الكسرة أُعيدت إلى مكانها.'],
-      opts: 'كرات مرقّمة (كاملة اللون 1–7 ومخططة 9–15) أو حمراء وصفراء كالطاولة الإنجليزية؛ القوانين نفسها. ويختار من يرسل الدعوة لون القماش (تسعة ألوان منها الأخضر العشبي) والإطار (خمسة)، فيرى الاثنان الطاولة نفسها، ويختار كذلك وقت كل ضربة: مفتوح، أو 15 أو 30 أو 60 ثانية تعدّ تنازلياً، وانتهاء الوقت خطأ جزاؤه ضربتان للآخر.',
+      opts: 'كرات مرقّمة (كاملة اللون 1–7 ومخططة 9–15) أو حمراء وصفراء كالطاولة الإنجليزية؛ القوانين نفسها. ويختار من يرسل الدعوة لون القماش (تسعة ألوان منها الأخضر العشبي) والإطار (خمسة)، فيرى الاثنان الطاولة نفسها، ويختار كذلك وقت كل ضربة: مفتوح، أو 15 أو 30 أو 60 ثانية تعدّ تنازلياً، وانتهاء الوقت خطأ جزاؤه ضربتان للآخر. ويختار أيضاً إظهار مسارات الكرات (أين تصطدم البيضاء وإلى أين تذهب الكرة) أو إخفاءها لتصعب اللعبة؛ ويبقى خط التصويب المتقطع.',
       levels: { easy: 'يختار ضربات سهلة ويرتجف تصويبه وقوته كثيراً.', medium: 'يصوّب جيداً ويخطئ أحياناً، ولا يفكّر في ما بعد الضربة.', hard: 'دقيق، ويفكّر أين تقف البيضاء بعد الضربة، ويلعب دفاعاً إن لم يجد ضربة.', pro: 'دقيق جداً، يخطط للضربة التالية ويترك لك أصعب وضع.' } },
   },
   en: {
@@ -221,7 +228,7 @@ const INFO = {
         'You keep playing as long as you pot your own balls without a foul.',
         'Fouls: the cue ball goes in, nothing is hit, another group’s ball is hit first, or no ball reaches a cushion. After a foul the other plays two shots from where the cue ball lies (behind the line if it went in), and keeps the second shot while potting their own balls. A message in the middle of the table explains the foul and its penalty.',
         'The 8: once your group is gone, call its pocket (tap the pocket). Potting it there wins; potting it too early, in another pocket or with a foul loses. If it falls on the break it is put back.'],
-      opts: 'Numbered balls (solids 1–7, stripes 9–15) or reds and yellows as on an English table; the same rules. The one who invites picks the cloth (nine colours, grass green among them) and the frame (five); both see the same table. They also pick the time for each shot: open, or 15, 30 or 60 seconds counting down; running out of time is a foul, two shots for the other.',
+      opts: 'Numbered balls (solids 1–7, stripes 9–15) or reds and yellows as on an English table; the same rules. The one who invites picks the cloth (nine colours, grass green among them) and the frame (five); both see the same table. They also pick the time for each shot: open, or 15, 30 or 60 seconds counting down; running out of time is a foul, two shots for the other. They also choose whether the ball paths show (where the cue ball meets a ball, where that ball goes) or are hidden for a harder game; the dashed aim line stays.',
       levels: { easy: 'Picks easy shots and its aim and power wobble a lot.', medium: 'Aims well and misses now and then; does not think past the shot.', hard: 'Accurate; thinks where the cue ball stops and plays safe when there is no shot.', pro: 'Very accurate; plans the next shot and leaves you the hardest position.' } },
   },
 };
@@ -234,11 +241,36 @@ export function initGameUi(x) {
 
   // an invitation rings with its own tune (not a call's, not a message's) until it is answered, or gone
   const ringing = () => { const s = games.s; return !!s && (s.step === 'invited' || s.step === 'ginvited'); };
-  games.on('state', () => { if (!ringing()) { clearTimeout(ui.ringAgain); sounds.stop('game'); } render(); });
+  games.on('state', () => { if (!ringing()) { clearTimeout(ui.ringAgain); sounds.stop('game'); native.popupClose && native.popupClose('game'); } render(); stallTick(); });
+  // the other player does not play (gone, out of the app, past the clock): said, and after a while the round can be taken
+  ui.stallKey = '';
+  function stallTick() {
+    const el = $('#gstall'), s = games.s;
+    if (!el || !s) return;
+    const st = games.stall();
+    const key = !st ? '' : st.why + '|' + (st.claim > 0 ? Math.ceil(st.claim / 1000) : st.claim);
+    if (key === ui.stallKey && !el.hidden === !!st) return;
+    ui.stallKey = key;
+    if (!st) { el.hidden = true; el.replaceChildren(); return; }
+    const T_ = T(), kids = [h('span', { text: T_.stall[st.why](name(s.peer)) })];
+    if (st.claim > 0) kids.push(h('small', { text: T_.claimIn(Math.ceil(st.claim / 1000)) }));
+    else if (st.claim === 0) kids.push(h('button', { class: 'btn primary', id: 'gclaim', type: 'button', onclick: () => games.claim() }, T_.claim));
+    else kids.push(h('small', { text: T_.claimOld }));
+    el.replaceChildren(...kids); el.hidden = false;
+  }
+  setInterval(stallTick, 1000);
+  // this device out of the app: the other one is told (it may then take the round after a while)
+  document.addEventListener('visibilitychange', () => games.away(document.hidden));
+  window.__sharikSeen = on => games.away(!on);
+  games.on('aim', a => { if (ui.pool) ui.pool.ghost(a); });          // Android: the app itself out of sight or back
   games.on('invite', s => {
     ui.min = false;
     const who = name(s.kind === 'group' ? s.host : s.peer);
-    if (document.hidden || !document.hasFocus()) native.attention(T().notifInvite(who), T().names[s.g]);
+    if (document.hidden || !document.hasFocus()) {
+      if (native.popup) native.popup({ kind: 'game', who: s.kind === 'group' ? s.host : s.peer, title: T().notifInvite(who), body: T().names[s.g], tag: '🎮 ' + T().popGame,
+        actions: [{ id: 'decline', label: T().popLater, style: 'plain' }, { id: 'accept', label: '▶ ' + T().popPlay, style: 'ok' }], ttl: INVITE_MS });
+      else native.attention(T().notifInvite(who), T().names[s.g]);
+    }
     sounds.play('game');
     // once more after a while, if nobody has seen it yet
     clearTimeout(ui.ringAgain);
@@ -288,6 +320,7 @@ export function initGameUi(x) {
       { key: 'felt', vals: FELTS, label: (v, T_) => h('i', { class: 'swatch', title: T_.felts[v], 'aria-label': T_.felts[v], css: { background: `radial-gradient(circle at 40% 35%, ${FELT[v][2]}, ${FELT[v][0]})` } }) },
       { key: 'frame', vals: FRAMES, label: (v, T_) => h('i', { class: 'swatch wood', title: T_.frames[v], 'aria-label': T_.frames[v], css: { background: `linear-gradient(135deg, ${FRAME[v][0]}, ${FRAME[v][1]})` } }) },
       { key: 'clock', vals: CLOCKS, text: true, label: (v, T_) => v ? T_.secs(v) : T_.clockOpen },
+      { key: 'guide', vals: ['on', 'off'], text: true, label: (v, T_) => v === 'on' ? T_.guideOn : T_.guideOff },
     ],
   };
   function lookRows(g, opt, T_) {
@@ -426,7 +459,7 @@ export function initGameUi(x) {
     } else {
       const seat = games.mySeat(s);
       if (local && ui.lvl) body.append(levelPick(s));
-      body.append(players(s), h('div', { class: 'gstatus' + (s.st.over ? ' end' : games.myTurn() ? ' mine' : ''), id: 'gamestatus', text: statusText(s) }));
+      body.append(players(s), h('div', { class: 'gstall', id: 'gstall', role: 'status', hidden: true }), h('div', { class: 'gstatus' + (s.st.over ? ' end' : games.myTurn() ? ' mine' : ''), id: 'gamestatus', text: statusText(s) }));
       if (s.kind === 'group' && seat < 0 && !s.st.over) body.append(h('p', { class: 'gnote', text: T_.watching }));
       // never a null child: Element.append() would show it as the text "null" (as it did under the board)
       put(body, board(s), commBar(s));
@@ -996,7 +1029,7 @@ export function initGameUi(x) {
   function poolBoard(s) {
     if (!ui.pool) ui.pool = poolView({ h, lang: getLang, play: mv => games.play(mv), canPlay: () => games.myTurn(), mySeat: () => games.mySeat(games.s),
       nameOf: seat => { const t = games.s; if (!t) return ''; if (t.kind === 'local') return seat === 0 ? (t.ai ? T().you : name(core.myId)) : t.ai ? T().computer : T().guest; return name(games.seatId(t, seat)); },
-      sound: () => !gameMuted(), rotate: native && native.orient ? on => native.orient(on ? 'landscape' : 'auto') : null });
+      sound: () => !gameMuted(), sendAim: o => games.aim(o), rotate: native && native.orient ? on => native.orient(on ? 'landscape' : 'auto') : null });
     ui.pool.update(s);
     return h('div', { class: 'gboard g-pool', id: 'gameboard' }, ui.pool.el);
   }

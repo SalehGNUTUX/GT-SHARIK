@@ -24,7 +24,7 @@ const COL = { 1: '#f2c200', 2: '#1f4fc4', 3: '#d32020', 4: '#5b2a86', 5: '#f2711
 const ballCol = (n, style) => n === 0 ? '#f4f1e8' : style === 'uk' ? (n === 8 ? '#111' : n < 8 ? '#c8161d' : '#f3c315') : COL[n > 8 ? n - 8 : n];
 
 const TX = {
-  ar: { beta: 'تجريبية', power: 'القوة', spin: 'الدوران', pull: 'صوّب بإصبعك على الطاولة، ثم اسحب العصا نفسها للخلف واتركها — أو اسحب شريط القوة', pullMouse: 'اسحب العصا نفسها للخلف واتركها — أو شريط القوة', inHand: 'الكرة في يدك: اسحب البيضاء إلى حيث تريد', inKitchen: 'ضع البيضاء خلف الخط', callPocket: 'اختر جيب الكرة السوداء', onEight: 'على السوداء',
+  ar: { beta: 'تجريبية', power: 'القوة', spin: 'الدوران', pull: 'ضع إصبعك حيث تصوّب، ثم دون رفعه اسحبه للخلف واتركه للضرب — أو اسحب العصا نفسها أو شريط القوة', pullMouse: 'صوّب بالفأرة، ثم اضغط واسحب للخلف واترك للضرب — أو اسحب العصا نفسها أو شريط القوة', inHand: 'الكرة في يدك: اسحب البيضاء إلى حيث تريد', inKitchen: 'ضع البيضاء خلف الخط', callPocket: 'اختر جيب الكرة السوداء', onEight: 'على السوداء',
     locked: '🔒 العصا مثبّتة — انقر على الطاولة لتحريرها', clickLock: 'انقر لتثبيت العصا', rotate: 'تدوير الشاشة أفقياً', unrotate: 'إرجاع الشاشة كما كانت', twoShots: 'ضربتان', secondShot: 'الضربة الثانية', felt: 'لون القماش', solids: 'الكاملة (1–7)', stripes: 'المخططة (9–15)', reds: 'الحمراء', yellows: 'الصفراء', open: 'الطاولة مفتوحة', yourTurn: 'دورك', theirTurn: 'دور الآخر', shoot: 'اضرب', fine: 'تدقيق التصويب',
     fouls: { scratch: 'خطأ: سقطت البيضاء', nohit: 'خطأ: لم تلمس أي كرة', wrongfirst: 'خطأ: لمستَ كرة ليست لك أولاً', weakbreak: 'خطأ: كسرة ضعيفة', norail: 'خطأ: لم تصل أي كرة إلى الحافة' },
     tipsOff: 'إيقاف الرسائل التوضيحية', tipsOn: 'إظهار الرسائل التوضيحية', foul: 'خطأ', clockLeft: n => `⏱ ${n}`, why: { time: 'انتهى وقت الضربة.', scratch: 'سقطت الكرة البيضاء في الجيب.', nohit: 'لم تلمس الكرة البيضاء أي كرة.', wrongEight: 'لمست البيضاء السوداء أولاً قبل أن تُنهي مجموعتك.', wrongNotEight: 'كان على البيضاء أن تلمس السوداء أولاً.',
@@ -33,7 +33,7 @@ const TX = {
     penalty: n => `الجزاء: ينتقل الدور إلى «${n}» والكرة في يده، يضع البيضاء حيث يشاء.`, penaltyKitchen: n => `الجزاء: ينتقل الدور إلى «${n}» والكرة في يده، يضع البيضاء خلف الخط.`,
     theirBall: 'أدخلتَ كرة من مجموعة الخصم', theirBallWhy: n => `تُحسب له وتبقى في الجيب، وينتقل الدور إلى «${n}».`, tapClose: 'انقر للإغلاق',
     respot: 'سقطت السوداء في الكسرة: أُعيدت إلى مكانها', assigned: g => `صارت لك ${g}`, ballInHandFor: n => `الكرة في يد ${n}` },
-  en: { beta: 'Beta', power: 'Power', spin: 'Spin', pull: 'Aim with a finger on the table, then pull the cue itself back and let go — or pull the power bar', pullMouse: 'Pull the cue itself back and let go — or the power bar', inHand: 'Ball in hand: drag the cue ball where you like', inKitchen: 'Place the cue ball behind the line', callPocket: 'Pick the pocket for the 8', onEight: 'On the 8',
+  en: { beta: 'Beta', power: 'Power', spin: 'Spin', pull: 'Put a finger where you aim, then without lifting it pull back and let go to shoot — or pull the cue itself or the power bar', pullMouse: 'Aim with the mouse, then press, pull back and let go to shoot — or pull the cue itself or the power bar', inHand: 'Ball in hand: drag the cue ball where you like', inKitchen: 'Place the cue ball behind the line', callPocket: 'Pick the pocket for the 8', onEight: 'On the 8',
     locked: '🔒 Cue fixed — click the table to free it', clickLock: 'Click to fix the cue', rotate: 'Turn the screen sideways', unrotate: 'Turn the screen back', twoShots: 'two shots', secondShot: 'second shot', felt: 'Cloth colour', solids: 'solids (1–7)', stripes: 'stripes (9–15)', reds: 'reds', yellows: 'yellows', open: 'Open table', yourTurn: 'Your turn', theirTurn: 'Their turn', shoot: 'Shoot', fine: 'Fine aim',
     fouls: { scratch: 'Foul: the cue ball went in', nohit: 'Foul: no ball was hit', wrongfirst: 'Foul: the wrong ball first', weakbreak: 'Foul: a weak break', norail: 'Foul: no ball reached a cushion' },
     tipsOff: 'Stop the explanations', tipsOn: 'Show the explanations', foul: 'Foul', clockLeft: n => `⏱ ${n}`, why: { time: 'The time for the shot ran out.', scratch: 'The cue ball went into a pocket.', nohit: 'The cue ball hit no ball.', wrongEight: 'The cue ball hit the 8 first, before your group was cleared.', wrongNotEight: 'The cue ball had to hit the 8 first.',
@@ -44,21 +44,58 @@ const TX = {
     respot: 'The 8 fell on the break: back on its spot', assigned: g => `You have the ${g}`, ballInHandFor: n => `Ball in hand for ${n}` },
 };
 
-// short sounds, made here (no files): a click for balls, a thud for cushions, a drop for pockets
-let actx = null;
+// the sounds, made here (no files): resin balls clicking, the leather tip on the cue ball, a cushion's dull thud, and a
+// ball dropping into a pocket and rattling down; each from filtered noise and short tones, a little different each time
+let actx = null, noise = null;
+function noiseBuf() {
+  if (noise) return noise;
+  noise = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
+  const d = noise.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return noise;
+}
+// a burst of noise through a filter, with a fast fall
+function burst(at, { type = 'bandpass', f, q = 1, vol, dur }) {
+  const src = actx.createBufferSource(), flt = actx.createBiquadFilter(), g = actx.createGain();
+  src.buffer = noiseBuf(); flt.type = type; flt.frequency.value = f; flt.Q.value = q;
+  g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(0.0005, at + dur);
+  src.connect(flt); flt.connect(g); g.connect(actx.destination);
+  src.start(at, Math.random() * 0.5); src.stop(at + dur + 0.02);
+}
+// a short tone that falls in pitch
+function ping(at, { f0, f1, vol, dur, type = 'sine' }) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(f1, at + dur);
+  g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(0.0005, at + dur);
+  o.connect(g); g.connect(actx.destination); o.start(at); o.stop(at + dur + 0.02);
+}
 function knock(kind, v) {
   try {
     actx ||= new (window.AudioContext || window.webkitAudioContext)();
-    const g = actx.createGain(), now = actx.currentTime, vol = Math.min(1, v / 3000) * (kind === 'pocket' ? 0.5 : 0.35);
-    if (vol < 0.01) return;
-    if (kind === 'ball') {
-      const o = actx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(2600, now); o.frequency.exponentialRampToValueAtTime(1400, now + 0.03);
-      g.gain.setValueAtTime(vol, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.05); o.connect(g); o.start(now); o.stop(now + 0.06);
-    } else {
-      const o = actx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(kind === 'pocket' ? 160 : 220, now); o.frequency.exponentialRampToValueAtTime(kind === 'pocket' ? 60 : 120, now + 0.12);
-      g.gain.setValueAtTime(vol, now); g.gain.exponentialRampToValueAtTime(0.001, now + (kind === 'pocket' ? 0.25 : 0.1)); o.connect(g); o.start(now); o.stop(now + 0.3);
+    if (actx.state === 'suspended') actx.resume();
+    const now = actx.currentTime + 0.005, j = 0.94 + Math.random() * 0.12;
+    const loud = Math.min(1, v / 3000);
+    if (kind === 'ball') {                                       // the sharp "clack" of two resin balls
+      const vol = 0.55 * Math.pow(loud, 0.7); if (vol < 0.01) return;
+      burst(now, { f: 3600 * j, q: 2.5, vol, dur: 0.035 });
+      burst(now, { type: 'highpass', f: 6500, vol: vol * 0.5, dur: 0.012 });
+      ping(now, { f0: 2950 * j, f1: 2700 * j, vol: vol * 0.35, dur: 0.045, type: 'triangle' });
+    } else if (kind === 'cue') {                                 // the leather tip: a soft knock, deeper when hard
+      const vol = 0.25 + 0.4 * loud;
+      burst(now, { f: 1500 * j, q: 1.2, vol, dur: 0.03 });
+      ping(now, { f0: 420 * j, f1: 260, vol: vol * 0.5, dur: 0.06 });
+    } else if (kind === 'rail') {                                // a cushion: rubber and cloth, a dull thud
+      const vol = 0.5 * Math.pow(loud, 0.8); if (vol < 0.01) return;
+      burst(now, { type: 'lowpass', f: 520 * j, q: 0.8, vol, dur: 0.11 });
+      ping(now, { f0: 140 * j, f1: 75, vol: vol * 0.6, dur: 0.12 });
+    } else if (kind === 'pocket') {                              // in: a knock on the jaw, a drop, then the rattle down
+      const vol = 0.35 + 0.35 * loud;
+      burst(now, { f: 900 * j, q: 1.5, vol: vol * 0.7, dur: 0.05 });
+      ping(now + 0.03, { f0: 180 * j, f1: 70, vol, dur: 0.2 });
+      for (let i = 0, t = 0.12; i < 5; i++, t += 0.07 + i * 0.035)
+        burst(now + t, { f: (1100 - i * 120) * j, q: 3, vol: vol * 0.45 * Math.pow(0.7, i), dur: 0.04 });
+      burst(now + 0.15, { type: 'lowpass', f: 300, vol: vol * 0.25, dur: 0.45 });
     }
-    g.connect(actx.destination);
   } catch (e) { /* no sound: no matter */ }
 }
 
@@ -279,14 +316,29 @@ export function poolView(env) {
         const gx = cue.x + ux * tr.t, gy = cue.y + uy * tr.t;
         c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = 3; c.setLineDash([14, 12]);
         c.beginPath(); c.moveTo(cue.x + ux * R, cue.y + uy * R); c.lineTo(gx, gy); c.stroke(); c.setLineDash([]);
-        c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 3; c.beginPath(); c.arc(gx, gy, R, 0, Math.PI * 2); c.stroke();
-        if (tr.ball) {
+        // the paths (where the cue ball meets a ball, where each goes): unless the inviter chose a game without them
+        if (st.guide !== 'off') c.strokeStyle = 'rgba(255,255,255,.75)', c.lineWidth = 3, c.beginPath(), c.arc(gx, gy, R, 0, Math.PI * 2), c.stroke();
+        if (tr.ball && st.guide !== 'off') {
           const nx = tr.ball.x - gx, ny = tr.ball.y - gy, nl = Math.sqrt(nx * nx + ny * ny) || 1;
           c.strokeStyle = 'rgba(251,191,36,.9)'; c.lineWidth = 4; c.beginPath(); c.moveTo(tr.ball.x, tr.ball.y); c.lineTo(tr.ball.x + nx / nl * 260, tr.ball.y + ny / nl * 260); c.stroke();
           const tx = ux - nx / nl * (ux * nx / nl + uy * ny / nl), ty = uy - ny / nl * (ux * nx / nl + uy * ny / nl), tl = Math.sqrt(tx * tx + ty * ty);
           if (tl > 0.05) { c.strokeStyle = 'rgba(255,255,255,.4)'; c.lineWidth = 3; c.beginPath(); c.moveTo(gx, gy); c.lineTo(gx + tx / tl * 160, gy + ty / tl * 160); c.stroke(); }
         }
         drawCue(c, cue.x, cue.y, ux, uy, 20 + v.power * 3.2);
+      }
+    }
+    // the other player's turn: their cue, faded, where they aim and as far back as they pull (their cue ball where
+    // they hold it, when it is in hand)
+    const g = v.ghost;
+    if (!live && g && st && !st.over && !v.anim && g.n === st.n && st.turn !== env.mySeat()) {
+      const gx = cue && !cue.in ? cue.x : null, gy = cue && !cue.in ? cue.y : null;
+      if (gx != null) {
+        c.save(); c.globalAlpha = 0.42;
+        c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 3; c.setLineDash([14, 12]);
+        c.beginPath(); c.moveTo(gx + g.x * R, gy + g.y * R); c.lineTo(gx + g.x * 700, gy + g.y * 700); c.stroke(); c.setLineDash([]);
+        drawCue(c, gx, gy, g.x, g.y, 20 + g.p * 3.2);
+        if (g.call >= 0 && g.call < AIM.length) { const P = AIM[g.call]; c.strokeStyle = '#fbbf24'; c.lineWidth = 8; c.beginPath(); c.arc(P.x, P.y, 62, 0, Math.PI * 2); c.stroke(); }
+        c.restore();
       }
     }
   }
@@ -301,6 +353,7 @@ export function poolView(env) {
       return;
     }
     const r = simulate(job.from, shotOf(job.m), true);
+    if (env.sound()) knock('cue', 300 + job.m.p * 30);              // the tip on the cue ball
     const start = performance.now(); let si = 0;
     v.anim = { r };
     const step = now => {
@@ -380,20 +433,28 @@ export function poolView(env) {
     if (!v.placing && along > R && along < 1500 && across < Math.max(45, 28 / v.k) && !(st.bih && along < R * 3)) {
       drag = 'pull'; v.pull0 = along; canvas.setPointerCapture(e.pointerId); return;
     }
-    if (st.bih && (p.x - cue.x) ** 2 + (p.y - cue.y) ** 2 < (R * 3) ** 2) { drag = 'place'; v.placing = true; }
-    else if (e.pointerType === 'mouse') {
-      // the mouse aims by moving over the table; a click fixes the cue where it points (so the hand can go down
-      // to the power bar), another click frees it
-      if (v.locked) { v.locked = false; drag = null; move(p); paintInfo(); return; }
-      drag = null; move(p); v.locked = true; paintInfo(); redraw(); return;
-    }
-    else drag = 'aim';
+    if (st.bih && (p.x - cue.x) ** 2 + (p.y - cue.y) ** 2 < (R * 3) ** 2) { drag = 'place'; v.placing = true; canvas.setPointerCapture(e.pointerId); move(p); return; }
+    // anywhere else the player takes hold of the cue: a finger aims at once where it touches (the mouse already aims
+    // by moving); then, held down, moving back pulls the cue (letting go shoots), moving sideways turns it, and a
+    // click without moving fixes the cue for the mouse (another click frees it)
+    if (e.pointerType !== 'mouse') move(p);
+    drag = 'press'; v.press = { x: p.x, y: p.y, cx: e.clientX, cy: e.clientY, mouse: e.pointerType === 'mouse' };
     canvas.setPointerCapture(e.pointerId);
-    move(p);
   });
   canvas.addEventListener('pointermove', e => {
     if (!ready()) return;
     if (!drag && (e.pointerType !== 'mouse' || v.locked)) return;
+    if (drag === 'press') {
+      const P = v.press;
+      if (Math.hypot(e.clientX - P.cx, e.clientY - P.cy) < 8) return;
+      const p = toWorld(e), dx = p.x - P.x, dy = p.y - P.y;
+      const along = -(dx * v.aim.x + dy * v.aim.y), across = Math.abs(dx * v.aim.y - dy * v.aim.x);
+      if (along > across * 0.7) {                     // back, behind the cue: pulling it
+        const cue = curBalls().find(b => b.n === 0);
+        drag = 'pull'; v.pull0 = -((P.x - cue.x) * v.aim.x + (P.y - cue.y) * v.aim.y);
+      } else if (P.mouse && v.locked) return;          // a fixed cue does not turn
+      else drag = 'aim';
+    }
     if (drag === 'pull') {
       const p = toWorld(e), cue = curBalls().find(b => b.n === 0);
       const along = -((p.x - cue.x) * v.aim.x + (p.y - cue.y) * v.aim.y);
@@ -403,6 +464,11 @@ export function poolView(env) {
     move(toWorld(e));
   });
   const up = () => {
+    if (drag === 'press') {
+      const P = v.press; drag = null;
+      if (P.mouse) { if (v.locked) v.locked = false; else { move({ x: P.x, y: P.y }); v.locked = true; } paintInfo(); }
+      redraw(); return;
+    }
     if (drag === 'pull') { drag = null; if (v.power >= 2) shoot(); else { v.power = 0; paintControls(); redraw(); } return; }
     if (drag === 'place') { v.placing = false; } drag = null; redraw();
   };
@@ -473,11 +539,12 @@ export function poolView(env) {
 
   // ---------------------------------------------------------------- what is shown around the table
   function paintInfo() {
+    el.dataset.busy = v.anim || v.queue.length ? '1' : '';          // a shot still rolling on screen
     const L = T(), st = v.s.st, me = env.mySeat();
     if (rotBtn) rotBtn.title = v.land ? L.unrotate : L.rotate;
     const chip = seat => {
       const g = st.grp[seat], left = g ? st.b.filter(b => !b.in && groupOf(b.n) === g).length : null;
-      const dots = g ? st.b.filter(b => groupOf(b.n) === g).map(b => h('i', { class: 'pb' + (b.in ? ' in' : ''), css: { '--c': ballCol(b.n, st.style) } })) : [];
+      const dots = g ? st.b.filter(b => groupOf(b.n) === g).map(b => h('i', { class: 'pb' + (b.n > 8 && st.style !== 'uk' ? ' st' : '') + (b.in ? ' in' : ''), css: { '--c': ballCol(b.n, st.style) } })) : [];
       const tl = st.turn === seat ? clockLeft() : null;
       let clk = null;
       if (tl !== null) { clk = h('em', { class: 'pclock', role: 'timer', 'aria-label': L.clockLeft(Math.ceil(tl)) }, h('span')); ring(clk, tl, st.clock); }
@@ -502,6 +569,21 @@ export function poolView(env) {
     if (!v.s) return;
     if (!v.anim) draw(curBalls());
     paintInfo();
+    if (env.sendAim && ready()) aimSoon();
+  }
+  // this player's aim, power, cue ball in hand and called pocket go to the other side (at most ~8 times a second)
+  let aimTimer = 0, aimLast = '';
+  function aimSoon() {
+    if (aimTimer) return;
+    aimTimer = setTimeout(() => {
+      aimTimer = 0;
+      const st = v.s && v.s.st;
+      if (!ready() || !st) return;
+      const o = { n: st.n, x: Math.round(v.aim.x * 1e4) / 1e4, y: Math.round(v.aim.y * 1e4) / 1e4, p: Math.round(v.power), call: v.call >= 0 ? v.call : -1 };
+      if (st.bih && v.place) { o.px = Math.round(v.place.x); o.py = Math.round(v.place.y); }
+      const k = JSON.stringify(o);
+      if (k !== aimLast) { aimLast = k; env.sendAim(o); }
+    }, 120);
   }
 
   new ResizeObserver(() => { v.bg = null; if (!v.anim) redraw(); }).observe(el);
@@ -526,6 +608,18 @@ export function poolView(env) {
 
   return {
     el,
+    /** The other player's aim, as they move it (see aimSoon); drawn faded on this side. */
+    ghost(o) {
+      const st = v.s && v.s.st;
+      const num = (x, a, b) => typeof x === 'number' && Number.isFinite(x) && x >= a && x <= b;
+      if (!st || !o || o.n !== st.n || !num(o.x, -1.01, 1.01) || !num(o.y, -1.01, 1.01) || !num(o.p, 0, 100)) return;
+      const l = Math.sqrt(o.x * o.x + o.y * o.y); if (l < 0.5) return;
+      const g = { n: o.n, x: o.x / l, y: o.y / l, p: o.p, call: Number.isInteger(o.call) ? o.call : -1 };
+      if (num(o.px, 0, W) && num(o.py, 0, H)) { g.px = o.px; g.py = o.py; }
+      v.ghost = g;
+      if (st.bih && g.px != null && st.turn !== env.mySeat()) v.place = { x: g.px, y: g.py };   // their cue ball, where they hold it
+      if (!v.anim && !v.queue.length) draw(curBalls());
+    },
     update(s) {
       const key = s.gid + '/' + s.round;
       const st = s.st;

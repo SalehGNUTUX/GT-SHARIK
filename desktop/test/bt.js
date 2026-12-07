@@ -120,6 +120,31 @@ const waitFor = async (fn, ms = 20000) => { const t = Date.now(); while (Date.no
     check('B has its own record of the same sitting (lost 1)', bRow && bRow.wld[1] === 1 && bRow.g === 'ttt', JSON.stringify(bRow));
     await A.page.keyboard.press('Escape'); await A.page.keyboard.press('Escape');
     check('nothing is kept against the computer yet', (await A.page.evaluate(() => window.__sharik.games.history('ai'))).length === 0);
+
+    // as on a phone: what is missing shows on the main screen, one tap each; pairing over Bluetooth from the add dialog
+    await A.page.evaluate(() => {
+      const n = window.__sharik.native;
+      window.__asked = [];
+      const st = { notifications: true, overlay: false, battery: false, fullScreen: true };
+      n.platform = 'phone';
+      n.background = { status: async () => ({ ...st }), ask: async k => { window.__asked.push(k); st[k] = true; }, set: async () => {} };
+      n.bt = Object.assign(n.bt || {}, { find: async () => ({ mac: 'AA:BB:CC:DD:EE:01', name: 'Phone B' }), visible: async () => true, status: async () => ({ permitted: true, enabled: true }), bonded: async () => [] });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    for (let i = 0; i < 4 && !(await A.page.locator('#list').isVisible()); i++) { await A.page.evaluate(() => window.__sharikBack()); await sleep(300); }   // a narrow window: back to the list
+    await A.page.waitForSelector('.permbar', { timeout: 8000 }).catch(() => {});
+    const chips = await A.page.$$eval('.permbar .chip', b => b.map(x => x.dataset.perm));
+    check('the main screen says what is missing (overlay, battery), not what is given', chips.join() === 'overlay,battery', chips.join());
+    await A.page.screenshot({ path: path.join(OUT, 'permbar.png') });
+    await A.page.click('.permbar .chip[data-perm="overlay"]');
+    check('a tap asks for it, and it leaves the bar', await waitFor(async () => (await A.page.evaluate(() => window.__asked.join())) === 'overlay' && (await A.page.$$('.permbar .chip')).length === 1, 5000));
+    await A.page.click('.permbar .chip[data-perm="battery"]');
+    check('all given: the bar is gone', await waitFor(async () => !(await A.page.$('.permbar')), 5000));
+    await A.page.click('.me .iconbtn.primary');
+    await A.page.waitForSelector('#btfind', { timeout: 8000 });
+    await A.page.click('#btfind');
+    check('pairing over Bluetooth from the add dialog', await waitFor(() => A.page.textContent('#btsay').then(t => t.includes('Phone B')), 5000), await A.page.textContent('#btsay'));
+    await A.page.screenshot({ path: path.join(OUT, 'btpair.png') });
   } catch (e) { console.log('ERROR', e); fails++; }
   finally { await A.app.close().catch(() => {}); await B.app.close().catch(() => {}); }
   console.log(fails ? `${fails} FAILED` : 'ALL OK');

@@ -20,7 +20,11 @@ export const STR = {
     cancel: 'إلغاء', sendVoice: 'إرسال',
     // message states
     stPending: 'بانتظار الاتصال', stSent: 'أُرسلت', stDelivered: 'وصلت', stRead: 'قُرئت', stFailed: 'فشل الإرسال',
-    retry: 'أعد المحاولة', copy: 'نسخ', delete: 'حذف عندي', open: 'فتح', showFolder: 'في المجلد', voiceMsg: 'رسالة صوتية', photo: 'صورة', file: 'ملف',
+    permTitle: 'ليصلك كل شيء، ينقص «شارك»:', permNotif: 'الإشعارات', permOverlay: 'النوافذ فوق التطبيقات', permBattery: 'العمل بلا قيود', permFull: 'المكالمة على قفل الشاشة', later: 'لاحقاً',
+    btPairTitle: 'لستما على شبكة واحدة؟ اقترنا بالبلوتوث', btPairHint: 'على الهاتف الآخر: «اجعل هاتفي مرئياً»، وعلى هذا: «ابحث عن هاتف»، ثم أكّدا رقم الاقتران على الهاتفين.',
+    btVisible: 'اجعل هاتفي مرئياً', btFind: 'ابحث عن هاتف', btFinding: 'اختر الهاتف من القائمة، ثم أكّد الرقم على الهاتفين…', btPaired: n => `تم الاقتران بـ«${n}». سيظهر في القائمة أعلاه بعد لحظات إن كان «شارك» يعمل عليه.`,
+    btVisibleOn: 'هاتفك مرئي دقيقتين: ابحث عنه الآن من الهاتف الآخر.', btCancelled: 'أُلغي الاقتران.', btDenied: 'يحتاج إذن البلوتوث.', btOff: 'شغّل البلوتوث أولاً.', btFailed: 'لم يتم الاقتران، حاول مرة أخرى وأبقِ الهاتفين متقاربين.',
+    retry: 'أعد المحاولة', resend: 'أعد الإرسال', resendPick: 'الملف لم يعد عند التطبيق: أرسله من جديد من مكانه', peerSpace: 'لا مساحة كافية على الجهاز الآخر', peerDisk: 'تعذّر الحفظ على الجهاز الآخر', peerUser: 'أوقفه الطرف الآخر', copy: 'نسخ', delete: 'حذف عندي', open: 'فتح', showFolder: 'في المجلد', voiceMsg: 'رسالة صوتية', photo: 'صورة', file: 'ملف',
     today: 'اليوم', yesterday: 'أمس', copied: 'نُسخ',
     // calls
     voiceCall: 'مكالمة صوتية', videoCall: 'مكالمة مرئية', calling: 'يتصل…', ringing: 'يرنّ…', connecting: 'يتّصل…',
@@ -104,7 +108,7 @@ export const STR = {
     updManual: 'نزّل الإصدار الجديد من صفحة الإصدارات على GitHub.', updCurrent: v => `الإصدار الحالي: ${v}`,
     updPrivacy: 'البحث عن التحديثات هو الاتصال الوحيد بالإنترنت في «شارك»: يسأل GitHub عن الإصدارات، ولا يرسل شيئاً عنك ولا عن رسائلك. لا يُثبَّت شيء إلا إذا طابقت بصمته SHA-256 المنشورة.',
     // 1.3
-    tipPlay: 'العب على هذا الجهاز (ضد الجهاز أو مع شخص بجانبك)', groupCall: 'مكالمة جماعية', groupCallFrom: n => `«${n}» يبدأ مكالمة جماعية`, join: 'انضمّ',
+    tipPlay: 'العب على هذا الجهاز (ضد الجهاز أو مع شخص بجانبك)', groupCall: 'مكالمة جماعية', newMsg: 'رسالة جديدة', groupCallFrom: n => `«${n}» يبدأ مكالمة جماعية`, join: 'انضمّ',
     gcallWaiting: 'بانتظار انضمام الآخرين…', noneOnlineCall: 'لا أحد من أعضاء المجموعة متصل الآن', callMinimize: 'تصغير', emojis: 'الرموز التعبيرية', emoHint: 'الرموز التي تستعملها تظهر هنا. أرسل رمزاً واحداً إلى ثلاثة وحدها فتظهر كبيرة ومتحركة.', emoRecent: 'الأخيرة', emoFaces: 'الوجوه', emoHands: 'الأيدي والناس', emoHearts: 'القلوب والرموز', emoNature: 'الحيوانات والطبيعة', emoFood: 'الطعام', emoActivity: 'الأنشطة والأشياء', aboutSite: 'موقع البرنامج', aboutRepo: 'المستودع (الشيفرة المصدرية)', callPlay: 'العب', callOpen: 'افتح المكالمة',
     lightOn: 'شغّل الضوء', lightOff: 'أطفئ الضوء', noTorch: 'لا يسمح هذا الهاتف بتشغيل ضوء الكاميرا الخلفية من التطبيقات',
     bgAwake: 'ابقَ متصلاً والشاشة مطفأة', bgAwakeHint: 'يُبقي المعالج يقظاً بقدر يسير كي تصل الرسائل والمكالمات والشاشة مطفأة. يستهلك قليلاً من البطارية.',
@@ -149,7 +153,11 @@ export const STR = {
     writeMsg: 'Write a message', send: 'Send', attach: 'Send a file or photo', record: 'Voice message', recording: 'Recording…',
     cancel: 'Cancel', sendVoice: 'Send',
     stPending: 'Waiting for connection', stSent: 'Sent', stDelivered: 'Delivered', stRead: 'Read', stFailed: 'Not sent',
-    retry: 'Retry', copy: 'Copy', delete: 'Delete for me', open: 'Open', showFolder: 'Show in folder', voiceMsg: 'Voice message', photo: 'Photo', file: 'File',
+    permTitle: 'For everything to reach you, Sharik still needs:', permNotif: 'Notifications', permOverlay: 'Pop-ups over apps', permBattery: 'No battery limits', permFull: 'Calls on the lock screen', later: 'Later',
+    btPairTitle: 'Not on the same network? Pair over Bluetooth', btPairHint: 'On the other phone: "Make my phone visible"; on this one: "Find a phone"; then confirm the pairing number on both.',
+    btVisible: 'Make my phone visible', btFind: 'Find a phone', btFinding: 'Pick the phone in the list, then confirm the number on both…', btPaired: n => `Paired with ${n}. It shows in the list above in a moment if Sharik runs on it.`,
+    btVisibleOn: 'Your phone is visible for two minutes: find it now from the other phone.', btCancelled: 'Pairing cancelled.', btDenied: 'Bluetooth permission is needed.', btOff: 'Turn Bluetooth on first.', btFailed: 'Not paired; try again with the phones close together.',
+    retry: 'Retry', resend: 'Send again', resendPick: 'The app no longer has this file: send it again from where it is', peerSpace: 'Not enough space on the other device', peerDisk: 'The other device could not save it', peerUser: 'Stopped by the other side', copy: 'Copy', delete: 'Delete for me', open: 'Open', showFolder: 'Show in folder', voiceMsg: 'Voice message', photo: 'Photo', file: 'File',
     today: 'Today', yesterday: 'Yesterday', copied: 'Copied',
     voiceCall: 'Voice call', videoCall: 'Video call', calling: 'Calling…', ringing: 'Ringing…', connecting: 'Connecting…',
     incomingVoice: 'Incoming voice call', incomingVideo: 'Incoming video call', accept: 'Answer', decline: 'Decline', hangup: 'End',
@@ -228,7 +236,7 @@ export const STR = {
     updManual: 'Download the new version from the releases page on GitHub.', updCurrent: v => `Current version: ${v}`,
     updPrivacy: 'Looking for updates is the only time Sharik uses the internet: it asks GitHub for the releases and sends nothing about you or your messages. Nothing is installed unless its SHA-256 fingerprint matches the published one.',
     // 1.3
-    tipPlay: 'Play on this device (against the computer or with someone next to you)', groupCall: 'Group call', groupCallFrom: n => `${n} starts a group call`, join: 'Join',
+    tipPlay: 'Play on this device (against the computer or with someone next to you)', groupCall: 'Group call', newMsg: 'New message', groupCallFrom: n => `${n} starts a group call`, join: 'Join',
     gcallWaiting: 'Waiting for the others to join…', noneOnlineCall: 'No member of the group is online right now', callMinimize: 'Minimize', emojis: 'Emojis', emoHint: 'The emojis you use appear here. Send one to three emojis alone and they show large and animated.', emoRecent: 'Recent', emoFaces: 'Faces', emoHands: 'Hands and people', emoHearts: 'Hearts and symbols', emoNature: 'Animals and nature', emoFood: 'Food', emoActivity: 'Activities and things', aboutSite: 'Website', aboutRepo: 'Repository (source code)', callPlay: 'Play', callOpen: 'Open the call',
     lightOn: 'Light on', lightOff: 'Light off', noTorch: 'This phone does not let apps switch on the back camera’s light',
     bgAwake: 'Stay connected with the screen off', bgAwakeHint: 'Keeps the processor a little awake so messages and calls arrive with the screen off. Uses a little battery.',

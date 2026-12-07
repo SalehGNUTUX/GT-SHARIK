@@ -16,6 +16,7 @@ object Notifier {
     const val RUNNING_ID = 1
     private const val MSG_ID = 2
     private const val CALL_ID = 3
+    private const val GAME_ID = 4
     // LOW, as GT-BMS's service: a MIN service notification is folded away and some makers' battery managers then
     // treat the app as a hidden background one (a channel's importance cannot be raised later: a new channel)
     private const val CH_RUN = "running-v2"
@@ -23,6 +24,10 @@ object Notifier {
     private const val CH_MSG = "messages-v2"
     private const val CH_CALL = "calls-v2"
     const val EXTRA_CALL = "sharik.call"          // accept | acceptVideo | decline
+    const val EXTRA_ACT = "sharik.act"            // game:accept | game:decline | open:<chat>
+    // the app's own buttons carry this (made anew each run): another app starting Sharik cannot press them
+    const val EXTRA_TOKEN = "sharik.token"
+    val TOKEN: String = java.util.UUID.randomUUID().toString()
 
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -33,10 +38,19 @@ object Notifier {
             setSound(null, null); enableVibration(false); lockscreenVisibility = Notification.VISIBILITY_PUBLIC })
     }
 
-    private fun openApp(ctx: Context, req: Int, action: String? = null) = PendingIntent.getActivity(ctx, req,
+    fun appIntent(ctx: Context, action: String? = null, act: String? = null): Intent =
         Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .apply { if (action != null) putExtra(EXTRA_CALL, action) },
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            .putExtra(EXTRA_TOKEN, TOKEN)
+            .apply { if (action != null) putExtra(EXTRA_CALL, action); if (act != null) putExtra(EXTRA_ACT, act) }
+
+    private fun openApp(ctx: Context, req: Int, action: String? = null, act: String? = null) =
+        PendingIntent.getActivity(ctx, req, appIntent(ctx, action, act), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    /** The person's picture (or nothing) for the notification's large icon. */
+    private fun face(s: String?): android.graphics.Bitmap? {
+        if (s.isNullOrBlank() || !s.startsWith("data:image/") || s.length > 400_000) return null
+        return runCatching { val b = android.util.Base64.decode(s.substringAfter(','), android.util.Base64.DEFAULT); android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size) }.getOrNull()
+    }
 
     fun running(ctx: Context): Notification {
         val stop = PendingIntent.getService(ctx, 9, Intent(ctx, KeepAliveService::class.java).setAction(KeepAliveService.STOP), PendingIntent.FLAG_IMMUTABLE)
@@ -52,25 +66,58 @@ object Notifier {
             .build()
     }
 
-    /** A message while the app is not on screen. */
-    fun show(app: Application, title: String, body: String) {
+    /**
+     * A message (or anything else) while the app is not on screen. `peek`: Android shows it on top of the app in use;
+     * not when the app's own card already does (a "silent" notification only waits in the shade: no sound either
+     * way, the app plays its own tones).
+     */
+    fun show(app: Application, title: String, body: String, peek: Boolean = true) {
         val b = NotificationCompat.Builder(app, CH_MSG)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(title.take(80))
             .setContentText(body.take(200))
             .setContentIntent(openApp(app, 2))
-            .setAutoCancel(true).setSilent(true)
+            .setAutoCancel(true).setSilent(!peek)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         runCatching { app.getSystemService(NotificationManager::class.java).notify(MSG_ID, b.build()) }
     }
 
+    /** From the page: a message (opens its chat), a game invitation (play / later) or a group call. */
+    fun popup(app: Application, o: org.json.JSONObject, peek: Boolean) {
+        val kind = o.optString("kind"); val ref = o.optString("ref").take(64)
+        val game = kind == "game"
+        val b = NotificationCompat.Builder(app, CH_MSG)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(o.optString("title").take(80))
+            .setContentText(o.optString("body").take(200))
+            .setSubText(o.optString("tag").take(40).ifBlank { null })
+            .setLargeIcon(face(o.optString("avatar")))
+            .setContentIntent(if (game) openApp(app, 10) else openApp(app, 11, act = if (ref.isNotEmpty()) "open:$ref" else null))
+            .setAutoCancel(true).setSilent(!peek)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(if (game) NotificationCompat.CATEGORY_EVENT else if (kind == "gcall") NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
+            // an invitation shows whole on the lock screen (who and which game), as a call does; a message stays private
+            .setVisibility(if (game) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE)
+        if (game) {
+            val acts = o.optJSONArray("actions")
+            fun label(id: String): String { for (i in 0 until (acts?.length() ?: 0)) { val a = acts!!.optJSONObject(i) ?: continue; if (a.optString("id") == id) return a.optString("label").take(30) }; return id }
+            val later = PendingIntent.getBroadcast(app, 12, Intent(app, CallActionReceiver::class.java).setAction(EXTRA_ACT).putExtra(EXTRA_ACT, "game:decline"),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            b.addAction(0, label("decline"), later).addAction(0, label("accept"), openApp(app, 13, act = "game:accept"))
+                .setTimeoutAfter(o.optLong("ttl", 60_000).coerceIn(5_000, 120_000))
+        }
+        runCatching { app.getSystemService(NotificationManager::class.java).notify(if (game) GAME_ID else MSG_ID, b.build()) }
+    }
+
+    fun cancelGame(ctx: Context) { ctx.getSystemService(NotificationManager::class.java).cancel(GAME_ID) }
+
     /**
      * An incoming call: Android's call notification with big answer / decline buttons (shown on top while another
      * app is in use) and, with the phone locked or the screen off, the full call screen over the lock screen.
      */
-    fun incomingCall(app: Application, name: String, video: Boolean, l: Labels) {
+    fun incomingCall(app: Application, name: String, video: Boolean, l: Labels, peek: Boolean = true, avatar: String? = null) {
         val person = Person.Builder().setName(name.take(60).ifBlank { "?" }).setImportant(true).build()
         val decline = PendingIntent.getBroadcast(app, 5, Intent(app, CallActionReceiver::class.java).setAction(EXTRA_CALL).putExtra(EXTRA_CALL, "decline"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -82,14 +129,16 @@ object Notifier {
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer).setIsVideo(video)
                 .setAnswerButtonColorHint(0xFF22C55E.toInt()).setDeclineButtonColorHint(0xFFEF4444.toInt()))
             .setContentIntent(openApp(app, 4))
-            .setFullScreenIntent(openApp(app, 4), true)
-            .setOngoing(true).setSilent(true)
+            .setLargeIcon(face(avatar))
+            .setOngoing(true).setSilent(!peek)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setTimeoutAfter(50_000)
         // a video call: a third button, answer with the camera on
         if (video) b.addAction(NotificationCompat.Action.Builder(0, l.video, openApp(app, 7, "acceptVideo")).build())
+        // the full call screen when the phone is locked; on top of the app in use, the call alert (or the app's card)
+        if (peek) b.setFullScreenIntent(openApp(app, 4), true)
         runCatching { app.getSystemService(NotificationManager::class.java).notify(CALL_ID, b.build()) }
     }
     class Labels(val title: String, val video: String)
@@ -105,6 +154,7 @@ object Notifier {
 /** "Decline" from the call notification, without opening the app. */
 class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action == Notifier.EXTRA_ACT) { if (intent.getStringExtra(Notifier.EXTRA_ACT) == "game:decline") Engine.act("game:decline"); Notifier.cancelGame(ctx); return }
         if (intent.getStringExtra(Notifier.EXTRA_CALL) == "decline") Engine.callAction("decline")
         Notifier.cancelCall(ctx)
     }

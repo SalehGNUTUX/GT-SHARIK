@@ -110,7 +110,7 @@ const callStep = d => d.page.evaluate(() => { const c = window.__sharik.calls.ca
     await A.page.locator('.head .iconbtn:not(.backbtn)').nth(0).click();
     check('waiting', await waitFor(async () => (await callStep(A)) === 'waking', 5000));
     check('after the wait the call ends', await waitFor(async () => !(await callStep(A)), 110000));
-    check('logged as "the device did not wake"', await A.page.locator('.callrow', { hasText: 'لم يستيقظ الجهاز' }).count() > 0);
+    check('logged as "the device did not wake"', await waitFor(() => A.page.locator('.callrow', { hasText: 'لم يستيقظ الجهاز' }).count().then(n => n > 0), 5000), JSON.stringify(await A.page.$$eval('.callrow', r => r.slice(-3).map(x => x.textContent))));
     await A.page.screenshot({ path: path.join(OUT, 'wake-A-unreachable.png') });
     B = null;
   } catch (e) { console.log('ERROR', e); failures++; }

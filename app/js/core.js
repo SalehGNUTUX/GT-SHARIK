@@ -252,6 +252,12 @@ export class Core {
     finally { this.btBusy = false; }
   }
 
+  /** Look at once (not in ten minutes) whether paired phones run Sharik: after pairing one from the app. */
+  btLookNow() {
+    for (const k of [...this.lastTry.keys()]) if (k.startsWith('btlook|')) this.lastTry.delete(k);
+    this.btLast = 0; this._btTick(Date.now());
+  }
+
   async _btLook(mac) {
     let r; try { r = await this.native.bt.connect(mac); } catch (e) { return; }
     const sock = this._wrap(r.id, 'bt:' + mac);
@@ -645,17 +651,19 @@ export class Core {
   /** auto: from the queue when the device is back (keeps counting the tries); otherwise the user's "Retry". */
   async retry(mid, auto = false) {
     const m = await S.messages.get(mid);
-    if (!m || m.from !== this.myId || m.state !== 'failed') return;
+    if (!m || m.from !== this.myId || !(m.state === 'failed' || (!auto && m.state === 'cancelled'))) return false;
     if (!auto) m.tries = 0;
     if (m.file && !this.outFiles.has(m.id)) {
       const b = m.file.inApp ? await S.blobs.get(m.id) : null;
-      if (!b) return;
+      if (!b) return 'nofile';                                  // not kept by the app (sent from disk, the app restarted since)
       this.outFiles.set(m.id, b);
     }
+    delete m.error;
     m.todo = m.to.filter(id => !m.acks[id]);
     m.state = 'pending';
     await S.messages.put(m); this.emit('message', m);
     for (const id of m.todo) if (this.conns.has(id)) this._deliver(m, id);
+    return true;
   }
 
   async flushOutbox(peerId) {
@@ -665,7 +673,7 @@ export class Core {
     // files that failed on the way to this device lately (not cancelled): once more, if we still have them
     const since = Date.now() - AUTO_WITHIN;
     for (const m of await S.messages.byState('failed'))
-      if (m.from === this.myId && m.file && m.ts > since && (m.tries || 0) < AUTO_TRIES && m.todo && m.todo.includes(peerId) && this.conns.has(peerId)) await this.retry(m.id, true);
+      if (m.from === this.myId && m.file && m.ts > since && !String(m.error || '').startsWith('peer-') && (m.tries || 0) < AUTO_TRIES && m.todo && m.todo.includes(peerId) && this.conns.has(peerId)) await this.retry(m.id, true);
     // receipts that could not be sent while the other device was away
     const unsentReads = await S.messages.byState('read-unsent');
     const ids = unsentReads.filter(m => m.from === peerId).map(m => m.id);
@@ -714,6 +722,7 @@ export class Core {
       this.sending.delete(key);
       await this._update(m.id, x => {
         if (st.userCancel) x.state = 'cancelled';
+        else if (st.peerStop) { x.state = 'failed'; x.error = 'peer-' + st.peerStop; }
         else if ((x.tries || 0) < AUTO_TRIES) { x.state = 'pending'; x.tries = (x.tries || 0) + 1; }   // again when it is back
         else x.state = 'failed';
       });
@@ -728,7 +737,7 @@ export class Core {
       for (const [k, st] of this.sending) if (k.endsWith('|' + mid)) { st.cancelled = true; st.userCancel = true; st.wake && st.wake(); this.sendTo(k.split('|')[0], { t: 'fcancel', id: mid }); }
     } else {
       const k = m.from + '|' + mid, f = this.inFiles.get(k);
-      if (f) { this.sendTo(m.from, { t: 'fcancel', id: mid }); f.userCancel = true; await this._failIncoming(k, f); }
+      if (f) { this.sendTo(m.from, { t: 'fcancel', id: mid, why: 'user' }); f.userCancel = true; await this._failIncoming(k, f); }
     }
   }
 
@@ -828,8 +837,10 @@ export class Core {
       case 'fack': { const st = this.sending.get(from + '|' + m.id); if (st) { st.acked = Number(m.n) || 0; st.wake && st.wake(); } return; }
       case 'fend': return this._fileEnd(conn, m.id);
       case 'fcancel': {
+        // stopped by the other device: "failed" on this side with the reason (no space there…), never "cancelled":
+        // only this device's own user cancels; either way it can be sent again
         const st = this.sending.get(from + '|' + m.id);
-        if (st) { st.cancelled = true; st.userCancel = true; st.wake && st.wake(); }
+        if (st) { st.cancelled = true; st.peerStop = ['space', 'disk', 'size', 'user'].includes(m.why) ? m.why : 'peer'; st.wake && st.wake(); }
         const k = from + '|' + m.id, f = this.inFiles.get(k);
         if (f) { f.userCancel = true; await this._failIncoming(k, f); }
         return;
@@ -898,7 +909,7 @@ export class Core {
     const f = { msg, got: 0, parts: inApp ? [] : null, handle: null, lastAck: 0, lastEmit: 0 };
     if (!inApp || kind === 'image') {
       try { f.handle = await this.native.files.open(msg.file.name, size); }
-      catch (e) { msg.state = 'failed'; msg.error = /space/.test(e.message) ? 'space' : 'disk'; await S.messages.put(msg); this.emit('message', msg); this._send(conn, { t: 'fcancel', id: m.id }); return; }
+      catch (e) { msg.state = 'failed'; msg.error = /space/.test(e.message) ? 'space' : 'disk'; await S.messages.put(msg); this.emit('message', msg); this._send(conn, { t: 'fcancel', id: m.id, why: msg.error }); return; }
     }
     this.inFiles.set(from + '|' + m.id, f);
     await S.messages.put(msg);
@@ -910,7 +921,7 @@ export class Core {
     if (fid.startsWith('v:')) { this.emit('voice', conn.peerId, fid.slice(2), bytes); return; }      // a call's voice over Bluetooth
     const k = conn.peerId + '|' + fid, f = this.inFiles.get(k);
     if (!f) return;
-    if (f.got + bytes.length > f.msg.file.size) { this._send(conn, { t: 'fcancel', id: fid }); await this._failIncoming(k, f); return; }
+    if (f.got + bytes.length > f.msg.file.size) { this._send(conn, { t: 'fcancel', id: fid, why: 'size' }); await this._failIncoming(k, f); return; }
     if (f.parts) f.parts.push(bytes.slice());
     if (f.handle) await this.native.files.write(f.handle, bytes);
     f.got += bytes.length;

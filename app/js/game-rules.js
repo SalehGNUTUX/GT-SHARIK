@@ -556,7 +556,7 @@ export const MULTI = new Set(['dots', 'odd', 'mem']);
 export const LEGACY = { ttt: o => o.size === 3, c4: o => o.size === 7, dots: () => true, dama: o => o.size === 8, chess: () => true, odd: () => true };
 /** Games added later, with the first version that has them: a device on an older version is never offered them. */
 export const SINCE = { mor: '1.3.6', gmk: '1.3.6', pool: '1.3.6', 'mem:deck': '1.3.6', 'pool:two': '1.3.7' };   // 'mem:deck': matching cards' themed sets
-const verCmp = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
+export const verCmp = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
 /**
  * Whether a device running version `peer` ('' for 1.2, which does not say) knows game g with options o.
  * A device as new as this one (`mine`) knows everything this one knows, even before the version is raised.

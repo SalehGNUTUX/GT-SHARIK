@@ -69,7 +69,8 @@ const $ = s => document.querySelector(s);
 const clear = el => { while (el.firstChild) el.firstChild.remove(); return el; };
 const put = (el, ...kids) => { for (const k of kids.flat()) if (k != null && k !== false) el.append(k); return el; };
 
-const native = window.sharikNative;
+// a copy: the desktop's bridge is frozen, and the tests stand in for a phone's parts on this one
+const native = window.sharikNative ? Object.assign({}, window.sharikNative) : null;
 let core, calls, gcalls, games, gui;
 const ui = { chat: null, filter: '', typing: new Map(), urls: new Map(), rec: null, dialog: null };
 
@@ -86,7 +87,7 @@ async function boot() {
   gcalls = new GroupCalls(core);
   games = new Games(core);
   gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), inCall: () => !!((calls && calls.call) || (gcalls && gcalls.call)) });
-  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds };
+  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
   wire();
@@ -148,13 +149,19 @@ function wire() {
     if (ui.chat && core.groups.has(ui.chat)) renderHead();
   });
   gcalls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
-  gcalls.on('incoming', c => { const g = core.groups.get(c.grp); native.attention(t('brand'), t('groupCallFrom', core.displayName(c.from)) + (g ? ' — ' + g.name : ''), 'call'); native.focus && native.focus(); });
+  gcalls.on('incoming', c => {
+    const g = core.groups.get(c.grp), text = t('groupCallFrom', core.displayName(c.from)) + (g ? ' — ' + g.name : '');
+    if (native.popup) native.popup({ kind: 'gcall', who: c.from, ref: c.grp, title: g ? g.name : t('brand'), body: text, tag: '📞 ' + t('groupCall'),
+      actions: [{ id: 'close', label: t('close'), style: 'plain' }, { id: 'open', label: '📞 ' + t('open'), style: 'ok' }], ttl: 45000 });
+    else native.attention(t('brand'), text, 'call');
+    native.focus && native.focus();
+  });
   gcalls.on('activity', gid => { if (ui.chat === gid) renderHead(); });
   calls.on('local', s => { const v = $('#call video.local'); if (v) { v.muted = true; v.srcObject = s; } });
   calls.on('remote', s => attachRemote(s));
   calls.on('incoming', c => {
     const who = core.displayName(c.peer);
-    if (native.incomingCall) native.incomingCall({ cid: c.cid, name: who, video: c.video, labels: { answer: c.video ? t('answerVoice') : t('accept'), video: t('answerVideo'), decline: t('decline'), title: c.video ? t('incomingVideo') : t('incomingVoice') } });
+    if (native.incomingCall) native.incomingCall({ cid: c.cid, who: c.peer, name: who, video: c.video, labels: { answer: c.video ? t('answerVoice') : t('accept'), video: t('answerVideo'), decline: t('decline'), title: c.video ? t('incomingVideo') : t('incomingVoice') } });
     else native.attention(t('brand'), t('notifCall', who), 'call');
     native.focus && native.focus();
   });
@@ -224,10 +231,11 @@ function render() {
       h('aside', { class: 'side' },
         h('div', { class: 'me', id: 'me' }),
         h('label', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: t('search'), value: ui.filter, oninput: e => { ui.filter = e.target.value; renderList(); } })),
+        h('div', { id: 'permbar' }),
         h('div', { id: 'nearby' }),
         h('div', { class: 'list', id: 'list' })),
       h('main', { class: 'main', id: 'main' }))));
-  renderMe(); renderList();
+  renderMe(); renderList(); renderPermBar();
   if (ui.chat) openChat(ui.chat); else renderWelcome();
 }
 
@@ -449,7 +457,7 @@ function bubble(m, mine) {
   else if (m.kind === 'game') { b.classList.add('tap'); b.append(gui.logRow(m)); b.addEventListener('click', () => playAgain(m)); }
   else b.append(fileCard(m, mine));
   b.append(meta(m, mine));
-  if (mine && m.state === 'failed') b.append(h('button', { class: 'btn', onclick: () => core.retry(m.id) }, icon('refresh'), t('retry')));
+  if (mine && (m.state === 'failed' || (m.state === 'cancelled' && m.file))) b.append(h('button', { class: 'btn', onclick: () => resend(m) }, icon('refresh'), t(m.state === 'cancelled' ? 'resend' : 'retry')));
   return b;
 }
 
@@ -467,7 +475,7 @@ function fileCard(m, mine) {
   const busy = m.state === 'sending' || m.state === 'receiving' || (mine && m.state === 'pending');
   const status = m.state === 'receiving' ? t('receiving') : m.state === 'sending' ? t('sending') : m.state === 'cancelled' ? t('cancelled')
     : mine && m.state === 'pending' ? t('stPending')
-    : m.state === 'failed' ? (m.error === 'space' ? t('noSpace') : t('stFailed')) : '';
+    : m.state === 'failed' ? (m.error === 'space' ? t('noSpace') : m.error === 'peer-space' ? t('peerSpace') : m.error === 'peer-disk' || m.error === 'peer-size' ? t('peerDisk') : m.error === 'peer-user' ? t('peerUser') : t('stFailed')) : '';
   const acts = h('div', { class: 'acts' });
   if (busy) acts.append(h('button', { title: t('cancel'), onclick: () => core.cancelTransfer(m.id) }, icon('close')));
   if (!mine && f.path && !busy) {
@@ -559,7 +567,9 @@ function onMessage(m, notify) {
   if (notify && m.from !== core.myId && (ui.chat !== m.chat || !document.hasFocus())) {
     const who = core.displayName(m.from);
     const body = m.kind === 'text' ? m.text.slice(0, 120) : m.kind === 'call' ? callLabel(m) : m.kind === 'game' ? gui.logLabel(m) : m.kind === 'voice' ? t('voiceMsg') : m.kind === 'image' ? t('photo') : (m.file && m.file.name);
-    native.attention(t('notifMsg', who), body || '');
+    if (native.popup && !document.hasFocus()) native.popup({ kind: 'msg', who: m.from, ref: m.chat, title: core.groups.has(m.chat) ? who + ' — ' + core.groups.get(m.chat).name : who, body: body || '',
+      tag: '💬 ' + t('newMsg'), actions: [{ id: 'close', label: t('close'), style: 'plain' }, { id: 'open', label: t('reply'), style: 'main' }], ttl: 8000 });
+    else native.attention(t('notifMsg', who), body || '');
     if (!(calls.call && calls.call.step === 'live')) sounds.play('msg');
   }
   renderList();
@@ -721,7 +731,7 @@ function msgMenu(e, m) {
   if (shareable(m)) items.push(['forward', t('forward'), () => forwardDialog([m])], ['share', t('shareMsg'), () => shareSheet([m])]);
   if (!ui.sel) items.push(['selectAll', t('select'), () => enterSelect(m)]);
   if (m.file && m.file.path) items.push(['folder', t('showFolder'), () => native.files.show(m.file.path)]);
-  if (m.from === core.myId && m.state === 'failed') items.push(['refresh', t('retry'), () => core.retry(m.id)]);
+  if (m.from === core.myId && (m.state === 'failed' || (m.state === 'cancelled' && m.file))) items.push(['refresh', t(m.state === 'cancelled' ? 'resend' : 'retry'), () => resend(m)]);
   if (m.state === 'sending' || m.state === 'receiving') items.push(['close', t('cancel'), () => core.cancelTransfer(m.id)]);
   items.push(['trash', t('delete'), async () => { if (await ask(t('confirmDelete1'), { ok: t('delete'), danger: true })) core.deleteForMe(m.id); }, 'danger']);
   popMenu(e.clientX, e.clientY, items);
@@ -1103,9 +1113,31 @@ function closeDialog() { clear($('#modals')); ui.dialog = null; ui.setSec = null
 
 function addDialog() {
   dialog('add', t('addTitle'), [h('p', { class: 'muted', text: t('addHint') }), h('div', { id: 'devs', class: 'devlist' }), h('div', { class: 'scan' }, h('i', { class: 'spinner' }), t('searching')),
-    h('p', { class: 'hint' }, icon('shield'), t('pairWhy'))]);
+    btPairBox(), h('p', { class: 'hint' }, icon('shield'), t('pairWhy'))]);
+  if (native.bt) core.btLookNow();
   renderAddList();
 }
+// no shared Wi-Fi: pair the two phones over Bluetooth without going to Android's settings — one makes itself
+// findable, the other finds it; then Sharik on the paired phone shows in the list above, and is added with the code
+function btPairBox() {
+  if (!native.bt || !native.bt.find) return null;
+  const say = h('p', { class: 'hint', id: 'btsay' });
+  const busy = (b, on) => { b.disabled = on; };
+  const find = h('button', { class: 'btn primary', id: 'btfind', type: 'button', onclick: async () => {
+    busy(find, true); say.textContent = t('btFinding');
+    let r = null; try { r = await native.bt.find(); } catch (e) {}
+    busy(find, false);
+    if (r && r.mac) { say.textContent = t('btPaired', r.name || r.mac); core.btLookNow(); setTimeout(() => core.btLookNow(), 4000); }
+    else say.textContent = t(r && r.error === 'cancelled' ? 'btCancelled' : r && r.error === 'denied' ? 'btDenied' : r && r.error === 'off' ? 'btOff' : 'btFailed');
+  } }, icon('search'), t('btFind'));
+  const vis = h('button', { class: 'btn ghost', id: 'btvisible', type: 'button', onclick: async () => {
+    let ok = false; try { ok = await native.bt.visible(); } catch (e) {}
+    say.textContent = t(ok ? 'btVisibleOn' : 'btDenied');
+  } }, icon('smartphone'), t('btVisible'));
+  return h('div', { class: 'btpair' }, h('b', {}, icon('link'), ' ', t('btPairTitle')), h('p', { class: 'muted', text: t('btPairHint') }),
+    h('div', { class: 'btrow' }, vis, find), say);
+}
+
 function renderAddList() {
   const el = $('#devs'); if (!el) return;
   clear(el);
@@ -1544,6 +1576,61 @@ async function startCall(id, video) {
   const r = await calls.start(id, video);     // not connected: the call waits a little for the device to wake
   if (r === 'pairFirst') toast(t('pairFirst'));
 }
+
+// the phone: what Sharik still needs to reach you (notifications, the pop-ups, no battery limits, the lock screen),
+// on the main screen, one tap each; gone when all is given (or put away for a day)
+const PERMS = [['notifications', 'bell', 'permNotif'], ['overlay', 'window', 'permOverlay'], ['battery', 'bolt', 'permBattery'], ['fullScreen', 'phone', 'permFull']];
+async function renderPermBar() {
+  const el = $('#permbar');
+  if (!el || native.platform !== 'phone' || !native.background) return;
+  let st; try { st = await native.background.status(); } catch (e) { return; }
+  const missing = PERMS.filter(([k]) => st[k] === false);
+  const later = Number(localStorage.getItem('sharik.permLater') || 0);
+  clear(el);
+  if (!missing.length || Date.now() < later) return;
+  el.append(h('div', { class: 'permbar' },
+    h('div', { class: 'permhead' }, icon('warn'), h('b', { text: t('permTitle') }),
+      h('button', { class: 'iconbtn', title: t('later'), 'aria-label': t('later'), onclick: () => { localStorage.setItem('sharik.permLater', String(Date.now() + 86400000)); clear(el); } }, icon('close'))),
+    h('div', { class: 'permchips' }, missing.map(([k, ic, label]) => h('button', { class: 'chip', 'data-perm': k, type: 'button',
+      onclick: async () => { await native.background.ask(k); renderPermBar(); } }, icon(ic), t(label))))));
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) renderPermBar(); });
+
+// sending again a message that failed (or a file this device cancelled); a file read from disk and not kept must be picked again
+async function resend(m) {
+  const r = await core.retry(m.id);
+  if (r === 'nofile') toast(t('resendPick'));
+}
+
+// Android: the pop-ups over other apps carry the app's colours, the person's picture and the reading direction
+async function avatarPng(id) {
+  if (!id) return null;
+  const src = id === core.myId ? avatarUrl(core.profile.avatar, id) : id.startsWith('g:') ? null : avatarUrl((core.contacts.get(id) || {}).avatar, id);
+  if (!src) return null;
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), k = Math.max(128 / img.naturalWidth, 128 / img.naturalHeight) || 1, w = img.naturalWidth * k, hh = img.naturalHeight * k;
+  g.drawImage(img, (128 - w) / 2, (128 - hh) / 2, w, hh);
+  return c.toDataURL('image/png');
+}
+window.__sharikLook = async o => {
+  const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
+  let avatar = null;
+  try { avatar = await avatarPng(o.who); } catch (e) {}
+  return { ...o, avatar, rtl: document.documentElement.dir === 'rtl',
+    colors: { bg: v('--panel'), fg: v('--text'), muted: v('--muted'), accent: v('--accent'), line: v('--line') } };
+};
+
+// Android: a pop-up's buttons (an invitation's "play" / "later", a message's "open")
+window.__sharikAct = a => {
+  a = String(a || '');
+  if (a === 'game:accept') { const s = games.s; if (s && (s.step === 'invited' || s.step === 'ginvited')) games.accept(); return true; }
+  if (a === 'game:decline') { const s = games.s; if (s && (s.step === 'invited' || s.step === 'ginvited')) games.decline(); return true; }
+  if (a.startsWith('open:')) { const id = a.slice(5); if (core.contacts.has(id) || core.groups.has(id)) openChat(id); return true; }
+  return false;
+};
 
 // Android: the answer / decline buttons of the call notification
 window.__sharikCall = action => {

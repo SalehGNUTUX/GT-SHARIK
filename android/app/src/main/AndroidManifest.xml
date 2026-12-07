@@ -21,6 +21,10 @@
     <!-- Bluetooth links between paired phones when there is no shared Wi-Fi (BtNet.kt): only paired devices, no scan -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- pairing a phone from inside the app: making this one findable (12+), and starting the pairing (up to 11) -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <!-- staying awake as GT-BMS does (Stay.kt): a "location" service (approximate, never read or sent) or a silent sound -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

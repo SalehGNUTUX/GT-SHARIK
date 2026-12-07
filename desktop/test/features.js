@@ -125,9 +125,9 @@ const hangup = async (a, b) => { await a.page.click('#callend'); await waitFor(a
     console.log('\n4. the tray');
     await A.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
     await sleep(800);
-    const vis = () => A.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; return w ? { visible: w.isVisible(), top: w.isAlwaysOnTop() } : null; });
+    const vis = () => A.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; return w ? { visible: w.isVisible() && !w.isMinimized(), top: w.isAlwaysOnTop() } : null; });
     let st = await vis();
-    check('closing the window hides it; the app keeps running', st && st.visible === false, JSON.stringify(st));
+    check('closing the window puts it down to the taskbar; the app keeps running', st && st.visible === false, JSON.stringify(st));
     check('still connected while hidden', await A.page.evaluate(() => window.__sharik.core.isOnline([...window.__sharik.core.contacts.keys()][0])));
     await B.page.locator('.row', { hasText: 'صالح' }).first().click(); await B.page.waitForSelector('.head');
     await B.page.locator('.head .iconbtn:not(.backbtn)').nth(0).click();                       // voice call to A

@@ -66,6 +66,11 @@
       onProgress: function (f) { L.upd.push(f); },
     },
     attention: function (title, body, kind) { send('attention', title, body, kind || ''); },
+    // a card over the other apps (or Android's own alert): { kind: msg | game | gcall, who, title, body, tag, actions, ttl };
+    // the app's look (colours, the person's picture, direction) is added by the page before it goes
+    popup: function (o) { Promise.resolve(window.__sharikLook ? window.__sharikLook(o) : o).catch(function () { return o; }).then(function (x) { send('popup', x); }); },
+    popupClose: function (kind) { send('popupClose', kind || ''); },
+    incomingCall: function (o) { Promise.resolve(window.__sharikLook ? window.__sharikLook(o) : o).catch(function () { return o; }).then(function (x) { send('incomingCall', x); }); },
     focus: function () { send('focus'); },
     callAudio: function (active, speaker) { send('callAudio', !!active, !!speaker); },
     screenLight: function (on) { send('screenLight', !!on); },
@@ -87,13 +92,16 @@
       pick: function (kind, from) { return call('sndPick', kind, from); },
     },
     // Android's call alert, with answer / decline (and "answer with camera") buttons
-    incomingCall: function (o) { send('incomingCall', o); },
     callUi: function (o) { send('callUi', o || null); },
     // Bluetooth links with paired phones (android BtNet.kt): the sockets then behave as the net ones
     bt: {
       status: function () { return call('btStatus'); },
       bonded: function () { return call('btBonded'); },
       connect: function (mac) { return call('btConnect', mac); },
+      // pairing a phone from inside the app: Android's list of nearby devices → { mac, name } or { error }
+      find: function () { return call('btFind'); },
+      // this phone findable for two minutes (Android asks)
+      visible: function () { return call('btVisible'); },
     },
     background: {
       status: function () { return call('bgStatus'); },

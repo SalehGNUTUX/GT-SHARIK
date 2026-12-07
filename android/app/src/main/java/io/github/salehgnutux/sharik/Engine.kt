@@ -279,6 +279,42 @@ object Engine {
     private val KINDS = setOf("call", "msg")
 
     /** Answer / decline pressed in the call notification. */
+    @Suppress("DEPRECATION")
+    private fun wakeScreen() {
+        val pm = app.getSystemService(android.os.PowerManager::class.java)
+        if (pm.isInteractive) return
+        runCatching { pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "sharik:invite").acquire(8_000) }
+    }
+
+    fun seen(on: Boolean) = main.post { web?.evaluateJavascript("(window.__sharikSeen ? window.__sharikSeen($on) : false)", null) }
+
+    /** A pop-up's or notification's button for the page: game:accept | game:decline | open:<chat>. */
+    fun act(a: String) {
+        if (!(a == "game:accept" || a == "game:decline" || Regex("open:[0-9a-zA-Z:_-]{1,64}").matches(a))) return
+        main.post {
+            Notifier.cancelGame(app); Popup.hide(if (a.startsWith("game")) "game" else null)
+            web?.evaluateJavascript("(window.__sharikAct ? window.__sharikAct(${JSONObject.quote(a)}) : false)", null)
+        }
+    }
+
+    /** A pop-up's button pressed: what it does (the app is brought up for anything but "later" / "decline" / "close"). */
+    private fun popupAct(kind: String, ref: String, b: String) {
+        when {
+            b == "close" -> {}
+            kind == "call" && (b == "accept" || b == "acceptVideo") -> runCatching { app.startActivity(Notifier.appIntent(app, action = b)) }
+            kind == "call" && b == "decline" -> callAction("decline")
+            kind == "call" -> runCatching { app.startActivity(Notifier.appIntent(app)) }
+            kind == "game" && b == "decline" -> act("game:decline")
+            kind == "game" -> runCatching { app.startActivity(Notifier.appIntent(app, act = if (b == "accept") "game:accept" else null)) }
+            else -> runCatching { app.startActivity(Notifier.appIntent(app, act = if (ref.isNotEmpty()) "open:$ref" else null)) }
+        }
+    }
+
+    private fun buttons(o: JSONObject): List<Popup.Btn> {
+        val a = o.optJSONArray("actions") ?: return emptyList()
+        return (0 until minOf(a.length(), 3)).mapNotNull { i -> a.optJSONObject(i)?.let { Popup.Btn(it.optString("id").take(20), it.optString("label").take(30), it.optString("style")) } }
+    }
+
     fun callAction(action: String) {
         if (action !in setOf("accept", "acceptVideo", "decline")) return
         main.post {
@@ -327,6 +363,8 @@ object Engine {
                 "addresses" -> answer(id, JSONArray(net.addresses()))
                 "btStatus" -> answer(id, BtNet.status(app))
                 "btBonded" -> io.execute { call(id) { bt?.bonded() ?: JSONArray() } }
+                "btFind" -> { val act = activity ?: return fail(id, "no window"); act.btFind { mac, why -> if (mac != null) answer(id, JSONObject().put("mac", mac).put("name", why ?: mac)) else answer(id, JSONObject().put("error", why ?: "failed")) } }
+                "btVisible" -> { val act = activity ?: return fail(id, "no window"); act.btVisible { ok -> answer(id, ok) } }
                 "btConnect" -> bt?.connect(a.getString(0)) { r, e -> if (r != null) answer(id, r) else fail(id, e ?: "failed") } ?: fail(id, "no bluetooth")
                 "discStart" -> {
                     holdMulticast()
@@ -341,21 +379,38 @@ object Engine {
                 "fshow" -> { activity?.showDownloads(); answer(id, null) }
                 "fopenfile" -> answer(id, openReceived(a.optString(0)))
                 "attention" -> if (!foreground) Notifier.show(app, a.optString(0), a.optString(1))
+                "popup" -> {
+                    val o = a.optJSONObject(0) ?: JSONObject()
+                    if (!foreground) {
+                        val kind = o.optString("kind"); val ref = o.optString("ref").take(64)
+                        val card = Popup.show(app, o, buttons(o)) { b -> popupAct(kind, ref, b) }
+                        Notifier.popup(app, o, peek = !card)
+                        // an invitation (it waits only a minute) lights a dark screen, as a call does: its alert is on the lock screen
+                        if (kind == "game") wakeScreen()
+                    }
+                }
+                "popupClose" -> { val k = a.optString(0); Popup.hide(k); if (k == "game") Notifier.cancelGame(app) }
                 "incomingCall" -> {
                     val o = a.optJSONObject(0) ?: JSONObject(); val l = o.optJSONObject("labels") ?: JSONObject()
                     inCall = true; activity?.setCallMode(true)
                     // in the app, its own call screen is enough; elsewhere Android's call alert
                     if (!foreground) {
-                        Notifier.incomingCall(app, o.optString("name"), o.optBoolean("video"), Notifier.Labels(l.optString("title"), l.optString("video")))
-                        // allowed to show over other apps: the whole call screen comes up, not only Android's alert
-                        if (Settings.canDrawOverlays(app)) runCatching {
+                        // the phone in use: the app's call card over the app in use (answer / decline); locked or
+                        // the screen off: Android's full call screen; without the permission: Android's call alert
+                        val video = o.optBoolean("video")
+                        val btns = mutableListOf(Popup.Btn("decline", "✕ " + l.optString("decline"), "no"), Popup.Btn("accept", "📞 " + l.optString("answer"), "ok"))
+                        if (video) btns.add(Popup.Btn("acceptVideo", "🎥 " + l.optString("video"), "main"))
+                        val card = Popup.show(app, JSONObject(o.toString()).put("kind", "call").put("title", o.optString("name")).put("body", l.optString("title"))
+                            .put("tag", (if (video) "🎥 " else "📞 ") + l.optString("title")), btns) { b -> popupAct("call", "", b) }
+                        Notifier.incomingCall(app, o.optString("name"), video, Notifier.Labels(l.optString("title"), l.optString("video")), peek = !card, avatar = o.optString("avatar"))
+                        if (!card && Settings.canDrawOverlays(app)) runCatching {
                             app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
                         }
                     }
                 }
                 "callUi" -> {
                     val o = a.optJSONObject(0)
-                    if (o == null || o.optString("step") != "ringing") Notifier.cancelCall(app)
+                    if (o == null || o.optString("step") != "ringing") { Notifier.cancelCall(app); Popup.hide("call") }
                     inCall = o != null
                     activity?.setCallMode(inCall)
                     if (o == null) releaseLocks()

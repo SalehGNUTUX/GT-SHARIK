@@ -62,6 +62,11 @@ function setAutostart(on) {
 // ------------------------------------------------------------------ tray: Sharik keeps running when its window is closed
 const TRAY_TEXT = { ar: { open: 'فتح شارك', quit: 'إنهاء', tip: 'شارك — يعمل على شبكة البيت' }, en: { open: 'Open Sharik', quit: 'Quit', tip: 'Sharik — running on the home network' } };
 function showWindow() { if (!win) createWindow(); if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+// the tray icon: a click opens the window, or puts it away when it is already in front
+function toggleWindow() {
+  if (win && win.isVisible() && !win.isMinimized() && win.isFocused()) win.minimize();
+  else showWindow();
+}
 function quitApp() { quitting = true; app.quit(); }
 function buildTray() {
   if (!prefs.tray) { if (tray) { tray.destroy(); tray = null; } return; }
@@ -69,7 +74,7 @@ function buildTray() {
   if (!tray) {
     const img = nativeImage.createFromPath(ICON).resize({ width: 24, height: 24 });
     tray = new Tray(img);
-    tray.on('click', showWindow);
+    tray.on('click', toggleWindow);
   }
   tray.setToolTip(L.tip);
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -240,8 +245,11 @@ function createWindow() {
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://sharik/')) e.preventDefault(); });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.on('focus', () => win.flashFrame(false));
-  // closing the window keeps Sharik running in the tray; "Quit" in the tray menu ends it
-  win.on('close', e => { if (!quitting && prefs.tray && tray) { e.preventDefault(); win.hide(); } });
+  // closing the window only puts it down to the taskbar (a click there, or on the tray icon, brings it back);
+  // Sharik keeps running; "Quit" in the tray menu ends it
+  win.on('close', e => { if (!quitting && prefs.tray && tray) { e.preventDefault(); win.minimize(); } });
+  // started with the computer: down in the taskbar, not in the way
+  if (START_HIDDEN && prefs.tray) win.once('ready-to-show', () => { win.showInactive(); win.minimize(); });
   win.on('closed', () => { win = null; });
 }
 
