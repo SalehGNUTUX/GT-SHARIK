@@ -39,8 +39,8 @@
 
 | المنصة | الحالة |
 |---|---|
-| لينكس (deb / rpm / AppImage) | **1.5.0 مستقر** (المحلية والشاملة) — [التنزيل](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
-| أندرويد 8+ | **1.5.0 مستقر** (المحلية والشاملة) — ملف APK من [صفحة الإصدار](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
+| لينكس (deb / rpm / AppImage) | **1.6.0 مستقر** (المحلية والشاملة) — [التنزيل](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
+| أندرويد 8+ | **1.6.0 مستقر** (المحلية والشاملة) — ملف APK من [صفحة الإصدار](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
 | أداة المتصفح [web/](https://salehgnutux.github.io/GT-SHARIK/web/) | متاحة — **لمشاركة الملفات فقط** بين شبكتين عبر الإنترنت، منفصلة عن التطبيق |
 
 ## البنية / Layout
@@ -69,7 +69,7 @@ node ../app/test/game-ai.test.mjs          # مستويات اللاعب الآ�
 
 أندرويد: `cd android && ./gradlew assembleRelease` (التوقيع من `android/keystore.properties`، غير موجود في المستودع)، والنسخة «الشاملة»: `./gradlew assembleRelease -Pedition=global`.
 
-**النسختان:** الشيفرة واحدة، والنسخة تُختار عند البناء. «المحلية» (LOCAL، الافتراضية) لا تتصل إلا بشبكة البيت أبداً، والقفل في طبقة النظام نفسها (`desktop/net.js` و`LanNet.kt`) لا في الواجهة. «الشاملة» (GLOBAL) تضيف «التواصل عن بعد» في الإعدادات، معطلاً افتراضياً. المرحلة 0 منه: الشبكات الافتراضية الخاصة (Tailscale وHeadscale وZeroTier وYggdrasil) والإضافة بالعنوان. اختبارها في شبكة معزولة بواجهة `tailscale0` وهمية، دون أي اتصال بالشبكة الحقيقية: `unshare -rn sh test/overlay-net.sh node test/overlay.js "$PWD" /tmp/shots` من مجلد `desktop`. المرحلتان 1 و2 (الحاسوب والهاتف): الإنترنت مباشرة بمفتاح الجهاز عبر [iroh](https://iroh.computer)، دون خادم خاص ودون تثبيت شيء آخر. تُبنى «الشاملة» بـ `npm run dist:global` (الإعداد في `desktop/build-global.js`، وهو وحده يحزم iroh؛ وعلى أندرويد `src/global` مع `-Pedition=global`). المكالمات المرئية عبر الإنترنت غير مدعومة حالياً: المكالمة عبر الإنترنت صوتية فقط. اختبارها دون إنترنت، في شبكة معزولة وبلا وسيط: `unshare -rn sh test/overlay-net.sh node test/iroh.js "$PWD" /tmp/shots`.
+**النسختان:** الشيفرة واحدة، والنسخة تُختار عند البناء. «المحلية» (LOCAL، الافتراضية) لا تتصل إلا بشبكة البيت أبداً، والقفل في طبقة النظام نفسها (`desktop/net.js` و`LanNet.kt`) لا في الواجهة. «الشاملة» (GLOBAL) تضيف «التواصل عن بعد» في الإعدادات، معطلاً افتراضياً. المرحلة 0 منه: الشبكات الافتراضية الخاصة (Tailscale وHeadscale وZeroTier وYggdrasil) والإضافة بالعنوان. اختبارها في شبكة معزولة بواجهة `tailscale0` وهمية، دون أي اتصال بالشبكة الحقيقية: `unshare -rn sh test/overlay-net.sh node test/overlay.js "$PWD" /tmp/shots` من مجلد `desktop`. المرحلتان 1 و2 (الحاسوب والهاتف): الإنترنت مباشرة بمفتاح الجهاز عبر [iroh](https://iroh.computer)، دون خادم خاص ودون تثبيت شيء آخر. تُبنى «الشاملة» بـ `npm run dist:global` (الإعداد في `desktop/build-global.js`، وهو وحده يحزم iroh؛ وعلى أندرويد `src/global` مع `-Pedition=global`). المكالمات عبر الإنترنت صوتية ومرئية (الفيديو منذ 1.6.0)، تمر في القناة المشفّرة نفسها. اختبارها دون إنترنت، في شبكة معزولة وبلا وسيط: `unshare -rn sh test/overlay-net.sh node test/iroh.js "$PWD" /tmp/shots`.
 
 اختبار شامل بثلاث نسخ حقيقية (إضافة، رسائل، إشعارات القراءة، ملف 5 م.ب، صورة، رسالة صوتية، مكالمة فيديو، رسائل الغياب، مجموعة): `desktop/test/e2e.js` (يحتاج `playwright`). والألعاب من الشاشة بنسختين: `desktop/test/games.js`، وما جاء في 1.3 (الأحجام والألوان والبطاقات والمجموعات والمكالمة الجماعية): `desktop/test/v13.js`. تُشغَّل الاختبارات مع `SHARIK_TEST_NET=1` (مضبوط فيها) فلا ترى نسخُ الاختبار الأجهزةَ الحقيقية في الشبكة.
 

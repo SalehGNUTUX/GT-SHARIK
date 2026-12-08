@@ -857,6 +857,12 @@ body.callsmall .gamepill { bottom: 5.2rem; }
 #ghistall { margin-top: .7rem; }
 
 /* ---- billiards: table looks, foul notice, sideways phone, a game name that fits ---- */
+.gtile .gfold { display: flex; align-items: center; justify-content: center; gap: .45rem; width: 100%; padding: .4rem .8rem; border-top: 1px solid var(--line); color: var(--accent); font-size: .85rem; font-weight: 600; }
+.gtile .gfold:hover { background: var(--panel); }
+.gtile .gfold .ic { transition: transform .2s; }
+.gtile .gfold.open .ic { transform: rotate(180deg); }
+.gtile .gmore { padding-top: .6rem; }
+.gtile .gmore[hidden] { display: none; }
 .gseg.glook { flex-wrap: wrap; align-items: center; gap: .3rem; }
 .gseg.glook > small { color: var(--muted); font-size: .74rem; min-width: 3.2em; }
 .gopt.sw { padding: 3px; border-radius: 50%; min-width: 0; line-height: 0; }

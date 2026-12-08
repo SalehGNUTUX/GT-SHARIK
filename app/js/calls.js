@@ -8,6 +8,7 @@
 // side shows the picture of the person instead.
 import { randomId } from './crypto.js';
 import { relayAudio, canOpus } from './relay-audio.js';
+import { relayVideo, canVideoRelay } from './relay-video.js';
 
 const RING_TIMEOUT = 45000;
 // Calling a device that is not connected: phones that freeze apps in the background (Realme, Oppo, Xiaomi…) wake
@@ -19,6 +20,8 @@ const CAM = facing => ({ width: { ideal: 1280 }, height: { ideal: 720 }, facingM
 
 /** Links on which a call's voice goes through the channel instead of WebRTC. */
 const viaRelay = v => v === 'bt' || v === 'net';
+/** Over the internet the video goes through the channel too (relay-video.js); Bluetooth is too slow for it. */
+const videoOk = v => v !== 'bt' && canVideoRelay();
 
 export class Calls {
   constructor(core) {
@@ -28,6 +31,7 @@ export class Calls {
     this.cams = 0;                     // cameras on this device (for the switch button)
     core.on('signal', (from, m) => this._signal(from, m));
     core.on('voice', (from, cid, b) => { const c = this.call; if (c && c.relay && c.cid === cid && c.peer === from && c.rx) c.rx.push(b); });
+    core.on('video', (from, cid, b) => { const c = this.call; if (c && c.relay && c.video && c.cid === cid && c.peer === from && c.vx) c.vx.push(b); });
     core.on('presence', (id, up) => { const c = this.call; if (up && c && c.step === 'waking' && c.peer === id) this._ring(c); });
     core.on('conn-lost', id => {
       const c = this.call;
@@ -68,7 +72,7 @@ export class Calls {
     // over Bluetooth there is no network for WebRTC, and over the internet by key WebRTC could not find its way:
     // the voice goes through the channel (encrypted like the messages), and there is no video
     const relay = viaRelay(this.core.via(peer)) || !!window.__sharikRelayCalls;
-    if (relay && video) { video = false; this.emit('notice', this.core.via(peer) === 'net' ? 'net-voice' : 'bt-voice'); }
+    if (relay && video && !videoOk(this.core.via(peer))) { video = false; this.emit('notice', this.core.via(peer) === 'net' ? 'net-voice' : 'bt-voice'); }
     const c = this.call = this._fresh({ cid: randomId(), peer, video: !!video, dir: 'out', step: away ? 'waking' : 'calling', ts: Date.now(), relay });
     this._state();
     await this._media(c, c.video);
@@ -88,8 +92,9 @@ export class Calls {
   _ring(c) {
     clearTimeout(c.timer);
     if (c.step === 'waking') { c.step = 'calling'; this._state(); }
-    if (viaRelay(this.core.via(c.peer)) && !c.relay) { c.relay = true; c.video = false; }     // came back over Bluetooth or the internet
-    this.core.sendTo(c.peer, { t: 'call', cid: c.cid, video: c.video, cam: c.cam, relay: c.relay || undefined, opus: canOpus() });
+    if (viaRelay(this.core.via(c.peer)) && !c.relay) { c.relay = true; if (!videoOk(this.core.via(c.peer))) c.video = false; }     // came back over Bluetooth or the internet
+    if (c.relay && c.video && !videoOk(this.core.via(c.peer))) c.video = false;
+    this.core.sendTo(c.peer, { t: 'call', cid: c.cid, video: c.video, cam: c.cam, relay: c.relay || undefined, opus: canOpus(), vrel: c.relay && c.video ? true : undefined });
     c.timer = setTimeout(() => { if (this.call === c && !c.connected) { this.core.sendTo(c.peer, { t: 'call-end', cid: c.cid }); this._finish('noanswer'); } }, RING_TIMEOUT);
   }
 
@@ -101,7 +106,7 @@ export class Calls {
     await this._media(c, c.video && withVideo);
     if (this.call !== c) { stop(c.local); return; }
     this.emit('local', c.local);
-    if (c.relay) { this.core.sendTo(c.peer, { t: 'call-ok', cid: c.cid, cam: false, relay: true, opus: canOpus() }); this._relay(c); return; }
+    if (c.relay) { this.core.sendTo(c.peer, { t: 'call-ok', cid: c.cid, cam: c.video ? c.cam : false, relay: true, opus: canOpus(), vrel: c.video ? true : undefined }); this._relay(c); return; }
     this._pc(c, false);
     this._state();
     this.core.sendTo(c.peer, { t: 'call-ok', cid: c.cid, cam: c.cam });
@@ -116,6 +121,12 @@ export class Calls {
   _relay(c) {
     c.rx = relayAudio(c.local.getAudioTracks()[0] || null, b => this.core.sendVoice(c.peer, c.cid, b), c.peerOpus !== false);
     c.rx.mute(c.muted); c.rx.resume();
+    if (c.video) {
+      c.vx = relayVideo(() => (c.cam && c.local && c.local.getVideoTracks()[0]) || null, b => this.core.sendVideo(c.peer, c.cid, b),
+        on => { if (this.call !== c) return; c.picture = on; this._remoteCam(c); });
+      c.remote = c.vx.stream;
+      this.emit('remote', c.remote);
+    }
     c.connected = true; c.since = Date.now(); c.step = 'live'; clearTimeout(c.timer);
     this._state();
   }
@@ -147,6 +158,7 @@ export class Calls {
   _sendCam(c) { if (c.video) this.core.sendTo(c.peer, { t: 'call-cam', cid: c.cid, on: !!c.cam }); }
   _peerCam(c, on) { if (typeof on !== 'boolean') return; c.peerCam = on; this._remoteCam(c); }
   _remoteCam(c) {
+    if (c.vx) { const on = !!c.picture && c.peerCam !== false; if (on !== c.remoteCam) { c.remoteCam = on; this._state(); } return; }
     const tr = c.remote && c.remote.getVideoTracks()[0];
     const flowing = !!tr && tr.readyState === 'live';
     const on = flowing && (c.peerCam === undefined ? !tr.muted : c.peerCam);
@@ -240,7 +252,9 @@ export class Calls {
     if (m.t === 'call') {
       if (c) { if (c.cid !== m.cid) this.core.sendTo(from, { t: 'call-busy', cid: m.cid }); return; }
       const relay = !!m.relay || viaRelay(this.core.via(from));
-      const n = this.call = this._fresh({ cid: m.cid, peer: from, video: !!m.video && !relay, dir: 'in', step: 'ringing', ts: Date.now(), relay, peerOpus: m.opus !== false });
+      // over the internet the video comes through the channel, when both sides can (older versions: voice only)
+      const vid = !!m.video && (!relay || (m.vrel === true && videoOk(this.core.via(from))));
+      const n = this.call = this._fresh({ cid: m.cid, peer: from, video: vid, dir: 'in', step: 'ringing', ts: Date.now(), relay, peerOpus: m.opus !== false });
       if (typeof m.cam === 'boolean') n.peerCam = m.cam;
       n.timer = setTimeout(() => { if (this.call === n && n.step === 'ringing') this._finish('missed'); }, RING_TIMEOUT + 5000);
       this._state();
@@ -252,7 +266,12 @@ export class Calls {
       switch (m.t) {
         case 'call-ok': {
           if (c.dir !== 'out' || c.pc || c.rx) return;
-          if (c.relay || m.relay) { c.relay = true; c.video = false; c.peerOpus = m.opus !== false; this._relay(c); break; }
+          if (c.relay || m.relay) {
+            c.relay = true; c.peerOpus = m.opus !== false;
+            if (c.video && m.vrel !== true) { c.video = false; this.emit('notice', 'net-voice'); }       // their version: voice only
+            if (typeof m.cam === 'boolean') c.peerCam = m.cam;
+            this._relay(c); break;
+          }
           if (typeof m.cam === 'boolean') c.peerCam = m.cam;
           c.step = 'connecting'; this._state();
           const pc = this._pc(c, true);
@@ -293,6 +312,7 @@ export class Calls {
     clearTimeout(c.timer); clearTimeout(c.dropTimer);
     try { c.pc && c.pc.close(); } catch (e) {}
     try { c.rx && c.rx.stop(); } catch (e) {}
+    try { c.vx && c.vx.stop(); } catch (e) {}
     stop(c.local);
     const dur = c.since ? Math.round((Date.now() - c.since) / 1000) : 0;
     this.core.logCall(c.peer, { dir: c.dir, video: c.video, status, dur, ts: c.ts });

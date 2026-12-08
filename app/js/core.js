@@ -421,6 +421,8 @@ export class Core {
   _send(conn, obj) { conn.lastTx = Date.now(); return conn.channel.send(obj).catch(() => {}); }
   /** A piece of a call's voice (calls over Bluetooth): skipped rather than queued when the link is gone. */
   sendVoice(peerId, cid, bytes) { const c = this.conns.get(peerId); if (!c) return false; c.lastTx = Date.now(); c.channel.sendChunk('v:' + cid, bytes).catch(() => {}); return true; }
+  /** A piece of a call's video (calls over the internet by key), the same way. */
+  sendVideo(peerId, cid, bytes) { const c = this.conns.get(peerId); if (!c) return false; c.lastTx = Date.now(); c.channel.sendChunk('w:' + cid, bytes).catch(() => {}); return true; }
   sendTo(peerId, obj) { const c = this.conns.get(peerId); if (!c) return false; this._send(c, obj); return true; }
 
   // ------------------------------------------------------------------ pairing (adding a contact)
@@ -1072,7 +1074,8 @@ export class Core {
   }
 
   async _onChunk(conn, fid, bytes) {
-    if (fid.startsWith('v:')) { this.emit('voice', conn.peerId, fid.slice(2), bytes); return; }      // a call's voice over Bluetooth
+    if (fid.startsWith('v:')) { this.emit('voice', conn.peerId, fid.slice(2), bytes); return; }      // a call's voice over Bluetooth or the internet
+    if (fid.startsWith('w:')) { this.emit('video', conn.peerId, fid.slice(2), bytes); return; }      // its video over the internet
     const k = conn.peerId + '|' + fid, f = this.inFiles.get(k);
     if (!f) return;
     if (f.got + bytes.length > f.msg.file.size) { this._send(conn, { t: 'fcancel', id: fid, why: 'size' }); await this._failIncoming(k, f); return; }

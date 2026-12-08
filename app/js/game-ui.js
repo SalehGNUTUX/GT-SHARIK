@@ -44,7 +44,7 @@ const TX = {
     multi: 'للجميع', pair: 'لاثنين', size: 'الحجم', diff: 'الصعوبة', diffs: { easy: 'سهل', medium: 'متوسط', hard: 'صعب' }, seeds: n => `${n} بذور`,
     needUpdate: 'يحتاج إصداراً أحدث من «شارك» عند الطرف الآخر',
     alone: 'العب على هذا الجهاز', aloneHint: 'ضد الجهاز، أو مع شخص بجانبك تتبادلان الدور.', vsAi: 'ضد الجهاز', twoHere: 'شخصان هنا', level: 'المستوى',
-    beta: 'تجريبية', lookOf: { felt: 'القماش', frame: 'الإطار', clock: 'وقت كل ضربة', guide: 'مسارات الكرات' }, guideOn: 'ظاهرة', guideOff: 'مخفية (أصعب)', clockOpen: 'مفتوح', secs: n => `${n} ث`,
+    optsShow: 'الخيارات', optsHide: 'إخفاء الخيارات', beta: 'تجريبية', lookOf: { felt: 'القماش', frame: 'الإطار', clock: 'وقت كل ضربة', guide: 'مسارات الكرات' }, guideOn: 'ظاهرة', guideOff: 'مخفية (أصعب)', clockOpen: 'مفتوح', secs: n => `${n} ث`,
     felts: { green: 'أخضر البطولات', grass: 'أخضر عشبي', blue: 'أزرق', red: 'أحمر', wine: 'خمري', purple: 'بنفسجي', teal: 'فيروزي', tan: 'جملي', black: 'فحمي' },
     frames: { walnut: 'جوز داكن', oak: 'بلوط فاتح', mahogany: 'ماهوجني', black: 'أسود لامع', white: 'أبيض عصري' }, histTitle: 'سجل اللعب', histAll: 'سجل اللعب كله', histWith: n => `سجل اللعب مع «${n}»`, histNone: 'لم تُلعب أي جولة بعد.',
     histSum: (r, w, l, d) => `${r} جولة: فزت ${w}، خسرت ${l}، تعادل ${d}`, histW: n => `فوز ${n}`, histL: n => `خسارة ${n}`, histD: n => `تعادل ${n}`, histRounds: n => `${n} جولة`, histByGame: 'حسب اللعبة', histList: 'الجلسات بتاريخها', soundOff: 'إسكات أصوات اللعبة', soundOn: 'إعادة أصوات اللعبة', poolStyles: { us: 'كرات مرقّمة', uk: 'حمراء وصفراء' },
@@ -90,7 +90,7 @@ const TX = {
     multi: 'Everyone', pair: 'Two', size: 'Size', diff: 'Difficulty', diffs: { easy: 'Easy', medium: 'Medium', hard: 'Hard' }, seeds: n => `${n} seeds`,
     needUpdate: 'Needs a newer Sharik on their side',
     alone: 'Play on this device', aloneHint: 'Against the computer, or with someone next to you, taking turns.', vsAi: 'Computer', twoHere: 'Two here', level: 'Level',
-    beta: 'Beta', lookOf: { felt: 'Cloth', frame: 'Frame', clock: 'Time per shot', guide: 'Ball paths' }, guideOn: 'Shown', guideOff: 'Hidden (harder)', clockOpen: 'Open', secs: n => `${n} s`,
+    optsShow: 'Options', optsHide: 'Hide options', beta: 'Beta', lookOf: { felt: 'Cloth', frame: 'Frame', clock: 'Time per shot', guide: 'Ball paths' }, guideOn: 'Shown', guideOff: 'Hidden (harder)', clockOpen: 'Open', secs: n => `${n} s`,
     felts: { green: 'Tournament green', grass: 'Grass green', blue: 'Blue', red: 'Red', wine: 'Wine', purple: 'Purple', teal: 'Teal', tan: 'Camel', black: 'Charcoal' },
     frames: { walnut: 'Dark walnut', oak: 'Light oak', mahogany: 'Mahogany', black: 'Black gloss', white: 'Modern white' }, histTitle: 'Game history', histAll: 'All game history', histWith: n => `Game history with ${n}`, histNone: 'No round played yet.',
     histSum: (r, w, l, d) => `${r} rounds: won ${w}, lost ${l}, drawn ${d}`, histW: n => `${n} won`, histL: n => `${n} lost`, histD: n => `${n} drawn`, histRounds: n => n === 1 ? '1 round' : `${n} rounds`, histByGame: 'By game', histList: 'Sittings by date', soundOff: 'Mute game sounds', soundOn: 'Turn game sounds back on', poolStyles: { us: 'Numbered', uk: 'Reds & yellows' },
@@ -346,7 +346,19 @@ export function initGameUi(x) {
       h('button', { class: 'gmain', type: 'button', disabled: blocked, onclick: () => onPlay(g) }, gameIcon(g),
         h('span', { class: 'gt' }, h('b', {}, T_.names[g], BETA.has(g) ? h('em', { class: 'gtag beta', text: T_.beta }) : null, opts.group ? h('em', { class: 'gtag', text: MULTI.has(g) ? T_.multi : T_.pair }) : null),
           h('small', { text: blocked ? T_.needUpdate : T_.descs[g] }))),
-      optRow(g, opt, T_, opts.allowed), ...lookRows(g, opt, T_));
+      ...(LOOKS[g] ? fold(g, [optRow(g, opt, T_, opts.allowed), ...lookRows(g, opt, T_)], T_) : [optRow(g, opt, T_, opts.allowed)]));
+  }
+  // many choices (the table's look): folded, so the tile is as small as the others; a clear arrow opens and closes them
+  function fold(g, rows, T_) {
+    const box = h('div', { class: 'gmore', id: 'gmore-' + g, hidden: true }, rows);
+    const btn = h('button', { class: 'gfold', type: 'button', id: 'gfold-' + g, 'aria-expanded': 'false', 'aria-controls': 'gmore-' + g,
+      onclick: e => {
+        e.stopPropagation();
+        const open = box.hidden; box.hidden = !open;
+        btn.setAttribute('aria-expanded', String(open)); btn.classList.toggle('open', open);
+        btn.querySelector('span').textContent = open ? T_.optsHide : T_.optsShow;
+      } }, h('span', { text: T_.optsShow }), icon('chevronDown'));
+    return [btn, box];
   }
 
   function pick(id, dialog, closeDialog) {
@@ -463,7 +475,12 @@ export function initGameUi(x) {
       if (s.kind === 'group' && seat < 0 && !s.st.over) body.append(h('p', { class: 'gnote', text: T_.watching }));
       // never a null child: Element.append() would show it as the text "null" (as it did under the board)
       put(body, board(s), commBar(s));
-      if (!s.st.over) { if (seat >= 0 || s.kind === 'local') foot.append(h('button', { class: 'btn danger', id: 'gameresign', onclick: async () => { if (await ask(T_.confirmResign, { ok: T_.resign, danger: true }) && games.s === s) games.resign(); } }, icon('flag'), T_.resign)); }
+      // billiards: the winning (or losing) shot rolls first; the result shows once the balls have stopped
+      const hold = s.g === 'pool' && s.st.over && ui.pool && ui.pool.busy();
+      if (hold) {
+        const stEl = body.querySelector('#gamestatus'); if (stEl) { stEl.className = 'gstatus'; stEl.textContent = '…'; }
+        if (ui.poolHold !== s.gid + '/' + s.round) { ui.poolHold = s.gid + '/' + s.round; ui.pool.onIdle(() => { if (games.s === s) render(); }); }
+      } else if (!s.st.over) { if (seat >= 0 || s.kind === 'local') foot.append(h('button', { class: 'btn danger', id: 'gameresign', onclick: async () => { if (await ask(T_.confirmResign, { ok: T_.resign, danger: true }) && games.s === s) games.resign(); } }, icon('flag'), T_.resign)); }
       else {
         if (s.wantThem && !s.wantMe) body.append(h('p', { class: 'gnote', text: T_.theyWant(name(s.peer)) }));
         foot.append(h('button', { class: 'btn', id: 'gameleave', onclick: () => games.leave() }, icon('leave'), T_.leave), againButton(s, 'gameagain'));

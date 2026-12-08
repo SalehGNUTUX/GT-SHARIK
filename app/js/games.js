@@ -256,9 +256,37 @@ export class Games {
       return;
     }
     // never instant: it looks like thinking; at billiards, not before the last shot has rolled to a stop on screen
-    const least = s.g === 'pool' && s.st.last ? s.st.last.ms + 900 : 500;
-    const wait = mv => setTimeout(() => done(mv), Math.max(0, least - (Date.now() - started)));
+    const least = s.g === 'pool' ? (s.st.last ? s.st.last.ms : 0) + 1100 + Math.random() * 700 : 500;
+    const live = () => this.s === s && seq === this.aiSeq && s.round + ':' + s.st.n === key;
+    const wait = mv => setTimeout(() => { if (!live()) return; if (s.g === 'pool' && mv) this._aiCue(s, mv, live, () => done(mv)); else done(mv); }, Math.max(0, least - (Date.now() - started)));
     this._think(s.g, s.st, s.ai).then(wait, () => done(null));
+  }
+
+  /**
+   * Billiards against the computer: its cue is seen as a person's would be. It turns towards the shot, settles,
+   * pulls back as hard as the shot needs, holds a moment, then strikes (shown through the same 'aim' as a player's).
+   */
+  _aiCue(s, mv, live, shoot) {
+    const l = Math.hypot(mv.dx, mv.dy) || 1, tx = mv.dx / l, ty = mv.dy / l;
+    const a1 = Math.atan2(ty, tx), off = (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.6), a0 = a1 + off;
+    const T1 = 900 + Math.random() * 700, T2 = 350 + Math.random() * 450, T3 = 550 + mv.p * 6 + Math.random() * 300, T4 = 250 + Math.random() * 300, T5 = 110;
+    const total = T1 + T2 + T3 + T4 + T5, t0 = Date.now(), ease = t => t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+    const base = { n: s.st.n, call: Number.isInteger(mv.call) ? mv.call : -1 };
+    if (Number.isFinite(mv.cx)) { base.px = Math.round(mv.cx); base.py = Math.round(mv.cy); }
+    const tick = () => {
+      if (!live()) return;
+      const t = Date.now() - t0;
+      let a = a1, p = 0;
+      if (t < T1) a = a0 + (a1 - a0) * ease(t / T1) + Math.sin(t / 140) * 0.02 * (1 - t / T1);       // turning, a hand's small tremble
+      else if (t < T1 + T2) a = a1 + Math.sin((t - T1) / 90) * 0.004;                               // settling on the line
+      else if (t < T1 + T2 + T3) p = mv.p * ease((t - T1 - T2) / T3);                               // pulling back
+      else if (t < T1 + T2 + T3 + T4) p = mv.p;                                                     // holding
+      else p = mv.p * Math.max(0, 1 - (t - T1 - T2 - T3 - T4) / T5);                                // the strike
+      this.emit('aim', { ...base, x: Math.round(Math.cos(a) * 1e4) / 1e4, y: Math.round(Math.sin(a) * 1e4) / 1e4, p: Math.round(p) });
+      if (t >= total) { shoot(); return; }
+      setTimeout(tick, 33);
+    };
+    tick();
   }
 
   /** The computer's move, worked out in a background worker (the screen never freezes), or here if there is none. */

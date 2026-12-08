@@ -46,16 +46,22 @@ async function shoot(p, frac = 0.55) {
     await A.page.click('#playalone'); await A.page.waitForSelector('#ailevel');
     await A.page.locator('#ailevel button', { hasText: 'محترف' }).click();
     check('a billiards tile, no longer marked beta', !(await A.page.textContent('#gpick-pool')).includes('تجريبية'));
+    check('the tile keeps its choices folded, like the other tiles', await A.page.isHidden('#gmore-pool') && (await A.page.getAttribute('#gfold-pool', 'aria-expanded')) === 'false');
+    await A.page.click('#gfold-pool');
+    check('the arrow opens them', await A.page.isVisible('#gmore-pool .glook') && (await A.page.getAttribute('#gfold-pool', 'aria-expanded')) === 'true');
     check('the tile offers cloth, frame, the shot clock and the ball paths', (await A.page.$$('#gpick-pool .glook')).length === 4 && (await A.page.$$('#gpick-pool .glook .sw')).length === 14);
     await A.page.click('#gpick-pool .glook .sw[title="أخضر عشبي"]'); await A.page.click('#gpick-pool .glook .sw[title="بلوط فاتح"]');
     await A.page.locator('#gpick-pool .glook .gopt', { hasText: '60 ث' }).click();
     await A.page.locator('#gpick-pool .glook .gopt', { hasText: 'مخفية' }).click();
+    await A.page.click('#gfold-pool');
+    check('and closes them again', await A.page.isHidden('#gmore-pool'));
     await A.page.click('#ginfo-pool');
     await A.page.waitForSelector('#ginfo li');
     check('its info sheet: the rules and four levels', (await A.page.textContent('#ginfo')).includes('السوداء') && (await A.page.$$('#ginfo .glv li')).length === 4);
     await A.page.click('#ginfoclose');
     await A.page.click('#gpick-pool .gmain');
     check('the game started', await waitFor(async () => (await G(A.page))?.step === 'playing'));
+    await A.page.evaluate(() => { window.__aiAims = []; window.__sharik.games.on('aim', o => window.__aiAims.push(o.p)); });
     check('the chosen look, two shots and the clock are in the game', await A.page.evaluate(() => { const o = window.__sharik.games.s.st; return o.felt === 'grass' && o.frame === 'oak' && o.two === 1 && o.clock === 60 && o.guide === 'off'; }));
     check('the clock counts down on my card', await waitFor(() => A.page.locator('.pchip.turn .pclock').count().then(n => n > 0), 4000));
     await A.page.waitForSelector('.poolcv'); await sleep(600);
@@ -116,6 +122,11 @@ async function shoot(p, frac = 0.55) {
         check('the explanations can be switched off, on this device', await A.page.evaluate(() => localStorage.getItem('sharik.poolTips') === 'off') && (await A.page.$('#poolfoul[hidden]')) && !!(await A.page.$('#pooltips.off')));
         await A.page.click('#pooltips');
         check('and back on with the ⓘ button', await A.page.evaluate(() => localStorage.getItem('sharik.poolTips') === 'on'));
+        // now the computer's turn (two shots): its cue is seen turning, pulled back, then striking, at a person's pace
+        const t0 = Date.now();
+        check('the computer\'s cue is seen moving before its shot', await waitFor(() => A.page.evaluate(() => { const p = window.__aiAims; return p.length > 30 && Math.max(...p) > 0 && p[p.length - 1] === 0; }), 20000), String(await A.page.evaluate(() => window.__aiAims.length)));
+        await A.page.screenshot({ path: path.join(OUT, 'pool-ai-cue.png') });
+        check('and it does not shoot at once', Date.now() - t0 > 1500 || (await A.page.evaluate(() => window.__aiAims.length)) > 40);
       }
       // the clock: left alone, my turn runs out and counts as a foul
       await waitFor(async () => { const s = await G(A.page); return s.st.over || (s.mine && !(await A.page.$('.poolctl.off')) && !(await A.page.$('#poolwrap[data-busy="1"]'))); }, 90000);
@@ -175,7 +186,7 @@ async function shoot(p, frac = 0.55) {
     await Promise.all([A.page.waitForSelector('#paircode', { timeout: 20000 }), B.page.waitForSelector('#paircode', { timeout: 20000 })]);
     await A.page.click('#pairok'); await B.page.click('#pairok');
     await A.page.waitForSelector('#gamebtn'); await B.page.waitForSelector('.head');
-    await A.page.click('#gamebtn'); await A.page.locator('#gpick-pool .glook .gopt', { hasText: 'مفتوح' }).click(); await A.page.locator('#gpick-pool .glook .gopt', { hasText: 'ظاهرة' }).click(); await A.page.click('#gpick-pool .gmain');
+    await A.page.click('#gamebtn'); await A.page.click('#gfold-pool'); await A.page.locator('#gpick-pool .glook .gopt', { hasText: 'مفتوح' }).click(); await A.page.locator('#gpick-pool .glook .gopt', { hasText: 'ظاهرة' }).click(); await A.page.click('#gpick-pool .gmain');
     await B.page.waitForSelector('#gameaccept', { timeout: 15000 }); await B.page.click('#gameaccept');
     check('the game started on both', await waitFor(async () => (await G(A.page))?.step === 'playing' && (await G(B.page))?.step === 'playing'));
     let same = true, played = 0;

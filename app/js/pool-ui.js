@@ -333,9 +333,10 @@ export function poolView(env) {
     if (!live && g && st && !st.over && !v.anim && g.n === st.n && st.turn !== env.mySeat()) {
       const gx = cue && !cue.in ? cue.x : null, gy = cue && !cue.in ? cue.y : null;
       if (gx != null) {
-        c.save(); c.globalAlpha = 0.42;
+        c.save(); c.globalAlpha = 0.35;
         c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 3; c.setLineDash([14, 12]);
         c.beginPath(); c.moveTo(gx + g.x * R, gy + g.y * R); c.lineTo(gx + g.x * 700, gy + g.y * 700); c.stroke(); c.setLineDash([]);
+        c.globalAlpha = 0.9;
         drawCue(c, gx, gy, g.x, g.y, 20 + g.p * 3.2);
         if (g.call >= 0 && g.call < AIM.length) { const P = AIM[g.call]; c.strokeStyle = '#fbbf24'; c.lineWidth = 8; c.beginPath(); c.arc(P.x, P.y, 62, 0, Math.PI * 2); c.stroke(); }
         c.restore();
@@ -349,7 +350,7 @@ export function poolView(env) {
     const job = v.queue.shift();
     if (job.m.timeout) {                     // the time ran out: nothing moves, only the turn and the notice
       v.shown = job.to; afterShot(job.to);
-      if (v.queue.length) runQueue(); else { resetAim(); redraw(); }
+      if (v.queue.length) runQueue(); else { resetAim(); redraw(); idle(); }
       return;
     }
     const r = simulate(job.from, shotOf(job.m), true);
@@ -364,7 +365,7 @@ export function poolView(env) {
       if (fi < r.frames.length - 1) { requestAnimationFrame(step); return; }
       v.anim = null; v.shown = job.to;
       afterShot(job.to);
-      if (v.queue.length) runQueue(); else { resetAim(); redraw(); }
+      if (v.queue.length) runQueue(); else { resetAim(); redraw(); idle(); }
     };
     requestAnimationFrame(step);
   }
@@ -606,8 +607,16 @@ export function poolView(env) {
     if (left === 0 && !v.clockSent && env.canPlay()) { v.clockSent = true; v.power = 0; drag = null; env.play({ timeout: 1 }); }
   }, 100);
 
+  // waiting for the balls to stop (the end of a round is told only once its last shot has been seen)
+  let idlers = [];
+  const idle = () => { const f = idlers; idlers = []; f.forEach(fn => { try { fn(); } catch (e) {} }); };
+
   return {
     el,
+    /** A shot still rolling on screen (or waiting its turn to roll). */
+    busy: () => !!(v.anim || v.queue.length),
+    /** fn once nothing rolls any more. */
+    onIdle(fn) { if (!v.anim && !v.queue.length) fn(); else idlers.push(fn); },
     /** The other player's aim, as they move it (see aimSoon); drawn faded on this side. */
     ghost(o) {
       const st = v.s && v.s.st;

@@ -126,6 +126,17 @@ const SET = '#me > button:first-child';
     const fst = await B.page.waitForFunction(async () => { const core = window.__sharik.core, ms = await window.__sharik.S.messages.chat([...core.contacts.keys()][0]);
       return ms.some(m => m.file && m.file.name === 'big.bin' && m.file.size === 2 * 1024 * 1024 && ['unread', 'read'].includes(m.state)); }, null, { timeout: 60000, polling: 500 }).then(() => true, () => false);
     check('a 2 MB file goes through', fst);
+    // the speed of a big file over the link (here the two are on one computer: this measures the app's own cost)
+    {
+      const t0 = Date.now();
+      await S(A, async () => { const core = window.__sharik.core, c = [...core.contacts.values()][0];
+        await core.sendFile(c.id, new File([new Uint8Array(40 * 1024 * 1024).fill(7)], 'speed.bin'), 'file', 'speed.bin'); });
+      // done when the sender has the receiver's word that every byte arrived
+      const ok = await A.page.waitForFunction(async () => { const core = window.__sharik.core, ms = await window.__sharik.S.messages.chat([...core.contacts.keys()][0]);
+        return ms.some(m => m.file && m.file.name === 'speed.bin' && ['delivered', 'read'].includes(m.state)); }, null, { timeout: 180000, polling: 250 }).then(() => true, () => false);
+      const sec = (Date.now() - t0) / 1000;
+      check('a 40 MB file goes through, fast (' + (40 / sec).toFixed(1) + ' MB/s)', ok && 40 / sec > 4, sec.toFixed(1) + ' s');
+    }
     await A.page.screenshot({ path: path.join(OUT, 'ir-chat.png') });
     // B turns it off: the link is cut; on again: the two find each other by themselves
     await S(B, () => window.__sharik.core.setIroh(false));
@@ -134,12 +145,35 @@ const SET = '#me > button:first-child';
     await S(B, () => window.__sharik.core.setIroh(true));
     const back = await A.page.waitForFunction(() => window.__sharik.core.conns.size === 1, null, { timeout: 70000 }).then(() => true, () => false);
     check('on again: the two find each other again by themselves', back);
-    // a call over the internet: voice through the channel
-    const call = await S(A, async () => { const c = [...window.__sharik.core.contacts.values()][0]; return window.__sharik.calls ? window.__sharik.calls.start(c.id, true) : 'no calls'; });
-    if (call !== 'no calls') {
-      const relay = await S(A, () => window.__sharik.calls.call && window.__sharik.calls.call.relay && !window.__sharik.calls.call.video);
-      check('a call over the internet goes by voice through the encrypted channel', relay, String(call));
-      await S(A, () => window.__sharik.calls.hangup && window.__sharik.calls.hangup());
+    // a call over the internet: voice and video through the encrypted channel (no WebRTC, no STUN/TURN)
+    const call = await S(A, async () => { const c = [...window.__sharik.core.contacts.values()][0]; return window.__sharik.calls.start(c.id, true); });
+    check('a video call over the internet starts through the channel', (await S(A, () => { const c = window.__sharik.calls.call; return !!(c && c.relay && c.video); })), String(call));
+    const rang = await B.page.waitForSelector('#callacceptvideo', { timeout: 20000 }).then(() => true, () => false);
+    check('it rings on the other side as a video call', rang);
+    if (rang) {
+      await B.page.click('#callacceptvideo');
+      const live = await A.page.waitForFunction(() => { const c = window.__sharik.calls.call; return c && c.step === 'live' && c.remoteCam; }, null, { timeout: 30000 }).then(() => true, () => false);
+      const liveB = await B.page.waitForFunction(() => { const c = window.__sharik.calls.call; return c && c.step === 'live' && c.remoteCam; }, null, { timeout: 30000 }).then(() => true, () => false);
+      check('pictures arrive both ways', live && liveB, JSON.stringify(await S(A, () => { const c = window.__sharik.calls.call; return c && { step: c.step, cam: c.cam, peerCam: c.peerCam, pic: c.picture }; })));
+      await sleep(2500);
+      // the picture shown is the other camera's (the fake camera draws a moving, coloured picture), not empty
+      const px = await S(A, () => new Promise(res => { const v = document.querySelector('#call video.remote'); if (!v || !v.videoWidth) return res(null);
+        const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; const x = c.getContext('2d'); x.drawImage(v, 0, 0);
+        const d = x.getImageData(0, 0, c.width, c.height).data; let sum = 0; for (let i = 0; i < d.length; i += 4 * 97) sum += d[i] + d[i + 1] + d[i + 2]; res({ w: c.width, h: c.height, sum }); }));
+      check('the other camera is seen on this screen', !!px && px.w >= 160 && px.sum > 1000, JSON.stringify(px));
+      await A.page.screenshot({ path: path.join(OUT, 'ir-video.png') });
+      // the camera off on B: A shows B's photo instead
+      await B.page.click('#callcam');
+      const off = await A.page.waitForFunction(() => { const c = window.__sharik.calls.call; return c && !c.remoteCam; }, null, { timeout: 10000 }).then(() => true, () => false);
+      check('the camera off on one side: the other shows the photo', off);
+      await B.page.click('#callcam');
+      const on = await A.page.waitForFunction(() => { const c = window.__sharik.calls.call; return c && c.remoteCam; }, null, { timeout: 15000 }).then(() => true, () => false);
+      check('and back on: the picture returns', on);
+      // only the person in the call can send pictures into it: a piece for another call is ignored
+      const forged = await S(A, () => { const c = window.__sharik.calls.call, before = c.picture; window.__sharik.core.emit('video', 'f'.repeat(32), c.cid, new Uint8Array([1, 0, 0, 0, 9, 0, 0, 0, 0, 1, 2, 3])); return c.picture === before; });
+      check('pieces from anyone else are ignored', forged);
+      await S(A, () => window.__sharik.calls.hangup());
+      check('the call ends on both sides', await B.page.waitForFunction(() => !window.__sharik.calls.call, null, { timeout: 10000 }).then(() => true, () => false));
     }
     // the setting and the key are kept after a restart
     await quit(B);
