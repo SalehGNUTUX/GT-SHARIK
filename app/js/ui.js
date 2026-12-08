@@ -1537,7 +1537,9 @@ const SECTION_BODY = {
         h('p', { class: 'hint' }, icon('shield'), t('vpnPrivacy')));
     };
     drawIr(); draw(); drawCommon();
-    return [[h('p', { class: 'hint' }, icon('globe'), t('remoteText')), common, ibox, box]];
+    // the virtual network is for those who have one already: folded away, open by itself when it is on
+    const adv = h('details', { class: 'vpnadv', id: 'vpnadv', ...(core.overlay ? { open: true } : {}) }, h('summary', { text: t('vpnAdvanced') }), box);
+    return [[h('p', { class: 'hint' }, icon('globe'), t('remoteText')), common, ibox, adv]];
   },
 
   files() {

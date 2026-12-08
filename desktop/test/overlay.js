@@ -83,10 +83,12 @@ const SET = '#me > button:first-child';   // the settings (my picture)
     check('nobody is seen nearby (no home network here)', (await S(A, () => window.__sharik.core.nearby.size)) === 0);
     const settings = async (d, key) => { await d.page.click(SET); await d.page.click(`.tile[data-sec="${key}"]`); };
     await settings(A, 'remote');
-    await A.page.waitForSelector('#vpnon');
+    await A.page.waitForSelector('#vpnon', { state: 'attached' });
     await A.page.screenshot({ path: path.join(OUT, 'vpn-off.png') });
+    check('the virtual network is folded away under "advanced" while off', !(await A.page.isVisible('#vpnon')));
+    await A.page.click('#vpnadv > summary');
     await A.page.click('#vpnon'); await A.page.waitForSelector('#vpnopen');
-    await settings(B, 'remote'); await B.page.click('#vpnon'); await B.page.waitForSelector('#vpnopen');
+    await settings(B, 'remote'); await B.page.click('#vpnadv > summary'); await B.page.click('#vpnon'); await B.page.waitForSelector('#vpnopen');
     const bAddr = await B.page.$$eval('.vpnaddr', l => l.map(x => x.textContent));
     check('B shows its addresses on the virtual network', bAddr.some(x => x.startsWith('100.64.0.')) && bAddr.some(x => x.startsWith('[200:1::1]')), JSON.stringify(bAddr));
     const bPort = await S(B, () => window.__sharik.core.port);
