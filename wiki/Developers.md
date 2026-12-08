@@ -22,6 +22,9 @@ desktop/      غلاف Electron
   build-global.js   إعداد بناء النسخة الشاملة
 android/      غلاف أندرويد (Kotlin + WebView)
   LanNet.kt · Engine.kt · Updater.kt · …
+  IrohPort.kt                 واجهة الإنترنت بالمفتاح
+  src/global/…/IrohLink.kt    تنفيذها بمكتبة iroh (الشاملة وحدها)
+  src/local/…/IrohProvider.kt لا شيء (المحلية: لا iroh في التطبيق)
 web/          أداة المتصفح لمشاركة الملفات (PeerJS)، منفصلة
 index.html + site/   صفحة المشروع
 tools/make_sounds.py توليد الرنات
@@ -52,7 +55,7 @@ tools/make_sounds.py توليد الرنات
 | عنوان IPv4 محلي | شبكة البيت |
 | `bt:<MAC>` | البلوتوث (أندرويد) |
 | عنوان شبكة افتراضية | الشبكة الافتراضية (الشاملة) |
-| `ir:<64 hex>` | الإنترنت بالمفتاح (الشاملة، الحاسوب) |
+| `ir:<64 hex>` | الإنترنت بالمفتاح (الشاملة) |
 
 ## البناء
 

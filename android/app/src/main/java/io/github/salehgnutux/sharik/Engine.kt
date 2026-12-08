@@ -158,6 +158,7 @@ object Engine {
             main.post { proxy?.postMessage(ev.toString()) }
         }
         bt = BtNet(a, net)
+        net.iroh = IrohProvider.create(a, net)
         downloads = Downloads(a)
         ringer = Ringer(a)
         holdWifi()
@@ -363,6 +364,13 @@ object Engine {
                 "addresses" -> answer(id, JSONArray(net.addresses()))
                 "overlay" -> answer(id, net.overlayInfo())
                 "setOverlay" -> answer(id, net.setOverlay(a.optBoolean(0)))
+                "iroh" -> answer(id, net.irohInfo())
+                "setIroh" -> { val on = a.optBoolean(0); io.execute { call(id) { net.setIroh(on) } } }
+                "irohAllow" -> {
+                    val keys = a.optJSONArray(0) ?: JSONArray()
+                    net.irohAllow((0 until minOf(keys.length(), 2000)).map { keys.optString(it) }, a.optLong(1, 0L)); answer(id, null)
+                }
+                "irohRenew" -> io.execute { call(id) { net.irohRenew() } }
                 "btStatus" -> answer(id, BtNet.status(app))
                 "btBonded" -> io.execute { call(id) { bt?.bonded() ?: JSONArray() } }
                 "btFind" -> { val act = activity ?: return fail(id, "no window"); act.btFind { mac, why -> if (mac != null) answer(id, JSONObject().put("mac", mac).put("name", why ?: mac)) else answer(id, JSONObject().put("error", why ?: "failed")) } }

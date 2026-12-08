@@ -1,0 +1,20 @@
+package io.github.salehgnutux.sharik
+
+/**
+ * Contact over the internet by key (iroh), the global edition only. The local edition is built with
+ * src/local (no iroh at all: IrohProvider gives null); the global one with src/global (IrohLink).
+ * Like desktop/iroh.js: it only carries bytes. The handshake, the code and the encryption stay in app/js.
+ */
+interface IrohPort {
+    /** Turns it on (the key is kept in the app's private files); answers this device's key. */
+    fun start(): String
+    fun stop()
+    /** This device's key, or null while off. */
+    fun id(): String?
+    /** Forgets the key: contacts must add this device again (or learn the new key at home). */
+    fun renew(): String?
+    /** The contacts' keys (the only devices let in) and until when anyone may add this device. */
+    fun allow(keys: List<String>, openUntil: Long)
+    /** Calls a key; answers the LanNet id of the new stream. */
+    fun connect(peer: String): Int
+}

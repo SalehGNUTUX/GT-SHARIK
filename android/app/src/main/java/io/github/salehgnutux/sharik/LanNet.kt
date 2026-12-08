@@ -76,6 +76,9 @@ class LanNet(private val events: (JSONObject) -> Unit) {
     var port = 0; private set
     /** Virtual networks allowed: turned on by the person, and never in the local edition. */
     @Volatile var overlay = false; private set
+    /** Contact over the internet by key (IrohLink, global edition only; null in the local edition). Off until turned on. */
+    var iroh: IrohPort? = null
+    @Volatile private var irohOn = false
 
     private var disc: MulticastSocket? = null
     @Volatile private var info: JSONObject? = null
@@ -105,6 +108,11 @@ class LanNet(private val events: (JSONObject) -> Unit) {
     }
 
     fun connect(host: String, port: Int): JSONObject {
+        if (host.startsWith("ir:")) {
+            val ir = iroh
+            if (ir == null || !irohOn) throw IOException("internet off")
+            return JSONObject().put("id", ir.connect(host.substring(3))).put("remote", host)
+        }
         val vpn = !isPrivate(host)
         if (vpn && !(overlay && isOverlay(host))) throw IOException("not a local address")
         if (conns.size >= MAX_SOCKETS) throw IOException("too many connections")
@@ -213,6 +221,29 @@ class LanNet(private val events: (JSONObject) -> Unit) {
         return overlay
     }
 
+    // ------------------------------------------------------------------ the internet, by key (iroh)
+
+    /** On or off (the global edition only); answers { on, id }: id is what to give the other person. */
+    @Synchronized
+    fun setIroh(on: Boolean): JSONObject {
+        val ir = iroh
+        if (ir != null && GLOBAL) {
+            if (on) irohOn = runCatching { ir.start(); true }.getOrElse { runCatching { ir.stop() }; false }
+            else { irohOn = false; ir.stop() }
+        }
+        return irohInfo()
+    }
+
+    fun irohInfo(): JSONObject {
+        val id = if (irohOn) iroh?.id() else null
+        return JSONObject().put("on", id != null).put("id", id ?: JSONObject.NULL)
+    }
+
+    fun irohAllow(keys: List<String>, openUntil: Long) { iroh?.allow(keys, openUntil) }
+
+    @Synchronized
+    fun irohRenew(): JSONObject { iroh?.let { if (irohOn) it.renew() } ; return irohInfo() }
+
     /** This device on the virtual networks: what to give the other person. */
     fun overlayInfo(): JSONObject {
         val addrs = org.json.JSONArray()
@@ -305,6 +336,7 @@ class LanNet(private val events: (JSONObject) -> Unit) {
 
     fun stop() {
         stopped = true
+        runCatching { iroh?.stop() }
         announcer?.interrupt()
         runCatching { disc?.close() }
         runCatching { server?.close() }

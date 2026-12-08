@@ -45,6 +45,11 @@
       addresses: function () { return call('addresses'); },
       overlay: function () { return call('overlay'); },
       setOverlay: function (on) { return call('setOverlay', !!on); },
+      // the internet by key (iroh, global edition): { on, id }
+      iroh: function () { return call('iroh'); },
+      setIroh: function (on) { return call('setIroh', !!on); },
+      irohAllow: function (keys, until) { return call('irohAllow', Array.isArray(keys) ? keys.slice(0, 2000).map(String) : [], Number(until) || 0); },
+      irohRenew: function () { return call('irohRenew'); },
       onData: function (f) { L.data.push(f); },
       onConnection: function (f) { L.conn.push(f); },
       onClosed: function (f) { L.closed.push(f); },

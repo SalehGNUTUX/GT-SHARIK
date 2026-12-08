@@ -3,6 +3,10 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+// The edition: 'local' (the home network only, always) or 'global' (gradle -Pedition=global).
+// Only the global edition carries iroh (contact over the internet by key); the local one has no trace of it.
+def global = project.findProperty('edition') == 'global'
+
 // Release signing from keystore.properties (git-ignored); without it the release build is unsigned.
 def ks = new Properties()
 def ksFile = rootProject.file('keystore.properties')
@@ -19,7 +23,9 @@ android {
         versionCode 17
         versionName '1.4.0'
         // the edition: 'local' (the home network only, always) or 'global' (gradle -Pedition=global)
-        buildConfigField 'String', 'EDITION', '"' + (project.findProperty('edition') == 'global' ? 'global' : 'local') + '"'
+        buildConfigField 'String', 'EDITION', '"' + (global ? 'global' : 'local') + '"'
+        // the phones' processors only (iroh ships x86 too, for emulators): keeps the APK small
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
 
     signingConfigs {
@@ -43,7 +49,15 @@ android {
     buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = '17' }
-    sourceSets { main { assets.srcDirs += "$buildDir/generated/sharik-assets" } }
+    sourceSets { main {
+        assets.srcDirs += "$buildDir/generated/sharik-assets"
+        java.srcDirs += (global ? 'src/global/java' : 'src/local/java')
+    } }
+    packaging {
+        jniLibs { useLegacyPackaging true }   // compressed in the APK: a smaller download
+        // iroh's JVM jar carries its desktop libraries (Windows, macOS, Linux) for JNA: not for a phone
+        resources { excludes += ['win32-*/**', 'darwin-*/**', 'linux-*/**', 'com/sun/jna/*/**'] }
+    }
 }
 
 // The interface is the shared ../../app folder, copied in at build time (one source for every platform).
@@ -58,4 +72,5 @@ dependencies {
     implementation 'androidx.core:core-ktx:1.12.0'
     implementation 'androidx.activity:activity-ktx:1.8.0'
     implementation 'androidx.webkit:webkit:1.9.0'
+    if (global) implementation 'computer.iroh:iroh-android:1.2.0'
 }
