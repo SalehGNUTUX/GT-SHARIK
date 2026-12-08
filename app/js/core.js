@@ -30,7 +30,11 @@ const PORT = 53530;
 const VPN_EVERY = 15000;
 // adding by address: this device accepts it only for a short while after its owner asked for it
 const ADDR_OPEN = 120000;
+// the internet by key (iroh, global edition): a contact away from home, reached through its key
+const IR_EVERY = 20000;
+const IR_RE = /^[0-9a-f]{64}$/;
 const isBt = h => typeof h === 'string' && h.startsWith('bt:');
+const isIr = h => typeof h === 'string' && h.startsWith('ir:');
 /** An address of a virtual network (Tailscale 100.64.0.0/10, fc00::/7, Yggdrasil 200::/7); the native side checks it again. */
 export function isOverlay(ip) {
   ip = String(ip || '').replace(/^::ffff:/, '');
@@ -42,10 +46,13 @@ export function isOverlay(ip) {
   return (first >= 0xfc00 && first <= 0xfdff) || (first >= 0x0200 && first <= 0x03ff);
 }
 const isVpn = h => typeof h === 'string' && isOverlay(h);
-/** Where a contact was last reached: its Wi-Fi address, its Bluetooth one, or its virtual network one (each kept apart). */
-function setAddr(c, remote) { if (isBt(remote)) c.bt = remote.slice(3); else if (isVpn(remote)) c.vpn = remote; else c.host = remote; }
-/** A link's kind, for keeping the better of two: the home network, then a virtual network, then Bluetooth. */
-const rank = conn => conn.bt ? 0 : conn.vpn ? 1 : 2;
+/** Where a contact was last reached: its Wi-Fi address, its Bluetooth one, its virtual network one, its key (each kept apart). */
+function setAddr(c, remote) {
+  if (isBt(remote)) c.bt = remote.slice(3); else if (isIr(remote)) c.ir = remote.slice(3); else if (isVpn(remote)) c.vpn = remote; else c.host = remote;
+}
+/** A link's kind, for keeping the better of two: the home network, a virtual network, the internet, then Bluetooth. */
+const rank = conn => conn.bt ? 0 : conn.ir ? 1 : conn.vpn ? 2 : 3;
+const far = conn => !!(conn.bt || conn.vpn || conn.ir);
 
 export class Core {
   constructor(native) {
@@ -66,6 +73,7 @@ export class Core {
     this.lastPost = new Map();     // `${gid}|${member}` → when their last message arrived (the "slow" limit)
     this.overlay = false;          // virtual networks on (global edition, the person's choice)
     this.addrOpenUntil = 0;        // until when someone may add this device by its address
+    this.iroh = null;              // the internet by key on: this device's key (global edition, the person's choice)
   }
 
   on(ev, fn) { (this.handlers[ev] ||= []).push(fn); }
@@ -97,6 +105,7 @@ export class Core {
     this.native.discovery.onPeer(p => this._discovered(p));
     this.port = await n.listen();
     if (this.info.edition === 'global' && n.setOverlay && (await S.kv.get('overlay'))) this.overlay = !!(await n.setOverlay(true).catch(() => false));
+    if (this.info.edition === 'global' && n.setIroh && (await S.kv.get('iroh'))) { this.iroh = ((await n.setIroh(true).catch(() => null)) || {}).id || null; this._irohAllow(); }
     setInterval(() => this._tick(), 5000);
     if (this.profile) this.goOnline();
   }
@@ -124,22 +133,25 @@ export class Core {
     const c = this.contacts.get(p.id);
     if (c && (c.host !== p.host || c.port !== p.port)) { c.host = p.host; c.port = p.port; S.contacts.put(c); }
     if (!was) this.emit('nearby');
-    if (c && (!this.conns.has(p.id) || this.conns.get(p.id).bt || this.conns.get(p.id).vpn)) this._maybeConnect(c);
+    if (c && (!this.conns.has(p.id) || far(this.conns.get(p.id)))) this._maybeConnect(c);
   }
 
   _maybeConnect(c) {
     const on = this.conns.get(c.id);
     if (this.connecting.has(c.id)) return;
     const near = this.nearby.get(c.id)?.port;
-    // away from home: through the virtual network, if both are on one (no answer from the other's home network)
-    if (this.overlay && c.vpn && !near && (!on || on.bt)) {
-      const k = 'vpn|' + c.id, wait = this.myId < c.id ? VPN_EVERY : 2 * VPN_EVERY;
-      if (Date.now() - (this.lastTry.get(k) || 0) < wait) return;
-      this.lastTry.set(k, Date.now());
-      this.connect(c.id, c.vpn, c.vport || PORT, false).catch(() => {});
-      return;
+    // away from home: through the virtual network, if both are on one, or the internet by key (the one
+    // tried longest ago first); a link over Bluetooth or the internet is replaced by a better one when it answers
+    if (!near) {
+      const ways = [];
+      if (this.overlay && c.vpn && (!on || rank(on) < 2)) ways.push(['vpn|' + c.id, VPN_EVERY, () => this.connect(c.id, c.vpn, c.vport || PORT, false)]);
+      if (this.iroh && c.ir && (!on || rank(on) < 1)) ways.push(['ir|' + c.id, IR_EVERY, () => this.connect(c.id, 'ir:' + c.ir, 0, false)]);
+      const now = Date.now(), due = ways.filter(([k, every]) => now - (this.lastTry.get(k) || 0) >= (this.myId < c.id ? every : 2 * every))
+        .sort((a, b) => (this.lastTry.get(a[0]) || 0) - (this.lastTry.get(b[0]) || 0));
+      if (due.length) { this.lastTry.set(due[0][0], now); due[0][2]().catch(() => {}); }
+      if (ways.length) return;
     }
-    if (!c.host || !c.port || (on && !((on.bt || on.vpn) && near))) return;
+    if (!c.host || !c.port || (on && !(far(on) && near))) return;
     // the device with the smaller id calls first; the other one waits a little, then calls too
     const last = this.lastTry.get(c.id) || 0;
     const wait = this.myId < c.id ? 4000 : 9000;
@@ -211,8 +223,59 @@ export class Core {
     return this.connect(null, host, port, true);
   }
 
-  /** Lets someone add this device by its address, for two minutes (0: stop now). */
-  openByAddress(on = true) { this.addrOpenUntil = on ? Date.now() + ADDR_OPEN : 0; this.emit('addr-open', this.addrOpenUntil); return this.addrOpenUntil; }
+  /** Adds a device by its key on the internet (global edition). Its owner must have opened "let me be added" first. */
+  pairByKey(key) {
+    const k = String(key || '').toLowerCase().match(/[0-9a-f]{64}/);
+    if (!k) return Promise.reject(new Error('bad address'));
+    if (!this.iroh) return Promise.reject(new Error('internet off'));
+    if (k[0] === this.iroh) return Promise.reject(new Error('bad address'));
+    return this.connect(null, 'ir:' + k[0], 0, true);
+  }
+
+  /** Lets someone add this device by its address or key, for two minutes (0: stop now). */
+  openByAddress(on = true) {
+    this.addrOpenUntil = on ? Date.now() + ADDR_OPEN : 0;
+    this._irohAllow();
+    this.emit('addr-open', this.addrOpenUntil);
+    return this.addrOpenUntil;
+  }
+
+  /** The contacts added with the code (and linked otherwise) learn this device's key, or that it is gone. */
+  _tellKey() { for (const conn of this.conns.values()) if (!conn.ir && this.isDirect(conn.peerId)) this._send(conn, { t: 'ir', key: this.iroh || '' }); }
+
+  /** Tells the native side whose keys to let in: the contacts', and anyone's while adding is open. */
+  _irohAllow() {
+    const n = this.native.net;
+    if (!this.iroh || !n.irohAllow) return;
+    n.irohAllow([...this.contacts.values()].filter(c => c.ir && c.via !== 'group').map(c => c.ir), this.addrOpenUntil).catch(() => {});
+  }
+
+  /** The internet by key on or off (global edition): answers this device's key, or null when off. */
+  async setIroh(on) {
+    const n = this.native.net;
+    if (this.info.edition !== 'global' || !n.setIroh) return null;
+    const r = (await n.setIroh(!!on).catch(() => null)) || {};
+    this.iroh = r.on ? r.id : null;
+    await S.kv.set('iroh', !!this.iroh);
+    if (this.iroh) this._irohAllow();
+    else { this.addrOpenUntil = 0; for (const conn of [...this.conns.values()]) if (conn.ir) conn.channel.close(); }
+    this._tellKey();     // contacts linked now learn it (or that it is gone), to reach this device later from afar
+    this.emit('iroh', this.iroh);
+    return this.iroh;
+  }
+
+  /** A new key for this device (the old one went where it should not): contacts reach it again once they are near. */
+  async renewIroh() {
+    const n = this.native.net;
+    if (!this.iroh || !n.irohRenew) return this.iroh;
+    for (const conn of [...this.conns.values()]) if (conn.ir) conn.channel.close();
+    const r = (await n.irohRenew().catch(() => null)) || {};
+    this.iroh = r.on ? r.id : null;
+    this._irohAllow();
+    this._tellKey();
+    this.emit('iroh', this.iroh);
+    return this.iroh;
+  }
 
   /** Virtual networks on or off (global edition): the native side decides; answers whether they are on. */
   async setOverlay(on) {
@@ -238,23 +301,23 @@ export class Core {
     try { res = await respond(sock, this.me, this.trust()); } catch (e) { sock.close(); return; }
     if (!res.needsCode) { this._register(res, sock, res.peer.id); return; }
     // a stranger through a virtual network: only while this device's owner lets someone add it by address
-    if (isVpn(remote) && !(this.overlay && this.addrOpenUntil > Date.now())) { sock.close(); return; }
+    if ((isVpn(remote) && !this.overlay) || (isIr(remote) && !this.iroh) || ((isVpn(remote) || isIr(remote)) && !(this.addrOpenUntil > Date.now()))) { sock.close(); return; }
     this._pairAsResponder(res, sock, remote);
   }
 
   _register(res, sock, initiator) {
     const peerId = res.peer.id;
     const old = this.conns.get(peerId);
-    const bt = isBt(sock.remote), vpn = isVpn(sock.remote);
+    const bt = isBt(sock.remote), vpn = isVpn(sock.remote), ir = isIr(sock.remote);
     if (old) {
       // the home network is preferred to a virtual network, and that to Bluetooth (faster; calls need it for video);
       // between two of a kind, both devices called each other at once: both keep the call made by the smaller id
-      const rNew = rank({ bt, vpn }), rOld = rank(old);
+      const rNew = rank({ bt, vpn, ir }), rOld = rank(old);
       const keepOld = rOld !== rNew ? rOld > rNew : old.initiator !== initiator && old.initiator < initiator;
       if (keepOld) { sock.close(); return; }
       old.replaced = true; old.channel.close();
     }
-    const conn = { peerId, channel: res.channel, sock, initiator, lastRx: Date.now(), lastTx: Date.now(), host: sock.remote, bt, vpn };
+    const conn = { peerId, channel: res.channel, sock, initiator, lastRx: Date.now(), lastTx: Date.now(), host: sock.remote, bt, vpn, ir };
     this.conns.set(peerId, conn);
     const ch = res.channel;
     ch.onJson = m => { conn.lastRx = Date.now(); return this._onMessage(conn, m); };
@@ -268,7 +331,8 @@ export class Core {
       S.contacts.put(c);
     }
     // app: this version, so the other side offers only what both know (1.2 did not send it)
-    this._send(conn, { t: 'hi', name: this.profile.name, pv: this.profile.pv, app: String(this.info.version || ''), port: this.port });
+    // ir: this device's key on the internet (when on), so a contact added at home reaches it from afar too
+    this._send(conn, { t: 'hi', name: this.profile.name, pv: this.profile.pv, app: String(this.info.version || ''), port: this.port, ...(this.iroh && this.isDirect(peerId) ? { ir: this.iroh } : {}) });
     this._syncGroups(peerId);
     this.flushOutbox(peerId);
     this.emit('presence', peerId, true);
@@ -286,8 +350,8 @@ export class Core {
   }
 
   isOnline(id) { return this.conns.has(id); }
-  /** 'bt' when the link with this device is Bluetooth, 'vpn' on a virtual network, 'lan' on Wi-Fi, null when not connected. */
-  via(id) { const c = this.conns.get(id); return c ? (c.bt ? 'bt' : c.vpn ? 'vpn' : 'lan') : null; }
+  /** 'bt' when the link with this device is Bluetooth, 'vpn' on a virtual network, 'net' the internet by key, 'lan' on Wi-Fi, null when not connected. */
+  via(id) { const c = this.conns.get(id); return c ? (c.bt ? 'bt' : c.vpn ? 'vpn' : c.ir ? 'net' : 'lan') : null; }
 
   // ------------------------------------------------------------------ Bluetooth (phones paired in Android's settings)
   // No shared Wi-Fi: a contact whose phone is paired is reached over Bluetooth, with the same handshake and
@@ -426,16 +490,18 @@ export class Core {
     const c = {
       ...(prev || {}), id: p.peer.id, spki: C.b64(p.spki), name: cleanName(tp.name) || p.peer.name || '?', type: p.peer.type,
       avatar: isAvatar(tp.avatar) ? tp.avatar : (prev && prev.avatar) || null, pv: Number(tp.pv) || 0,
-      host: isBt(p.sock.remote) || isVpn(p.sock.remote) ? (prev && prev.host) || null : p.sock.remote, bt: isBt(p.sock.remote) ? p.sock.remote.slice(3) : (prev && prev.bt) || null,
+      host: isBt(p.sock.remote) || isVpn(p.sock.remote) || isIr(p.sock.remote) ? (prev && prev.host) || null : p.sock.remote, bt: isBt(p.sock.remote) ? p.sock.remote.slice(3) : (prev && prev.bt) || null,
       vpn: isVpn(p.sock.remote) ? p.sock.remote : (prev && prev.vpn) || null,
+      ir: isIr(p.sock.remote) ? p.sock.remote.slice(3) : (prev && prev.ir) || null,
       port: (this.nearby.get(p.peer.id) || {}).port || (prev && prev.port) || 0,
       via: 'code', added: (prev && prev.added) || Date.now(), lastSeen: Date.now(), needsRepair: false,
     };
     if (prev && prev.spki !== c.spki) { c.keyChanged = Date.now(); }
     if (isVpn(p.sock.remote) && p.role === 'out' && this.addrPort) { c.vport = this.addrPort; this.addrPort = 0; }
-    if (isVpn(p.sock.remote) && p.role === 'in') this.addrOpenUntil = 0;     // one device added: the window closes
+    if ((isVpn(p.sock.remote) || isIr(p.sock.remote)) && p.role === 'in') { this.addrOpenUntil = 0; this.emit('addr-open', 0); }     // one device added: the window closes
     this.contacts.set(c.id, c);
     await S.contacts.put(c);
+    this._irohAllow();
     if (!prev || prev.via === 'group') await this.addSystem(c.id, 'added');
     this.pairing = null;
     this._pairState({ ...p, step: 'done' });
@@ -464,6 +530,7 @@ export class Core {
     const conn = this.conns.get(id);
     if (conn) { this._send(conn, { t: 'bye' }); setTimeout(() => conn.channel.close(), 300); }
     this.contacts.delete(id);
+    this._irohAllow();
     await S.contacts.del(id);
     await S.messages.deleteChat(id);
     this.emit('contacts');
@@ -875,6 +942,14 @@ export class Core {
 
   // ------------------------------------------------------------------ incoming
 
+  /** A contact's key on the internet, as it said over our encrypted link (only for contacts added with the code). */
+  _learnKey(c, key) {
+    if (!c || c.via === 'group' || !(key === '' || IR_RE.test(key))) return;
+    const k = key || null;
+    if ((c.ir || null) === k) return;
+    c.ir = k; S.contacts.put(c); this._irohAllow();
+  }
+
   async _onMessage(conn, m) {
     if (!m || typeof m.t !== 'string') return;
     const from = conn.peerId;
@@ -886,7 +961,11 @@ export class Core {
         // where it listens: to call it back on its virtual network address
         if (c && conn.vpn && Number.isInteger(m.port) && m.port > 0 && m.port < 65536 && c.vport !== m.port) { c.vport = m.port; S.contacts.put(c); }
         if (c && (c.pv || 0) !== Number(m.pv)) this._send(conn, { t: 'prof-req' });
+        if (typeof m.ir === 'string') this._learnKey(c, m.ir);
         this.emit('presence', from, true);
+        return;
+      case 'ir':      // its key on the internet changed, or it turned that off ('')
+        if (typeof m.key === 'string') this._learnKey(c, m.key);
         return;
       case 'prof-req':
         this._send(conn, { t: 'prof', name: this.profile.name, avatar: this.profile.avatar, pv: this.profile.pv });

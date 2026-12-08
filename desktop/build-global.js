@@ -1,0 +1,18 @@
+// The global edition (npm run dist:global): the same app, with contact over the internet (iroh) packed in.
+// The local edition (npm run dist) leaves iroh out entirely: it has nothing that could reach the internet.
+// Its files are named apart, so the updater of the local edition never picks them.
+'use strict';
+const base = require('./package.json').build;
+module.exports = {
+  ...base,
+  extraMetadata: { sharikEdition: 'global' },
+  files: [...base.files.filter(f => !f.includes('@number0')), 'iroh.js',
+    '!node_modules/@number0/iroh/{src,test,build.rs,Cargo.toml,*.ts,tsconfig.json,typedoc.json}',
+    '!node_modules/@number0/iroh-*-musl/**'],
+  asarUnpack: ['node_modules/@number0/**/*.node'],
+  npmRebuild: false,
+  directories: { ...base.directories, output: 'dist-global' },
+  deb: { ...base.deb, artifactName: 'sharik-global_${version}_${arch}.${ext}' },
+  rpm: { ...(base.rpm || {}), artifactName: 'sharik-global-${version}.${arch}.${ext}' },
+  appImage: { ...(base.appImage || {}), artifactName: 'Sharik-Global-${version}.${ext}' },
+};

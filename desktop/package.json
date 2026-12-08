@@ -15,7 +15,7 @@
     "sync-app": "node scripts/sync-app.js",
     "start": "npm run sync-app && electron .",
     "dist": "npm run sync-app && electron-builder --linux deb rpm AppImage",
-    "dist:global": "npm run sync-app && electron-builder --linux deb rpm AppImage -c.extraMetadata.sharikEdition=global -c.directories.output=dist-global -c.deb.artifactName='sharik-global_${version}_${arch}.${ext}' -c.rpm.artifactName='sharik-global-${version}.${arch}.${ext}' -c.appImage.artifactName='Sharik-Global-${version}.${ext}'"
+    "dist:global": "npm run sync-app && electron-builder --linux deb rpm AppImage -c build-global.js"
   },
   "build": {
     "appId": "io.github.salehgnutux.sharik",
@@ -26,7 +26,8 @@
       "net.js",
       "updater.js",
       "app/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/@number0/**"
     ],
     "linux": {
       "category": "Network",
@@ -63,5 +64,8 @@
     "electron": "^45.6.0",
     "electron-builder": "^26.18.0"
   },
-  "desktopName": "gt-sharik.desktop"
+  "desktopName": "gt-sharik.desktop",
+  "dependencies": {
+    "@number0/iroh": "1.2.0"
+  }
 }

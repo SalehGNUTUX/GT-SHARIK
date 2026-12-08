@@ -1,0 +1,70 @@
+# التثبيت
+
+نزّل الملفات من [صفحة الإصدار الأخير](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest)، أو من [Codeberg](https://codeberg.org/gnutux/GT-SHARIK/releases).
+
+## اختر النسخة أولاً
+
+| | المحلية (LOCAL) | الشاملة (GLOBAL) |
+|---|---|---|
+| ملفات لينكس | `GT-SHARIK-X.AppImage` · `gt-sharik_X_amd64.deb` · `gt-sharik-X.x86_64.rpm` | `Sharik-Global-X.AppImage` · `sharik-global_X_amd64.deb` · `sharik-global-X.x86_64.rpm` |
+| ملف أندرويد | `GT-SHARIK-X.apk` | `Sharik-Global-X.apk` |
+| تعمل على | شبكة البيت والبلوتوث | كل ما في المحلية، وفوقه التواصل عن بعد (معطل حتى تفعّله) |
+
+إن لم تكن متأكداً فاختر **المحلية**. الفرق بينهما مشروح في [النسختان](Editions).
+
+> للنسختين معرّف التطبيق نفسه، فتثبيت إحداهما فوق الأخرى يحتفظ بالمحادثات وجهات الاتصال. ولهذا السبب نفسه لا تُثبَّتان معاً على جهاز واحد.
+
+## لينكس
+
+**AppImage (يعمل على أي توزيعة):**
+```bash
+chmod +x GT-SHARIK-*.AppImage
+./GT-SHARIK-*.AppImage
+```
+
+**Debian وUbuntu ومشتقاتهما:**
+```bash
+sudo apt install ./gt-sharik_*_amd64.deb
+```
+
+**Fedora وopenSUSE:**
+```bash
+sudo dnf install ./gt-sharik-*.x86_64.rpm
+```
+
+يظهر «شارك» بعدها في قائمة التطبيقات.
+
+### الجدار الناري
+
+يحتاج التطبيق على شبكة البيت المنفذ **53530**، UDP للاكتشاف وTCP للاتصال. مثال مع `ufw`:
+```bash
+sudo ufw allow 53530/udp
+sudo ufw allow 53530/tcp
+```
+
+### التحقق من الملفات (اختياري)
+
+في كل إصدار ملف `SHA256SUMS.txt`:
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+
+## أندرويد (8 فأحدث)
+
+1. نزّل ملف APK على الهاتف وافتحه.
+2. إن طلب أندرويد السماح بالتثبيت من هذا المصدر، فاسمح للمتصفح أو مدير الملفات.
+3. افتح «شارك». يعرض في الشاشة الرئيسية شريطاً بالأذونات الناقصة، ولكل إذن نقرة. التفاصيل في [الهاتف](Android).
+
+ملفات APK كلها موقّعة بمفتاح المشروع نفسه، فالتحديث فوق نسخة سابقة يعمل دون حذفها.
+
+## التحديث
+
+يبحث التطبيق عن الإصدارات الجديدة ويثبّتها بعد موافقتك. كل نسخة لا تُحدَّث إلا بملفاتها. التفاصيل في [التحديثات](Updates).
+
+## إزالة التطبيق
+
+- deb: `sudo apt remove gt-sharik`، والشاملة `sudo apt remove sharik-global`
+- rpm: `sudo dnf remove gt-sharik`، والشاملة `sudo dnf remove sharik-global`
+- AppImage: احذف الملف.
+- البيانات (المحادثات والمفاتيح) في `~/.config/gt-sharik/`، فاحذف المجلد إن أردت محوها.
+- الملفات المستلمة في `~/Downloads/GT-SHARIK/` (أو `~/التنزيلات/GT-SHARIK/`).

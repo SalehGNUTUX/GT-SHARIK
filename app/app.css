@@ -220,6 +220,8 @@ input, textarea { font: inherit; color: inherit; }
 .vpnaddr { margin-top: .35rem; user-select: all; -webkit-user-select: all; }
 .vpnrow { display: flex; gap: .5rem; margin-top: .35rem; }
 .vpnrow input { flex: 1; min-width: 0; text-align: left; }
+.vpnbox + .vpnbox, #irbox { border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding-top: .8rem; }
+.irkey { margin-top: .35rem; user-select: all; -webkit-user-select: all; font-family: ui-monospace, monospace; word-spacing: .15em; line-height: 1.6; }
 .pick { display: flex; align-items: center; gap: .6rem; padding: .45rem .3rem; border-radius: 10px; cursor: pointer; }
 .pick:hover { background: var(--hover); }
 .pick input { width: 18px; height: 18px; accent-color: var(--accent); }

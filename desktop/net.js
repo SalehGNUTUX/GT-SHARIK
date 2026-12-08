@@ -17,7 +17,8 @@ const MAX_PACKET = 1500;
 const TUNNEL_IF = /^(tailscale|zt|ygg|tun|utun|wg|nebula|netbird|wt)/i;
 
 class Net {
-  constructor(emit, edition) {
+  /** iroh: options for contact over the internet ({ keyFile, testDir }), the global edition only. */
+  constructor(emit, edition, iroh) {
     this.emit = emit;                // (channel, ...args) → renderer
     this.global = edition === 'global';
     this.overlay = false;            // virtual networks allowed (never in the local edition)
@@ -28,6 +29,8 @@ class Net {
     this.disc = null;
     this.info = null;
     this.timer = null;
+    this.irohOpts = this.global ? iroh || null : null;
+    this.iroh = null;                // contact over the internet: loaded only once the person turns it on
   }
 
   // ---------------------------------------------------------------- TCP
@@ -52,6 +55,10 @@ class Net {
     return new Promise((resolve, reject) => {
       if (this.sockets.size >= MAX_SOCKETS) return reject(new Error('too many connections'));
       host = String(host || '');
+      if (host.startsWith('ir:')) {
+        if (!this.iroh || !this.iroh.on) return reject(new Error('internet off'));
+        return this.iroh.connect(host.slice(3)).then(s => resolve(this._adopt(s, false)), reject);
+      }
       const vpn = !isPrivate(host);
       if (vpn && !(this.overlay && isOverlay(host))) return reject(new Error('not a local address'));   // local network only, never the internet
       const sock = net.connect({ host, port: Number(port), timeout: 8000 });
@@ -69,11 +76,11 @@ class Net {
 
   _adopt(sock, incoming) {
     const remote = (sock.remoteAddress || '').replace(/^::ffff:/, '');
-    if (incoming && (this.sockets.size >= MAX_SOCKETS || !this._allowedIn(remote, sock.localAddress))) { sock.destroy(); return null; }
+    const ir = remote.startsWith('ir:');     // a stream of iroh.js: it let in only contacts, or while adding is open
+    if (incoming && (this.sockets.size >= MAX_SOCKETS || !(ir || this._allowedIn(remote, sock.localAddress)))) { sock.destroy(); return null; }
     const id = this.seq++;
     this.sockets.set(id, sock);
-    sock.setNoDelay(true);
-    sock.setKeepAlive(true, 15000);
+    if (!ir) { sock.setNoDelay(true); sock.setKeepAlive(true, 15000); }
     sock.on('data', d => this.emit('net:data', id, new Uint8Array(d.buffer, d.byteOffset, d.byteLength)));
     sock.on('error', () => {});
     sock.on('close', () => { this.sockets.delete(id); this.emit('net:closed', id); });
@@ -165,7 +172,7 @@ class Net {
   /** Turns the virtual networks on or off; the local edition always answers false. Closes what they no longer allow. */
   setOverlay(on) {
     this.overlay = this.global && !!on;
-    if (!this.overlay) for (const s of this.sockets.values()) if (!isPrivate((s.remoteAddress || '').replace(/^::ffff:/, ''))) s.destroy();
+    if (!this.overlay) for (const s of this.sockets.values()) if (isOverlay(s.remoteAddress)) s.destroy();
     return this.overlay;
   }
 
@@ -179,7 +186,35 @@ class Net {
     return { global: this.global, on: this.overlay, port: this.port, addrs };
   }
 
+  // ---------------------------------------------------------------- the internet, by key (iroh)
+
+  /** On or off (the global edition only); answers { on, id }: id is what to give the other person. */
+  async setIroh(on) {
+    if (!this.irohOpts) return { on: false, id: null };
+    if (on) {
+      if (!this.iroh) {
+        const { Iroh } = require('./iroh');
+        this.iroh = new Iroh(this.irohOpts.keyFile, s => this._adopt(s, true), this.irohOpts.testDir);
+      }
+      try { await this.iroh.start(); } catch (e) { await this.iroh.stop(); }
+    } else if (this.iroh) await this.iroh.stop();
+    return this.irohInfo();
+  }
+
+  irohInfo() { return { on: !!(this.iroh && this.iroh.on), id: this.iroh && this.iroh.on ? this.iroh.id() : null }; }
+
+  /** The contacts' keys (the only devices let in) and until when anyone may add this device. */
+  irohAllow(ids, openUntil) { if (this.iroh) this.iroh.setAllow(Array.isArray(ids) ? ids.map(String) : [], openUntil); }
+
+  /** A new key: everyone must add this device again. */
+  async irohRenew() {
+    if (!this.irohOpts) return this.irohInfo();
+    if (this.iroh) await this.iroh.renew(); else try { require('fs').unlinkSync(this.irohOpts.keyFile); } catch (e) {}
+    return this.irohInfo();
+  }
+
   stop() {
+    if (this.iroh) this.iroh.stop();
     clearInterval(this.timer);
     try { this.disc && this.disc.close(); } catch (e) {}
     try { this.server && this.server.close(); } catch (e) {}

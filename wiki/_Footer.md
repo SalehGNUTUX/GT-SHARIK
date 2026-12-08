@@ -1,0 +1,1 @@
+شارك — GT-SHARIK · [AGPL-3.0](https://github.com/SalehGNUTUX/GT-SHARIK/blob/main/LICENSE) · © 2026 GNUTUX · [GitHub](https://github.com/SalehGNUTUX/GT-SHARIK) · [Codeberg](https://codeberg.org/gnutux/GT-SHARIK)

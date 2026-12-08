@@ -18,6 +18,11 @@ contextBridge.exposeInMainWorld('sharikNative', {
     // virtual networks (global edition): { global, on, port, addrs }; setOverlay answers whether they are on
     overlay: () => ipcRenderer.invoke('net:overlay'),
     setOverlay: on => ipcRenderer.invoke('net:set-overlay', !!on),
+    // the internet by key (iroh, global edition): { on, id }; allow: the contacts' keys and until when adding is open
+    iroh: () => ipcRenderer.invoke('net:iroh'),
+    setIroh: on => ipcRenderer.invoke('net:set-iroh', !!on),
+    irohAllow: (ids, until) => ipcRenderer.invoke('net:iroh-allow', Array.isArray(ids) ? ids.slice(0, 2000).map(String) : [], Number(until) || 0),
+    irohRenew: () => ipcRenderer.invoke('net:iroh-renew'),
     onData: f => listeners['net:data'].push(f),
     onConnection: f => listeners['net:conn'].push(f),
     onClosed: f => listeners['net:closed'].push(f),

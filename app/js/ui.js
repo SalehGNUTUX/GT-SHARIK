@@ -128,7 +128,7 @@ function wire() {
     }
     if (native.callUi) native.callUi(c ? { cid: c.cid, step: c.step, dir: c.dir, video: c.video } : null);
   });
-  calls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
+  calls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'net-voice' ? 'netVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
   gcalls.isBusy = () => !!calls.call;
   // a game comes during a call (an invitation, or it starts): the call becomes its small bar, once per game
   games.on('state', s => {
@@ -148,7 +148,7 @@ function wire() {
     }
     if (ui.chat && core.groups.has(ui.chat)) renderHead();
   });
-  gcalls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
+  gcalls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'net-voice' ? 'netVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
   gcalls.on('incoming', c => {
     const g = core.groups.get(c.grp), text = t('groupCallFrom', core.displayName(c.from)) + (g ? ' — ' + g.name : '');
     if (native.popup) native.popup({ kind: 'gcall', who: c.from, ref: c.grp, title: g ? g.name : t('brand'), body: text, tag: '📞 ' + t('groupCall'),
@@ -330,7 +330,7 @@ async function updateTitle(items) {
 function renderWelcome() {
   clear($('#main')).append(h('div', { class: 'welcome' },
     h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('pickChat') }), h('p', { text: t('pickChatHint') }),
-    h('span', { class: 'lockline' }, icon('lock'), t(core.overlay ? 'e2eVpn' : 'e2e'))));
+    h('span', { class: 'lockline' }, icon('lock'), t(core.iroh ? 'e2eNet' : core.overlay ? 'e2eVpn' : 'e2e'))));
 }
 
 function openChat(id) {
@@ -372,7 +372,7 @@ function renderHead() {
   const direct = !g && core.isDirect(id);
   let status;
   if (g) status = h('span', { text: g.members.map(m => m === core.myId ? t('you') : core.displayName(m)).join('، ') });
-  else if (core.isOnline(id)) status = h('span', { class: 'on', text: core.via(id) === 'bt' ? t('onlineBt') : core.via(id) === 'vpn' ? t('onlineVpn') : t('online') });
+  else if (core.isOnline(id)) status = h('span', { class: 'on', text: core.via(id) === 'bt' ? t('onlineBt') : core.via(id) === 'vpn' ? t('onlineVpn') : core.via(id) === 'net' ? t('onlineNet') : t('online') });
   else status = h('span', { text: c && c.lastSeen ? t('lastSeen', shortWhen(c.lastSeen)) : t('offline') });
   // two lines on a phone: who (name and status, full width) above the action buttons
   put(clear(el),
@@ -402,7 +402,7 @@ async function renderMessages() {
   const list = await S.messages.chat(chat, 300);
   if (seq !== msgSeq || chat !== ui.chat) return;
   clear(el);
-  el.append(h('div', { class: 'sys' }, icon('lock'), t(core.overlay ? 'e2eVpn' : 'e2e')));
+  el.append(h('div', { class: 'sys' }, icon('lock'), t(core.iroh ? 'e2eNet' : core.overlay ? 'e2eVpn' : 'e2e')));
   let prev = null;
   for (const m of list) { el.append(...msgNodes(m, prev)); prev = m; }
   ui.lastMsg = prev;
@@ -1449,25 +1449,18 @@ const SECTION_BODY = {
     ]];
   },
 
-  // the global edition: devices away from home, through a virtual network both have (Tailscale, ZeroTier, Yggdrasil…)
+  // the global edition: devices away from home, over the internet by key (iroh, no server of ours) or through
+  // a virtual network both have (Tailscale, ZeroTier, Yggdrasil…). Both are off until the person turns them on.
   remote() {
+    const ibox = h('div', { id: 'irbox', class: 'vpnbox' });
     const box = h('div', { id: 'vpnbox', class: 'vpnbox' });
+    const common = h('div', { id: 'addrbox' });
     const fmt = (a, port) => (a.includes(':') ? `[${a}]` : a) + (port && port !== 53530 ? ':' + port : '');
-    const draw = async () => {
-      const o = await core.overlayInfo();
-      if (!box.isConnected && ui.setSec !== 'remote') return;
-      clear(box);
-      box.append(h('label', { class: 'pick' }, h('input', { type: 'checkbox', id: 'vpnon', checked: core.overlay, onchange: async e => {
-        const want = e.target.checked; e.target.disabled = true;
-        const on = await core.setOverlay(want);
-        if (want && !on) toast(t('vpnFailed'));
-        draw();
-      } }), h('span', { text: t('vpnOn') })));
-      if (!core.overlay) return;
-      // this device's addresses, to give to the other person
-      box.append(h('div', { class: 'section' }, h('b', { text: t('vpnMine') }),
-        o.addrs.length ? o.addrs.map(a => h('div', { class: 'fp vpnaddr', dir: 'ltr', text: fmt(a, o.port) })) : h('p', { class: 'hint', text: t('vpnNoIf') })));
-      // the one being added opens the door for two minutes
+    const live = () => ibox.isConnected || box.isConnected || ui.setSec === 'remote';
+    // the one being added opens the door for two minutes (for both ways)
+    const drawCommon = () => {
+      clear(common);
+      if (!core.overlay && !core.iroh) return;
       const open = h('button', { class: 'btn wide', id: 'vpnopen', onclick: () => { core.openByAddress(core.addrOpenUntil <= Date.now()); tickOpen(); } });
       const tickOpen = () => {
         const left = Math.ceil((core.addrOpenUntil - Date.now()) / 1000);
@@ -1476,23 +1469,75 @@ const SECTION_BODY = {
       };
       tickOpen();
       const timer = setInterval(() => { if (!open.isConnected) { clearInterval(timer); return; } tickOpen(); }, 1000);
-      box.append(h('div', { class: 'section' }, open, h('p', { class: 'hint', text: t('vpnOpenHint') })));
+      common.append(h('div', { class: 'section' }, open, h('p', { class: 'hint', text: t('vpnOpenHint') })));
+    };
+    const adding = async (label, run, found) => {
+      pairDialog({ role: 'out', peer: { name: label }, step: 'wait' });
+      try {
+        const r = await run();
+        if (r === 'connected') { closeDialog(); const c = [...core.contacts.values()].find(found); toast(t('pairDone', c ? core.displayName(c.id) : label)); if (c) openChat(c.id); }
+      } catch (e) { closeDialog(); toast(e.message === 'bad address' ? t('vpnBad') : e.message === 'busy' ? t('pairBusy') : t('pairFailed')); }
+    };
+    // the internet by key: the desktop for now (the phones get it in a later version)
+    const drawIr = async () => {
+      await null;          // the first time: once the section is on the screen
+      if (!live()) return;
+      clear(ibox);
+      if (!native.net.setIroh) { ibox.append(h('p', { class: 'hint', text: t('irPhoneLater') })); return; }
+      ibox.append(h('b', { text: t('irTitle') }), h('p', { class: 'hint', text: t('irText') }),
+        h('label', { class: 'pick' }, h('input', { type: 'checkbox', id: 'iron', checked: !!core.iroh, onchange: async e => {
+          const want = e.target.checked; e.target.disabled = true;
+          const k = await core.setIroh(want);
+          if (want && !k) toast(t('vpnFailed'));
+          drawIr(); drawCommon();
+        } }), h('span', { text: t('irOn') })));
+      if (!core.iroh) return;
+      const key = core.iroh;
+      ibox.append(h('div', { class: 'section' }, h('b', { text: t('irMine') }),
+        h('div', { class: 'fp irkey', id: 'irkey', dir: 'ltr', text: key.match(/.{1,8}/g).join(' ') }),
+        h('div', { class: 'vpnrow' },
+          h('button', { class: 'btn', id: 'ircopy', onclick: async () => { await native.share.text(key).catch(() => {}); toast(t('irCopied')); } }, icon('copy'), t('irCopy')),
+          h('button', { class: 'btn ghost', id: 'irrenew', onclick: async () => {
+            if (!(await ask(t('irRenewAsk'), { ok: t('irRenew'), danger: true }))) return;
+            await core.renewIroh(); drawIr();
+          } }, icon('refresh'), t('irRenew')))));
+      const peer = h('input', { type: 'text', id: 'irpeer', dir: 'ltr', placeholder: t('irPeer'), maxlength: 200, autocomplete: 'off', spellcheck: 'false' });
+      const go = h('button', { class: 'btn primary', id: 'iradd', onclick: () => {
+        const m = peer.value.toLowerCase().replace(/\s+/g, '').match(/[0-9a-f]{64}/);
+        if (!m || m[0] === core.iroh) { toast(t('vpnBad')); return; }
+        adding(m[0].slice(0, 8) + '…', () => core.pairByKey(m[0]), x => x.ir === m[0]);
+      } }, icon('personAdd'), t('vpnAdd'));
+      ibox.append(h('div', { class: 'section' }, h('b', { text: t('irAddTitle') }), h('div', { class: 'vpnrow' }, peer, go), h('p', { class: 'hint', text: t('irAddHint') })),
+        h('p', { class: 'hint' }, icon('shield'), t('irPrivacy')));
+    };
+    // a virtual network
+    const draw = async () => {
+      const o = await core.overlayInfo();
+      if (!live()) return;
+      clear(box);
+      box.append(h('b', { text: t('vpnTitle') }), h('p', { class: 'hint', text: t('vpnText') }),
+        h('label', { class: 'pick' }, h('input', { type: 'checkbox', id: 'vpnon', checked: core.overlay, onchange: async e => {
+        const want = e.target.checked; e.target.disabled = true;
+        const on = await core.setOverlay(want);
+        if (want && !on) toast(t('vpnFailed'));
+        draw(); drawCommon();
+      } }), h('span', { text: t('vpnOn') })));
+      if (!core.overlay) return;
+      // this device's addresses, to give to the other person
+      box.append(h('div', { class: 'section' }, h('b', { text: t('vpnMine') }),
+        o.addrs.length ? o.addrs.map(a => h('div', { class: 'fp vpnaddr', dir: 'ltr', text: fmt(a, o.port) })) : h('p', { class: 'hint', text: t('vpnNoIf') })));
       // adding the other one by its address
       const addr = h('input', { type: 'text', id: 'vpnaddr', dir: 'ltr', placeholder: t('vpnAddr'), maxlength: 60, autocomplete: 'off', spellcheck: 'false' });
-      const go = h('button', { class: 'btn primary', id: 'vpnadd', onclick: async () => {
+      const go = h('button', { class: 'btn primary', id: 'vpnadd', onclick: () => {
         const a = parseAddr(addr.value);
         if (!a) { toast(t('vpnBad')); return; }
-        pairDialog({ role: 'out', peer: { name: a.host }, step: 'wait' });
-        try {
-          const r = await core.pairAt(a.host, a.port);
-          if (r === 'connected') { closeDialog(); const c = [...core.contacts.values()].find(x => x.vpn === a.host); toast(t('pairDone', c ? core.displayName(c.id) : a.host)); if (c) openChat(c.id); }
-          else if (r === 'refused' || r === 'failed') { /* the pairing dialog said it */ }
-        } catch (e) { closeDialog(); toast(e.message === 'bad address' ? t('vpnBad') : e.message === 'busy' ? t('pairBusy') : t('pairFailed')); }
+        adding(a.host, () => core.pairAt(a.host, a.port), x => x.vpn === a.host);
       } }, icon('personAdd'), t('vpnAdd'));
-      box.append(h('div', { class: 'section' }, h('b', { text: t('vpnAddTitle') }), h('div', { class: 'vpnrow' }, addr, go), h('p', { class: 'hint', text: t('vpnAddHint') })));
+      box.append(h('div', { class: 'section' }, h('b', { text: t('vpnAddTitle') }), h('div', { class: 'vpnrow' }, addr, go), h('p', { class: 'hint', text: t('vpnAddHint') })),
+        h('p', { class: 'hint' }, icon('shield'), t('vpnPrivacy')));
     };
-    draw();
-    return [[h('p', { class: 'hint' }, icon('globe'), t('vpnText')), box, h('p', { class: 'hint' }, icon('shield'), t('vpnPrivacy'))]];
+    drawIr(); draw(); drawCommon();
+    return [[h('p', { class: 'hint' }, icon('globe'), t('remoteText')), common, ibox, box]];
   },
 
   files() {

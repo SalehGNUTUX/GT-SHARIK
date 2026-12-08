@@ -141,7 +141,9 @@ function handle(ch, fn) { ipcMain.handle(ch, (e, ...a) => { if (!fromApp(e)) thr
 function on(ch, fn) { ipcMain.on(ch, (e, ...a) => { if (fromApp(e)) fn(...a); }); }
 
 function setupIpc() {
-  network = new Net(emit, EDITION);
+  // contact over the internet (global edition): this device's key in its own folder; the tests use no internet at all
+  const irohTest = !app.isPackaged && process.env.SHARIK_IROH_TEST ? process.env.SHARIK_IROH_TEST : null;
+  network = new Net(emit, EDITION, { keyFile: path.join(app.getPath('userData'), 'iroh.key'), testDir: irohTest });
   cleanParts();
 
   handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, host: os.hostname(), user: os.userInfo().username, debug: !!process.env.SHARIK_DEBUG,
@@ -154,6 +156,10 @@ function setupIpc() {
   handle('net:addresses', () => network.addresses());
   handle('net:overlay', () => network.overlayInfo());
   handle('net:set-overlay', on => network.setOverlay(on));
+  handle('net:iroh', () => network.irohInfo());
+  handle('net:set-iroh', on => network.setIroh(!!on));
+  handle('net:iroh-allow', (ids, until) => network.irohAllow(ids, until));
+  handle('net:iroh-renew', () => network.irohRenew());
   handle('disc:start', info => network.startDiscovery(info));
   on('disc:update', info => network.updateInfo(info));
 
