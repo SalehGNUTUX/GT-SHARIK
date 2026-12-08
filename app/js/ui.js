@@ -1485,6 +1485,7 @@ const SECTION_BODY = {
       clear(ibox);
       if (!native.net.setIroh) { ibox.append(h('p', { class: 'hint', text: t('irPhoneLater') })); return; }
       ibox.append(h('b', { text: t('irTitle') }), h('p', { class: 'hint', text: t('irText') }),
+        h('p', { class: 'hint', id: 'irnovideo' }, icon('video'), t('irNoVideo')),
         h('label', { class: 'pick' }, h('input', { type: 'checkbox', id: 'iron', checked: !!core.iroh, onchange: async e => {
           const want = e.target.checked; e.target.disabled = true;
           const k = await core.setIroh(want);
