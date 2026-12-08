@@ -1,0 +1,38 @@
+# نشر الويكي على Codeberg: مصدره الوحيد مجلد wiki/ في المستودع.
+# يُشغَّل حين يتغير wiki/ في main، أو يدوياً. يحتاج Secret: CODEBERG_TOKEN (نفسه الذي تستعمله المرآة)،
+# وتفعيل الويكي في إعدادات المستودع على Codeberg.
+name: Wiki to Codeberg
+
+on:
+  push:
+    branches: [main]
+    paths: ['wiki/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wiki:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Push wiki/ to the Codeberg wiki
+        env:
+          CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+          CODEBERG_USER: gnutux
+        run: |
+          if [ -z "$CODEBERG_TOKEN" ]; then echo "::error::CODEBERG_TOKEN secret is missing"; exit 1; fi
+          REPO_NAME="${GITHUB_REPOSITORY##*/}"
+          W="$(mktemp -d)"
+          cp wiki/*.md "$W"/
+          cd "$W"
+          git init -q -b main
+          git config user.name "SalehGNUTUX"
+          git config user.email "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%ae)"
+          git add -A
+          git commit -q -m "الويكي من wiki/ في $(git -C "$GITHUB_WORKSPACE" rev-parse --short HEAD)"
+          URL="https://${CODEBERG_USER}:${CODEBERG_TOKEN}@codeberg.org/${CODEBERG_USER}/${REPO_NAME}.wiki.git"
+          # the wiki's own branch if it has one already, else main
+          BR="$(git ls-remote --symref "$URL" HEAD 2>/dev/null | sed -n 's|^ref: refs/heads/\([^[:space:]]*\).*|\1|p')"
+          git push --force "$URL" "HEAD:refs/heads/${BR:-main}"
