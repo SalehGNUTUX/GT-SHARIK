@@ -17,7 +17,8 @@ object Share {
         val source = File(ctx.applicationInfo.sourceDir)
         val dir = File(ctx.cacheDir, "shared_apk").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val dest = File(dir, "GT-SHARIK-${BuildConfig.VERSION_NAME}.apk")
+        // named after its edition, as on the releases page: a global copy must never look like the local one
+        val dest = File(dir, (if (BuildConfig.EDITION == "global") "Sharik-Global-" else "GT-SHARIK-") + "${BuildConfig.VERSION_NAME}.apk")
         source.copyTo(dest, overwrite = true)
         return FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", dest)
     }

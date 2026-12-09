@@ -49,7 +49,9 @@ async function shoot(p, frac = 0.55) {
     check('the tile keeps its choices folded, like the other tiles', await A.page.isHidden('#gmore-pool') && (await A.page.getAttribute('#gfold-pool', 'aria-expanded')) === 'false');
     await A.page.click('#gfold-pool');
     check('the arrow opens them', await A.page.isVisible('#gmore-pool .glook') && (await A.page.getAttribute('#gfold-pool', 'aria-expanded')) === 'true');
-    check('the tile offers cloth, frame, the shot clock and the ball paths', (await A.page.$$('#gpick-pool .glook')).length === 4 && (await A.page.$$('#gpick-pool .glook .sw')).length === 14);
+    check('the tile offers cloth, frame, the cue, the shot clock and the ball paths', (await A.page.$$('#gpick-pool .glook')).length === 5 && (await A.page.$$('#gpick-pool .glook .sw')).length === 20);
+    await A.page.click('#gpick-pool .glook .sw[title="سوداء ذهبية"]');
+    await A.page.locator('#gpick-pool .gseg:not(.glook) .gopt').nth(1).click();   // the English balls, to see the choice kept
     await A.page.click('#gpick-pool .glook .sw[title="أخضر عشبي"]'); await A.page.click('#gpick-pool .glook .sw[title="بلوط فاتح"]');
     await A.page.locator('#gpick-pool .glook .gopt', { hasText: '60 ث' }).click();
     await A.page.locator('#gpick-pool .glook .gopt', { hasText: 'مخفية' }).click();
@@ -62,7 +64,7 @@ async function shoot(p, frac = 0.55) {
     await A.page.click('#gpick-pool .gmain');
     check('the game started', await waitFor(async () => (await G(A.page))?.step === 'playing'));
     await A.page.evaluate(() => { window.__aiAims = []; window.__sharik.games.on('aim', o => window.__aiAims.push(o.p)); });
-    check('the chosen look, two shots and the clock are in the game', await A.page.evaluate(() => { const o = window.__sharik.games.s.st; return o.felt === 'grass' && o.frame === 'oak' && o.two === 1 && o.clock === 60 && o.guide === 'off'; }));
+    check('the chosen look, two shots and the clock are in the game', await A.page.evaluate(() => { const o = window.__sharik.games.s.st; return o.felt === 'grass' && o.frame === 'oak' && o.two === 1 && o.clock === 60 && o.guide === 'off' && o.cue === 'gold' && o.style === 'uk'; }));
     check('the clock counts down on my card', await waitFor(() => A.page.locator('.pchip.turn .pclock').count().then(n => n > 0), 4000));
     await A.page.waitForSelector('.poolcv'); await sleep(600);
     await A.page.screenshot({ path: path.join(OUT, 'pool-start.png') });
@@ -124,6 +126,7 @@ async function shoot(p, frac = 0.55) {
         check('and back on with the ⓘ button', await A.page.evaluate(() => localStorage.getItem('sharik.poolTips') === 'on'));
         // now the computer's turn (two shots): its cue is seen turning, pulled back, then striking, at a person's pace
         const t0 = Date.now();
+        check('on the computer\'s turn its cue shows faded, the classic one (mine is the chosen one)', await waitFor(() => A.page.evaluate(() => document.querySelector('.poolcv').dataset.cue === 'theirs:classic'), 8000), await A.page.evaluate(() => document.querySelector('.poolcv').dataset.cue));
         check('the computer\'s cue is seen moving before its shot', await waitFor(() => A.page.evaluate(() => { const p = window.__aiAims; return p.length > 30 && Math.max(...p) > 0 && p[p.length - 1] === 0; }), 20000), String(await A.page.evaluate(() => window.__aiAims.length)));
         await A.page.screenshot({ path: path.join(OUT, 'pool-ai-cue.png') });
         check('and it does not shoot at once', Date.now() - t0 > 1500 || (await A.page.evaluate(() => window.__aiAims.length)) > 40);
@@ -186,7 +189,10 @@ async function shoot(p, frac = 0.55) {
     await Promise.all([A.page.waitForSelector('#paircode', { timeout: 20000 }), B.page.waitForSelector('#paircode', { timeout: 20000 })]);
     await A.page.click('#pairok'); await B.page.click('#pairok');
     await A.page.waitForSelector('#gamebtn'); await B.page.waitForSelector('.head');
-    await A.page.click('#gamebtn'); await A.page.click('#gfold-pool'); await A.page.locator('#gpick-pool .glook .gopt', { hasText: 'مفتوح' }).click(); await A.page.locator('#gpick-pool .glook .gopt', { hasText: 'ظاهرة' }).click(); await A.page.click('#gpick-pool .gmain');
+    await A.page.click('#gamebtn'); await A.page.click('#gfold-pool');
+    check('the choices of last time are kept (cloth, frame, cue, balls)', await A.page.evaluate(() => ['أخضر عشبي', 'بلوط فاتح', 'سوداء ذهبية'].every(x => document.querySelector(`#gpick-pool .sw.on[title="${x}"]`)) && document.querySelectorAll('#gpick-pool .gseg:not(.glook) .gopt')[1].classList.contains('on')));
+    await A.page.locator('#gpick-pool .gseg:not(.glook) .gopt').nth(0).click();
+    await A.page.locator('#gpick-pool .glook .gopt', { hasText: 'مفتوح' }).click(); await A.page.locator('#gpick-pool .glook .gopt', { hasText: 'ظاهرة' }).click(); await A.page.click('#gpick-pool .gmain');
     await B.page.waitForSelector('#gameaccept', { timeout: 15000 }); await B.page.click('#gameaccept');
     check('the game started on both', await waitFor(async () => (await G(A.page))?.step === 'playing' && (await G(B.page))?.step === 'playing'));
     let same = true, played = 0;
@@ -204,6 +210,14 @@ async function shoot(p, frac = 0.55) {
       if (k === 2) { await A.page.screenshot({ path: path.join(OUT, 'pool-peer-a.png') }); await B.page.screenshot({ path: path.join(OUT, 'pool-peer-b.png') }); }
     }
     check('both devices see every shot end the same', same && played >= 5, `${played} shots`);
+    {   // the inviter's cue is theirs only: the other plays with the classic one; the one not playing sees it faded
+      const a = await G(A.page);
+      if (!a.st.over) {
+        const [ca, cb] = await Promise.all([A, B].map(x => waitFor(() => x.page.evaluate(() => !!document.querySelector('.poolcv').dataset.cue), 8000).then(() => x.page.evaluate(() => document.querySelector('.poolcv').dataset.cue))));
+        const want = a.mine ? ['mine:gold', 'theirs:gold'] : ['theirs:classic', 'mine:classic'];
+        check('the inviter\'s chosen cue for the inviter only, and the other\'s turn faded on each side', ca === want[0] && cb === want[1], ca + ' / ' + cb);
+      }
+    }
     // a phone held upright in a game with someone (the call, voice and emoji buttons under the table): nothing overlaps,
     // and no empty bar where the "other player away" notice is not showing
     for (const [w, hgt] of [[360, 740], [390, 844]]) {

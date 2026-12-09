@@ -203,8 +203,9 @@ function setupIpc() {
     }
   });
   const updater = new Updater(app, EDITION);
-  handle('upd:check', () => updater.check());
-  handle('upd:install', () => updater.install(p => emit('upd:progress', p)));
+  // to === 'global': the local edition moving up to the global one (nothing else is accepted)
+  handle('upd:check', to => updater.check(to === 'global' ? 'global' : undefined));
+  handle('upd:install', to => updater.install(p => emit('upd:progress', p), to === 'global' ? 'global' : undefined));
   on('ui:focus', () => showWindow());
   on('ui:lang', l => { if (l === 'ar' || l === 'en') { uiLang = l; buildTray(); } });
   // an incoming call: the window comes up over the others while it rings
@@ -226,6 +227,8 @@ function setupIpc() {
     shell.openExternal(RELEASES); return 'opened';
   });
   handle('share:text', t => { clipboard.writeText(String(t)); return 'copied'; });
+  // "paste" in the add-by-key field: only a device key found on the clipboard goes to the page, never the rest
+  handle('clip:key', () => { const m = clipboard.readText().slice(0, 4000).toLowerCase().replace(/\s+/g, '').match(/[0-9a-f]{64}/); return m ? m[0] : ''; });
   // a photo from the chat to the clipboard, to paste in another program (decoded by Electron: a bad image is just refused)
   handle('share:image', bytes => {
     if (!(bytes instanceof Uint8Array) || bytes.length > 30 * 1024 * 1024) return 'failed';

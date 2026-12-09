@@ -40,9 +40,11 @@ contextBridge.exposeInMainWorld('sharikNative', {
     show: p => ipcRenderer.invoke('fs:show', p),
     openFile: p => ipcRenderer.invoke('fs:open-file', p),
   },
+  // a device key on the clipboard (64 hex digits), or '': nothing else of the clipboard reaches the page
+  clipKey: () => ipcRenderer.invoke('clip:key'),
   updates: {
-    check: () => ipcRenderer.invoke('upd:check'),
-    install: () => ipcRenderer.invoke('upd:install'),
+    check: to => ipcRenderer.invoke('upd:check', to === 'global' ? 'global' : ''),
+    install: to => ipcRenderer.invoke('upd:install', to === 'global' ? 'global' : ''),
     onProgress: f => listeners['upd:progress'].push(f),
   },
   attention: (title, body) => ipcRenderer.send('ui:attention', title, body),

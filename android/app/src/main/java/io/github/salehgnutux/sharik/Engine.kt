@@ -464,8 +464,15 @@ object Engine {
                 "orient" -> { val land = a.optString(0) == "landscape"; activity?.runOnUiThread { activity?.requestedOrientation = if (land) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
                 "lang" -> {}
                 "callAudio" -> callAudio(a.optBoolean(0), a.optBoolean(1))
-                "updCheck" -> io.execute { call(id) { Updater.check(app) } }
-                "updInstall" -> io.execute { call(id) { Updater.install(app) { p -> main.post { proxy?.postMessage(JSONObject().put("ev", "updProgress").put("p", p).toString()) } } } }
+                // "paste" in the add-by-key field: only a device key (64 hex digits) found on the clipboard comes back,
+                // never the rest of what is there; read only when the person presses the button (the app in front)
+                "clipKey" -> main.post { answer(id, runCatching {
+                    val cm = app.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    val t = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(app)?.toString()?.take(4000) ?: ""
+                    Regex("[0-9a-f]{64}").find(t.lowercase().replace(Regex("\\s+"), ""))?.value ?: ""
+                }.getOrDefault("")) }
+                "updCheck" -> io.execute { call(id) { Updater.check(app, a.optString(0).takeIf { it == "global" }) } }
+                "updInstall" -> io.execute { call(id) { Updater.install(app, a.optString(0).takeIf { it == "global" }) { p -> main.post { proxy?.postMessage(JSONObject().put("ev", "updProgress").put("p", p).toString()) } } } }
                 else -> if (id > 0) fail(id, "unknown")
             }
         } catch (e: Exception) { if (id > 0) fail(id, e.message ?: "error") }

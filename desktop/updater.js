@@ -71,9 +71,17 @@ const ASSETS = {
 };
 
 class Updater {
-  constructor(app, edition) { this.app = app; this.found = null; this.asset = ASSETS[edition === 'global' ? 'global' : 'local']; }
+  constructor(app, edition) { this.app = app; this.found = null; this.edition = edition === 'global' ? 'global' : 'local'; this.asset = ASSETS[this.edition]; }
 
-  async check() {
+  /** The files to look for: this edition's, or the global edition's when the local one asks to move up to it
+   *  (only that way round; the same version counts then, since the edition is what changes). */
+  pick(to) {
+    const up = to === 'global' && this.edition === 'local';
+    return { up, asset: up ? ASSETS.global : this.asset };
+  }
+
+  async check(to) {
+    const { up, asset: pattern } = this.pick(to);
     const list = JSON.parse((await get(`https://api.github.com/repos/${REPO}/releases?per_page=20`, { json: true })).toString('utf8'));
     const cur = ver(this.app.getVersion()) || [0, 0, 0];
     const k = kind(this.app);
@@ -81,29 +89,31 @@ class Updater {
     for (const r of Array.isArray(list) ? list : []) {
       const v = ver(r.tag_name);
       if (!v || r.draft) continue;
-      const asset = (r.assets || []).find(a => (this.asset[k] || this.asset.appimage).test(a.name)); // unknown kind: still report it
+      if (up && r.prerelease) continue; // moving up only ever to a stable release
+      const asset = (r.assets || []).find(a => (pattern[k] || pattern.appimage).test(a.name)); // unknown kind: still report it
       const sums = (r.assets || []).find(a => a.name === 'SHA256SUMS.txt');
       if (!asset || !sums) continue;
       if (!best || newer(v, best.v)) best = { v, r, asset, sums };
     }
-    const res = { current: this.app.getVersion(), kind: k, available: false };
+    const res = { current: this.app.getVersion(), kind: k, available: false, edition: up ? 'global' : this.edition };
     if (best) {
       res.latest = best.v.join('.');
       res.notes = String(best.r.body || '').slice(0, 3000);
       res.size = best.asset.size;
       res.prerelease = !!best.r.prerelease;
-      res.available = newer(best.v, cur);
+      res.available = newer(best.v, cur) || (up && !newer(cur, best.v));
     }
-    this.found = res.available ? best : null;
+    this.found = res.available ? { ...best, up } : null;
     return res;
   }
 
-  async install(onProgress) {
-    if (!this.found) await this.check();
+  async install(onProgress, to) {
+    const want = this.pick(to).up;
+    if (!this.found || this.found.up !== want) await this.check(to);
     const f = this.found;
-    if (!f) return 'none';
+    if (!f || f.up !== want) return 'none';
     const k = kind(this.app);
-    if (!this.asset[k]) return 'manual';
+    if (!this.pick(to).asset[k]) return 'manual';
     const sums = (await get(f.sums.browser_download_url)).toString('utf8');
     const line = sums.split('\n').map(l => l.trim().split(/\s+/)).find(p => p[1] === f.asset.name || p[1] === '*' + f.asset.name);
     if (!line || !/^[0-9a-f]{64}$/.test(line[0])) throw new Error('no checksum for ' + f.asset.name);
@@ -124,8 +134,11 @@ class Updater {
       this.restart(target);
       return 'ok';
     }
-    const cmd = k === 'deb' ? ['apt-get', 'install', '-y', file]
-      : (fs.existsSync('/usr/bin/dnf') ? ['dnf', 'install', '-y', file] : ['zypper', '--non-interactive', 'install', '--allow-unsigned-rpm', file]);
+    // the same version of the other edition is the same package to the system: it must be told to put it in again
+    const same = !newer(f.v, ver(this.app.getVersion()) || [0, 0, 0]);
+    const cmd = k === 'deb' ? ['apt-get', 'install', '-y', ...(same ? ['--reinstall'] : []), file]
+      : fs.existsSync('/usr/bin/dnf') ? ['dnf', same ? 'reinstall' : 'install', '-y', file]
+      : ['zypper', '--non-interactive', 'install', '--allow-unsigned-rpm', ...(same ? ['--force'] : []), file];
     await new Promise((res, rej) => execFile('pkexec', cmd, { timeout: 15 * 60000 }, err => err ? rej(new Error(err.code === 126 ? 'cancelled' : 'install failed')) : res()));
     fs.rmSync(file, { force: true });
     this.restart(process.execPath);

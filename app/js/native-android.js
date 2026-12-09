@@ -68,8 +68,8 @@
       openFile: function (p) { return call('fopenfile', p); },
     },
     updates: {
-      check: function () { return call('updCheck'); },
-      install: function () { return call('updInstall'); },
+      check: function (to) { return call('updCheck', to === 'global' ? 'global' : ''); },
+      install: function (to) { return call('updInstall', to === 'global' ? 'global' : ''); },
       onProgress: function (f) { L.upd.push(f); },
     },
     attention: function (title, body, kind) { send('attention', title, body, kind || ''); },
@@ -118,6 +118,8 @@
     share: {
       installer: function (text) { return call('shareInstaller', text); },
       text: function (text) { return call('shareText', text); },
+      // a device key on the clipboard (64 hex digits), or '': nothing else of the clipboard is read
+      clipKey: function () { return call('clipKey'); },
       // a message's photos or files to another app: begin, then open / write each in pieces, then send
       outBegin: function () { return call('shBegin'); },
       outOpen: function (name) { return call('shOpen', String(name)); },

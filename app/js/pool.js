@@ -216,11 +216,14 @@ export const FELTS = ['green', 'grass', 'blue', 'red', 'wine', 'purple', 'teal',
 export const FRAMES = ['walnut', 'oak', 'mahogany', 'black', 'white'];
 // clock (since 1.3.7): seconds for each shot, 0 = open play; the time running out is a foul
 export const CLOCKS = [0, 15, 30, 60];
+// the cue (since 1.7.0): chosen by the one who invites, for their own cue only; the other plays with the classic one.
+// Only a look: a device that does not know it simply draws the classic cue for both.
+export const CUES = ['classic', 'ebony', 'royal', 'carbon', 'rose', 'gold'];
 
 export const pool = {
   // two: 1 (since 1.3.7, only between devices that both have it): after a foul the other player has two shots, from where
   // the cue ball lies (behind the line if it went in); without it (1.3.6), ball in hand anywhere
-  options: o => ({ style: ['us', 'uk'].includes(o && o.style) ? o.style : 'us', felt: FELTS.includes(o && o.felt) ? o.felt : 'red', frame: FRAMES.includes(o && o.frame) ? o.frame : 'walnut', ...(o && o.two === 1 ? { two: 1 } : {}), ...(o && CLOCKS.includes(o.clock) && o.clock ? { clock: o.clock } : {}), ...(o && o.guide === 'off' ? { guide: 'off' } : {}) }),
+  options: o => ({ style: ['us', 'uk'].includes(o && o.style) ? o.style : 'us', felt: FELTS.includes(o && o.felt) ? o.felt : 'red', frame: FRAMES.includes(o && o.frame) ? o.frame : 'walnut', ...(o && o.two === 1 ? { two: 1 } : {}), ...(o && CLOCKS.includes(o.clock) && o.clock ? { clock: o.clock } : {}), ...(o && o.guide === 'off' ? { guide: 'off' } : {}), ...(o && CUES.includes(o.cue) && o.cue !== 'classic' ? { cue: o.cue } : {}) }),
   init: (o, first, seed) => {
     const opt = pool.options(o);
     return { ...opt, b: rack(String(seed || '')), turn: first, grp: [null, null], open: true, bih: 'kitchen', brk: true, n: 0, over: false, winner: null, why: null, last: null, extra: 0 };

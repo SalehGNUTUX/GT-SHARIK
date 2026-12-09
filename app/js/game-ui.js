@@ -8,8 +8,8 @@ import { GAMES, MULTI, ODD_MOTIFS, ODD_TARGET_PTS } from './game-rules.js';
 import { EMOTES } from './games.js';
 import { LEVELS } from './game-ai.js';
 import { CARDS } from './cards.js';
-import { poolView, FELT, FRAME } from './pool-ui.js';
-import { FELTS, FRAMES, CLOCKS } from './pool.js';
+import { poolView, FELT, FRAME, CUE } from './pool-ui.js';
+import { FELTS, FRAMES, CLOCKS, CUES } from './pool.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const ODD_MS = { easy: 12000, medium: 14000, hard: 16000 };
@@ -44,8 +44,9 @@ const TX = {
     multi: 'للجميع', pair: 'لاثنين', size: 'الحجم', diff: 'الصعوبة', diffs: { easy: 'سهل', medium: 'متوسط', hard: 'صعب' }, seeds: n => `${n} بذور`,
     needUpdate: 'يحتاج إصداراً أحدث من «شارك» عند الطرف الآخر',
     alone: 'العب على هذا الجهاز', aloneHint: 'ضد الجهاز، أو مع شخص بجانبك تتبادلان الدور.', vsAi: 'ضد الجهاز', twoHere: 'شخصان هنا', level: 'المستوى',
-    optsShow: 'الخيارات', optsHide: 'إخفاء الخيارات', beta: 'تجريبية', lookOf: { felt: 'القماش', frame: 'الإطار', clock: 'وقت كل ضربة', guide: 'مسارات الكرات' }, guideOn: 'ظاهرة', guideOff: 'مخفية (أصعب)', clockOpen: 'مفتوح', secs: n => `${n} ث`,
+    optsShow: 'الخيارات', optsHide: 'إخفاء الخيارات', beta: 'تجريبية', lookOf: { felt: 'القماش', frame: 'الإطار', cue: 'عصاك (تظهر لك وللخصم، وعصاه تبقى عادية)', clock: 'وقت كل ضربة', guide: 'مسارات الكرات' }, guideOn: 'ظاهرة', guideOff: 'مخفية (أصعب)', clockOpen: 'مفتوح', secs: n => `${n} ث`,
     felts: { green: 'أخضر البطولات', grass: 'أخضر عشبي', blue: 'أزرق', red: 'أحمر', wine: 'خمري', purple: 'بنفسجي', teal: 'فيروزي', tan: 'جملي', black: 'فحمي' },
+    cues: { classic: 'كلاسيكية', ebony: 'أبنوس', royal: 'ملكية زرقاء', carbon: 'كربون', rose: 'خمرية', gold: 'سوداء ذهبية' },
     frames: { walnut: 'جوز داكن', oak: 'بلوط فاتح', mahogany: 'ماهوجني', black: 'أسود لامع', white: 'أبيض عصري' }, histTitle: 'سجل اللعب', histAll: 'سجل اللعب كله', histWith: n => `سجل اللعب مع «${n}»`, histNone: 'لم تُلعب أي جولة بعد.',
     histSum: (r, w, l, d) => `${r} جولة: فزت ${w}، خسرت ${l}، تعادل ${d}`, histW: n => `فوز ${n}`, histL: n => `خسارة ${n}`, histD: n => `تعادل ${n}`, histRounds: n => `${n} جولة`, histByGame: 'حسب اللعبة', histList: 'الجلسات بتاريخها', soundOff: 'إسكات أصوات اللعبة', soundOn: 'إعادة أصوات اللعبة', poolStyles: { us: 'كرات مرقّمة', uk: 'حمراء وصفراء' },
     levels: { easy: 'سهل', medium: 'متوسط', hard: 'صعب', pro: 'محترف' }, computer: 'الجهاز', guest: 'الضيف', thinking: 'يفكّر…',
@@ -90,8 +91,9 @@ const TX = {
     multi: 'Everyone', pair: 'Two', size: 'Size', diff: 'Difficulty', diffs: { easy: 'Easy', medium: 'Medium', hard: 'Hard' }, seeds: n => `${n} seeds`,
     needUpdate: 'Needs a newer Sharik on their side',
     alone: 'Play on this device', aloneHint: 'Against the computer, or with someone next to you, taking turns.', vsAi: 'Computer', twoHere: 'Two here', level: 'Level',
-    optsShow: 'Options', optsHide: 'Hide options', beta: 'Beta', lookOf: { felt: 'Cloth', frame: 'Frame', clock: 'Time per shot', guide: 'Ball paths' }, guideOn: 'Shown', guideOff: 'Hidden (harder)', clockOpen: 'Open', secs: n => `${n} s`,
+    optsShow: 'Options', optsHide: 'Hide options', beta: 'Beta', lookOf: { felt: 'Cloth', frame: 'Frame', cue: 'Your cue (both see it; theirs stays classic)', clock: 'Time per shot', guide: 'Ball paths' }, guideOn: 'Shown', guideOff: 'Hidden (harder)', clockOpen: 'Open', secs: n => `${n} s`,
     felts: { green: 'Tournament green', grass: 'Grass green', blue: 'Blue', red: 'Red', wine: 'Wine', purple: 'Purple', teal: 'Teal', tan: 'Camel', black: 'Charcoal' },
+    cues: { classic: 'Classic', ebony: 'Ebony', royal: 'Royal blue', carbon: 'Carbon', rose: 'Wine', gold: 'Black and gold' },
     frames: { walnut: 'Dark walnut', oak: 'Light oak', mahogany: 'Mahogany', black: 'Black gloss', white: 'Modern white' }, histTitle: 'Game history', histAll: 'All game history', histWith: n => `Game history with ${n}`, histNone: 'No round played yet.',
     histSum: (r, w, l, d) => `${r} rounds: won ${w}, lost ${l}, drawn ${d}`, histW: n => `${n} won`, histL: n => `${n} lost`, histD: n => `${n} drawn`, histRounds: n => n === 1 ? '1 round' : `${n} rounds`, histByGame: 'By game', histList: 'Sittings by date', soundOff: 'Mute game sounds', soundOn: 'Turn game sounds back on', poolStyles: { us: 'Numbered', uk: 'Reds & yellows' },
     levels: { easy: 'Easy', medium: 'Medium', hard: 'Hard', pro: 'Pro' }, computer: 'Computer', guest: 'Guest', thinking: 'Thinking…',
@@ -178,7 +180,7 @@ const INFO = {
         'تستمر في اللعب ما دمت تُدخل من مجموعتك بلا خطأ.',
         'الأخطاء: سقوط البيضاء، ألّا تلمس شيئاً، أن تلمس أولاً كرة ليست لك، ألّا تصل أي كرة إلى الحافة. بعد الخطأ يلعب الآخر ضربتين من حيث تقف البيضاء (وإن سقطت البيضاء يضعها خلف الخط)، ويحتفظ بالضربة الثانية ما دام يُدخل كراته. تظهر وسط الطاولة رسالة تشرح الخطأ وجزاءه.',
         'السوداء: حين تُنهي مجموعتك سمِّ جيبها (المس الجيب). إدخالها في الجيب المسمّى يُكسبك، وإدخالها قبل أوانها أو في جيب آخر أو مع خطأ يُخسرك. وإن سقطت في الكسرة أُعيدت إلى مكانها.'],
-      opts: 'كرات مرقّمة (كاملة اللون 1–7 ومخططة 9–15) أو حمراء وصفراء كالطاولة الإنجليزية؛ القوانين نفسها. ويختار من يرسل الدعوة لون القماش (تسعة ألوان منها الأخضر العشبي) والإطار (خمسة)، فيرى الاثنان الطاولة نفسها، ويختار كذلك وقت كل ضربة: مفتوح، أو 15 أو 30 أو 60 ثانية تعدّ تنازلياً، وانتهاء الوقت خطأ جزاؤه ضربتان للآخر. ويختار أيضاً إظهار مسارات الكرات (أين تصطدم البيضاء وإلى أين تذهب الكرة) أو إخفاءها لتصعب اللعبة؛ ويبقى خط التصويب المتقطع.',
+      opts: 'كرات مرقّمة (كاملة اللون 1–7 ومخططة 9–15) أو حمراء وصفراء كالطاولة الإنجليزية؛ القوانين نفسها. ويختار من يرسل الدعوة لون القماش (تسعة ألوان منها الأخضر العشبي) والإطار (خمسة)، فيرى الاثنان الطاولة نفسها، ويختار كذلك وقت كل ضربة: مفتوح، أو 15 أو 30 أو 60 ثانية تعدّ تنازلياً، وانتهاء الوقت خطأ جزاؤه ضربتان للآخر. ويختار أيضاً إظهار مسارات الكرات (أين تصطدم البيضاء وإلى أين تذهب الكرة) أو إخفاءها لتصعب اللعبة؛ ويبقى خط التصويب المتقطع. ويختار شكل عصاه (ستة أشكال)، وتبقى عصا الخصم كلاسيكية. وتُحفظ هذه الخيارات حتى تغيّرها.',
       levels: { easy: 'يختار ضربات سهلة ويرتجف تصويبه وقوته كثيراً.', medium: 'يصوّب جيداً ويخطئ أحياناً، ولا يفكّر في ما بعد الضربة.', hard: 'دقيق، ويفكّر أين تقف البيضاء بعد الضربة، ويلعب دفاعاً إن لم يجد ضربة.', pro: 'دقيق جداً، يخطط للضربة التالية ويترك لك أصعب وضع.' } },
   },
   en: {
@@ -228,7 +230,7 @@ const INFO = {
         'You keep playing as long as you pot your own balls without a foul.',
         'Fouls: the cue ball goes in, nothing is hit, another group’s ball is hit first, or no ball reaches a cushion. After a foul the other plays two shots from where the cue ball lies (behind the line if it went in), and keeps the second shot while potting their own balls. A message in the middle of the table explains the foul and its penalty.',
         'The 8: once your group is gone, call its pocket (tap the pocket). Potting it there wins; potting it too early, in another pocket or with a foul loses. If it falls on the break it is put back.'],
-      opts: 'Numbered balls (solids 1–7, stripes 9–15) or reds and yellows as on an English table; the same rules. The one who invites picks the cloth (nine colours, grass green among them) and the frame (five); both see the same table. They also pick the time for each shot: open, or 15, 30 or 60 seconds counting down; running out of time is a foul, two shots for the other. They also choose whether the ball paths show (where the cue ball meets a ball, where that ball goes) or are hidden for a harder game; the dashed aim line stays.',
+      opts: 'Numbered balls (solids 1–7, stripes 9–15) or reds and yellows as on an English table; the same rules. The one who invites picks the cloth (nine colours, grass green among them) and the frame (five); both see the same table. They also pick the time for each shot: open, or 15, 30 or 60 seconds counting down; running out of time is a foul, two shots for the other. They also choose whether the ball paths show (where the cue ball meets a ball, where that ball goes) or are hidden for a harder game; the dashed aim line stays. They pick the look of their own cue too (six), the other’s stays classic. These choices are kept until changed.',
       levels: { easy: 'Picks easy shots and its aim and power wobble a lot.', medium: 'Aims well and misses now and then; does not think past the shot.', hard: 'Accurate; thinks where the cue ball stops and plays safe when there is no shot.', pro: 'Very accurate; plans the next shot and leaves you the hardest position.' } },
   },
 };
@@ -310,22 +312,23 @@ export function initGameUi(x) {
       o.vals.map(v => {
         const ok = !allowed || allowed(g, { [o.key]: v });
         return h('button', { class: 'gopt' + (opt[g][o.key] === v ? ' on' : ''), type: 'button', disabled: !ok, title: ok ? null : T_.needUpdate, 'aria-pressed': String(opt[g][o.key] === v),
-          onclick: e => { e.stopPropagation(); opt[g][o.key] = v; e.currentTarget.parentNode.querySelectorAll('button').forEach(b => { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); } }, o.label(v, T_));
+          onclick: e => { e.stopPropagation(); opt[g][o.key] = v; localStorage.setItem('sharik.opt.' + g, String(v)); e.currentTarget.parentNode.querySelectorAll('button').forEach(b => { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); } }, o.label(v, T_));
       }));
   }
-  // more choices on a tile (only the look of the table: chosen by the one who invites, the same on both screens);
-  // the last choice is remembered on this device
+  // more choices on a tile (the look of the table and the inviter's own cue: chosen by the one who invites, the same
+  // on both screens); the last choice is remembered on this device until the person changes it
   const LOOKS = {
     pool: [
       { key: 'felt', vals: FELTS, label: (v, T_) => h('i', { class: 'swatch', title: T_.felts[v], 'aria-label': T_.felts[v], css: { background: `radial-gradient(circle at 40% 35%, ${FELT[v][2]}, ${FELT[v][0]})` } }) },
       { key: 'frame', vals: FRAMES, label: (v, T_) => h('i', { class: 'swatch wood', title: T_.frames[v], 'aria-label': T_.frames[v], css: { background: `linear-gradient(135deg, ${FRAME[v][0]}, ${FRAME[v][1]})` } }) },
+      { key: 'cue', vals: CUES, label: (v, T_) => h('i', { class: 'swatch cue', title: T_.cues[v], 'aria-label': T_.cues[v], css: { background: `linear-gradient(90deg, ${CUE[v][1][1]} 0 38%, ${CUE[v][2]} 38% 44%, ${CUE[v][3][1]} 44% 66%, ${CUE[v][4]} 66% 70%, ${CUE[v][5]} 70% 100%)` } }) },
       { key: 'clock', vals: CLOCKS, text: true, label: (v, T_) => v ? T_.secs(v) : T_.clockOpen },
       { key: 'guide', vals: ['on', 'off'], text: true, label: (v, T_) => v === 'on' ? T_.guideOn : T_.guideOff },
     ],
   };
   function lookRows(g, opt, T_) {
     return (LOOKS[g] || []).map(o => h('div', { class: 'gseg glook', role: 'group', 'aria-label': T_.lookOf[o.key] }, h('small', { text: T_.lookOf[o.key] }),
-      o.vals.map(v => h('button', { class: 'gopt' + (o.text ? '' : ' sw') + (opt[g][o.key] === v ? ' on' : ''), type: 'button', 'aria-pressed': String(opt[g][o.key] === v), title: o.text ? null : T_[o.key === 'felt' ? 'felts' : 'frames'][v],
+      o.vals.map(v => h('button', { class: 'gopt' + (o.text ? '' : ' sw') + (opt[g][o.key] === v ? ' on' : ''), type: 'button', 'aria-pressed': String(opt[g][o.key] === v), title: o.text ? null : T_[o.key === 'felt' ? 'felts' : o.key === 'cue' ? 'cues' : 'frames'][v],
         onclick: e => {
           e.stopPropagation(); opt[g][o.key] = v; localStorage.setItem('sharik.look.' + g + '.' + o.key, v);
           e.currentTarget.parentNode.querySelectorAll('button').forEach(b => { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
@@ -334,12 +337,17 @@ export function initGameUi(x) {
   function defaults() {
     const o = {};
     for (const g of ORDER) {
-      o[g] = OPTS[g] ? { [OPTS[g].key]: OPTS[g].vals[0] } : {};
+      // the last choice of each game stays until the person changes it (on this device)
+      const saved = localStorage.getItem('sharik.opt.' + g);
+      o[g] = OPTS[g] ? { [OPTS[g].key]: OPTS[g].vals.find(x => String(x) === saved) ?? OPTS[g].vals[0] } : {};
       for (const l of LOOKS[g] || []) { const v = localStorage.getItem('sharik.look.' + g + '.' + l.key); o[g][l.key] = l.vals.find(x => String(x) === v) ?? l.vals[0]; }
     }
     return o;
   }
   function tile(g, opt, T_, onPlay, opts = {}) {
+    // a remembered choice the other side cannot play yet: back to the default, the tile stays open
+    const ok = OPTS[g] && opts.allowed;
+    if (ok && !opts.allowed(g, opt[g]) && opts.allowed(g, { ...opt[g], [OPTS[g].key]: OPTS[g].vals[0] })) opt[g][OPTS[g].key] = OPTS[g].vals[0];
     const blocked = opts.allowed && !opts.allowed(g, opt[g]);
     return h('div', { class: 'gtile' + (blocked ? ' off' : ''), id: 'gpick-' + g },
       h('button', { class: 'iconbtn ginfobtn', type: 'button', id: 'ginfo-' + g, title: T_.info, 'aria-label': T_.info + ': ' + T_.names[g], onclick: e => { e.stopPropagation(); infoSheet(g); } }, icon('info')),
@@ -1046,7 +1054,7 @@ export function initGameUi(x) {
   function poolBoard(s) {
     if (!ui.pool) ui.pool = poolView({ h, lang: getLang, play: mv => games.play(mv), canPlay: () => games.myTurn(), mySeat: () => games.mySeat(games.s),
       nameOf: seat => { const t = games.s; if (!t) return ''; if (t.kind === 'local') return seat === 0 ? (t.ai ? T().you : name(core.myId)) : t.ai ? T().computer : T().guest; return name(games.seatId(t, seat)); },
-      sound: () => !gameMuted(), sendAim: o => games.aim(o), rotate: native && native.orient ? on => native.orient(on ? 'landscape' : 'auto') : null });
+      sound: () => !gameMuted(), cueSeat: () => { const t = games.s; return t ? t.seats.indexOf(0) : -1; }, sendAim: o => games.aim(o), rotate: native && native.orient ? on => native.orient(on ? 'landscape' : 'auto') : null });
     ui.pool.update(s);
     return h('div', { class: 'gboard g-pool', id: 'gameboard' }, ui.pool.el);
   }

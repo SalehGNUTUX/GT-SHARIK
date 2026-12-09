@@ -6,7 +6,7 @@ import { Games } from './games.js';
 import { initGameUi } from './game-ui.js';
 import * as S from './store.js';
 import { emojiPanel, onlyEmojis, bigEmojis } from './emoji.js';
-import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, SHARE_TEXT, SITE, REPO } from './i18n.js';
+import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, shareText, SITE, REPO } from './i18n.js';
 import { icon } from './icons.js';
 import * as sounds from './sounds.js';
 import { avatarUrl, builtin, AVATAR_COUNT, photoFromFile } from './avatars.js';
@@ -279,7 +279,7 @@ async function renderList() {
   // rebuilt in memory, then only what changed is touched on screen (no blinking pictures on every presence change)
   const banners = [];
   if (ui.share) banners.push(h('button', { class: 'banner share', id: 'sharebanner', onclick: () => shareDialog() }, icon('share'), h('span', { text: t('shareInBanner', ui.share.items.length + (ui.share.text ? 1 : 0)) })));
-  if (ui.update && ui.update.available) banners.push(h('button', { class: 'banner', id: 'updbanner', onclick: updateDialog }, icon('download'), h('span', { text: t('updBanner', ui.update.latest) })));
+  if (ui.update && ui.update.available) banners.push(h('button', { class: 'banner', id: 'updbanner', onclick: () => updateDialog() }, icon('download'), h('span', { text: t('updBanner', ui.update.latest) })));
   if (near.length) banners.push(h('button', { class: 'banner', onclick: addDialog }, icon('house'), h('span', { text: t('nearbyBanner', near.length) })));
   morphKids($('#nearby'), banners);
   const rows = [];
@@ -738,10 +738,10 @@ function msgMenu(e, m) {
 }
 function closeMenu() { const m = $('#menu'); if (m) m.remove(); }
 
-function toast(text) {
+function toast(text, ms = 3500) {
   const el = h('div', { class: 'toast', text });
   $('#toasts').append(el);
-  setTimeout(() => el.remove(), 3500);
+  setTimeout(() => el.remove(), ms);
 }
 
 // ------------------------------------------------------------------ layers: the photo viewer, sheets, the confirmation box
@@ -1465,7 +1465,7 @@ const SECTION_BODY = {
       const tickOpen = () => {
         const left = Math.ceil((core.addrOpenUntil - Date.now()) / 1000);
         clear(open); open.classList.toggle('primary', left > 0);
-        open.append(icon(left > 0 ? 'link' : 'shield'), left > 0 ? t('vpnOpenFor', left) : t('vpnOpen'));
+        open.append(icon(left > 0 ? 'link' : 'shield'), left > 0 ? t('vpnOpenFor', duration(left)) : t('vpnOpen'));
       };
       tickOpen();
       const timer = setInterval(() => { if (!open.isConnected) { clearInterval(timer); return; } tickOpen(); }, 1000);
@@ -1476,7 +1476,7 @@ const SECTION_BODY = {
       try {
         const r = await run();
         if (r === 'connected') { closeDialog(); const c = [...core.contacts.values()].find(found); toast(t('pairDone', c ? core.displayName(c.id) : label)); if (c) openChat(c.id); }
-      } catch (e) { closeDialog(); toast(e.message === 'bad address' ? t('vpnBad') : e.message === 'busy' ? t('pairBusy') : t('pairFailed')); }
+      } catch (e) { closeDialog(); toast(e.message === 'bad address' ? t('vpnBad') : e.message === 'busy' ? t('pairBusy') : t('pairFailedFar'), 9000); }
     };
     // the internet by key: the desktop for now (the phones get it in a later version)
     const drawIr = async () => {
@@ -1508,7 +1508,13 @@ const SECTION_BODY = {
         if (!m || m[0] === core.iroh) { toast(t('vpnBad')); return; }
         adding(m[0].slice(0, 8) + '…', () => core.pairByKey(m[0]), x => x.ir === m[0]);
       } }, icon('personAdd'), t('vpnAdd'));
-      ibox.append(h('div', { class: 'section' }, h('b', { text: t('irAddTitle') }), h('div', { class: 'vpnrow' }, peer, go), h('p', { class: 'hint', text: t('irAddHint') })),
+      // paste: the key from the clipboard, read only on this press (the native side hands back the key alone)
+      const clip = native.clipKey || (native.share && native.share.clipKey);
+      const paste = clip ? h('button', { class: 'btn', id: 'irpaste', type: 'button', title: t('irPaste'), onclick: async () => {
+        const k = await clip().catch(() => '');
+        if (k) { peer.value = k.match(/.{1,8}/g).join(' '); peer.focus(); } else toast(t('irPasteNone'));
+      } }, icon('paste'), t('irPaste')) : null;
+      ibox.append(h('div', { class: 'section' }, h('b', { text: t('irAddTitle') }), h('div', { class: 'vpnrow' }, peer, paste, go), h('p', { class: 'hint', text: t('irAddHint') })),
         h('p', { class: 'hint' }, icon('shield'), t('irPrivacy')));
     };
     // a virtual network
@@ -1559,16 +1565,31 @@ const SECTION_BODY = {
         if (ui.update && ui.update.available) updateDialog();
       } }, icon('refresh'), t('updCheck')),
       h('p', { class: 'hint' }, icon('shield'), t('updPrivacy')),
+      // the local edition may move up to the global one: the same app with contact over the internet by key added,
+      // nothing lost (the same data stays), installed with the same checks as an update
+      core.info.edition !== 'global' ? h('div', { class: 'section', id: 'upgbox' },
+        h('b', { text: t('upgTitle') }),
+        h('p', { class: 'hint', text: t('upgText') }),
+        h('p', { class: 'hint', id: 'upgstatus', text: '' }),
+        h('button', { class: 'btn wide', id: 'upgglobal', onclick: async e => {
+          const b = e.currentTarget; b.disabled = true; const st = $('#upgstatus'); if (st) st.textContent = t('updChecking');
+          try {
+            const u = await native.updates.check('global');
+            if (st) st.textContent = u.available ? '' : t('upgNone');
+            if (u.available) updateDialog(u, 'global');
+          } catch (err) { if (st) st.textContent = t('updFailed'); }
+          b.disabled = false;
+        } }, icon('globe'), t('upgGo'))) : null,
     ]];
   },
 
   share() {
     const phone = native.platform === 'phone';
     let lang = getLang();
-    const text = h('textarea', { class: 'sharetext', readonly: true, rows: 9, dir: 'auto' });
+    const text = h('textarea', { class: 'sharetext', readonly: true, rows: 14, dir: 'auto' });
     const seg = h('div', { class: 'seg' });
     const draw = () => {
-      text.value = SHARE_TEXT[lang];
+      text.value = shareText(lang, core.info.edition);
       text.dir = lang === 'ar' ? 'rtl' : 'ltr';
       clear(seg).append(
         h('button', { class: 'btn' + (lang === 'ar' ? ' on' : ''), 'data-lang': 'ar', onclick: () => { lang = 'ar'; draw(); } }, 'العربية'),
@@ -1577,12 +1598,12 @@ const SECTION_BODY = {
     draw();
     const installer = async () => {
       try {
-        const r = await native.share.installer(SHARE_TEXT[lang]);
+        const r = await native.share.installer(shareText(lang, core.info.edition));
         if (r === 'shown') toast(t('shareShown')); else if (r === 'opened') toast(t('shareOpened')); else if (r === 'failed') toast(t('shareFailed'));
       } catch (e) { toast(t('shareFailed')); }
     };
     const link = async () => {
-      try { const r = await native.share.text(SHARE_TEXT[lang]); if (r === 'copied') toast(t('shareCopied')); }
+      try { const r = await native.share.text(shareText(lang, core.info.edition)); if (r === 'copied') toast(t('shareCopied')); }
       catch (e) { toast(t('shareFailed')); }
     };
     return [[
@@ -1632,22 +1653,25 @@ function autoCheck() {
   const last = Number(localStorage.getItem('sharik.updateLast') || 0);
   if (Date.now() - last > 20 * 3600 * 1000) checkUpdates(false);
 }
-function updateDialog() {
-  const u = ui.update; if (!u || !u.available) return;
+/** to === 'global': the local edition moving up to the global one (u is then that check's answer). */
+function updateDialog(u = ui.update, to) {
+  if (!u || !u.available) return;
+  const up = to === 'global';
   const bar = h('div', { class: 'prog hidden' }, h('i'));
   const status = h('p', { class: 'hint', text: '' });
   const go = h('button', { class: 'btn gold', onclick: async () => {
     go.disabled = true; bar.classList.remove('hidden'); status.textContent = t('updDownloading');
     native.updates.onProgress(p => { bar.firstChild.style.width = Math.round(p * 100) + '%'; });
     try {
-      const r = await native.updates.install();
+      const r = await native.updates.install(up ? 'global' : undefined);
       status.textContent = r === 'ok' ? (native.platform === 'phone' ? t('updAndroidConfirm') : t('updRestart'))
         : r === 'needs-permission' ? t('updPermission') : r === 'manual' ? t('updManual') : '';
       if (r !== 'ok') go.disabled = false;
     } catch (e) { status.textContent = t('updInstallFailed') + ': ' + e.message; go.disabled = false; }
-  } }, icon('download'), t('updInstall'));
-  dialog('update', t('updAvailable', u.latest), [
+  } }, icon('download'), t(up ? 'upgInstall' : 'updInstall'));
+  dialog('update', up ? t('upgTitle') + ' · ' + u.latest : t('updAvailable', u.latest), [
     h('p', { text: t('updCurrent', u.current) + (u.size ? ' · ' + size(u.size) : '') }),
+    up ? h('p', { class: 'hint', text: t('upgKeep') }) : null,
     u.notes ? h('pre', { class: 'notes', dir: 'auto', text: u.notes }) : null,
     bar, status,
     h('p', { class: 'hint' }, icon('shield'), t('updPrivacy')),

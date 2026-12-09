@@ -869,6 +869,7 @@ body.callsmall .gamepill { bottom: 5.2rem; }
 .gopt.sw.on { box-shadow: 0 0 0 2px var(--accent); }
 .swatch { display: inline-block; width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(0,0,0,.3); }
 .swatch.wood { border-radius: 6px; }
+.swatch.cue { width: 44px; height: 12px; border-radius: 6px; }
 .pooltable { position: relative; }
 .poolfoul { position: absolute; inset: 0; margin: auto; width: min(86%, 420px); height: fit-content; padding: .9rem 1.1rem; border-radius: 16px; text-align: center;
   background: rgba(15, 18, 26, .9); color: #fff; box-shadow: 0 10px 40px rgba(0,0,0,.5); border: 2px solid #ef4444; cursor: pointer; animation: poolpop .25s ease-out; z-index: 2; }

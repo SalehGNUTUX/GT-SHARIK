@@ -46,7 +46,7 @@ export const STR = {
     pairCompare: name => `تأكد أن الرمز نفسه ظاهر على «${name}»`,
     pairIncoming: name => `«${name}» يريد إضافتك`, match: 'الرمز مطابق', notMatch: 'غير مطابق',
     pairWaitOther: 'ننتظر التأكيد على الجهاز الآخر…', pairDone: name => `أُضيف «${name}» إلى جهات الاتصال`,
-    pairCancelled: 'أُلغيت الإضافة', pairBusy: 'الجهاز الآخر مشغول بإضافة أخرى، حاول بعد قليل', pairFailed: 'تعذّر الاتصال بالجهاز',
+    pairCancelled: 'أُلغيت الإضافة', pairBusy: 'الجهاز الآخر مشغول بإضافة أخرى، حاول بعد قليل', pairFailed: 'تعذّر الاتصال بالجهاز', pairFailedFar: 'تعذّر الاتصال بالجهاز. تأكد أن الطرف الآخر ضغط «اسمح بإضافتي» وأنه ما زال مفتوحاً (عشر دقائق)، وأن لديكما النسخة الشاملة والتواصل عبر الإنترنت مفعّل. إن تكرر ذلك فقد تكون شبكته تحجب الاتصال: جرّبا شبكة أخرى (بيانات الجوال أو Wi-Fi).',
     pairWhy: 'لماذا الرمز؟ يضمن أن الجهاز الذي تضيفه هو فعلاً الذي أمامك، وأن لا أحد يتنصّت بينكما.',
     // groups
     newGroup: 'مجموعة جديدة', groupName: 'اسم المجموعة', groupNamePh: 'مثلاً: العائلة', groupMembers: 'الأعضاء', create: 'إنشاء',
@@ -66,10 +66,10 @@ export const STR = {
     remoteText: 'تصل بأفراد عائلتك وأنتم بعيدون عن البيت، بطريقتين معطّلتين حتى تفعّل إحداهما. لا خادم لـ«شارك»، ويبقى التشفير تشفير «شارك» نفسه مع مطابقة الرمز عند الإضافة.',
     irTitle: 'الإنترنت مباشرة بالمفتاح', irText: 'لكل جهاز مفتاح طويل يصل به الآخرون إليه أينما كان، دون تثبيت أي شيء آخر. يحاول الجهازان الاتصال المباشر، فإن تعذّر مرّت البيانات مشفّرة عبر خادم وسيط عام (iroh) لا يستطيع قراءتها.',
     irVideo: 'المكالمات الصوتية والمرئية تعمل عبر الإنترنت، بجودة تتكيّف مع سرعة الاتصال، ومشفّرة كالرسائل. المرئية تحتاج الإصدار 1.6 أو أحدث على الجهازين. والمكالمة الجماعية عبر الإنترنت غير مدعومة بعد.',
-    irOn: 'السماح بالتواصل عبر الإنترنت', irMine: 'مفتاح هذا الجهاز (أعطه لمن تريد أن يضيفك):', irCopy: 'نسخ المفتاح', irCopied: 'نُسخ المفتاح',
+    irOn: 'السماح بالتواصل عبر الإنترنت', irMine: 'مفتاح هذا الجهاز (أعطه لمن تريد أن يضيفك):', irPaste: 'لصق', irPasteNone: 'لا يوجد مفتاح جهاز في الحافظة. انسخ مفتاح الجهاز الآخر أولاً.', irCopy: 'نسخ المفتاح', irCopied: 'نُسخ المفتاح',
     irRenew: 'مفتاح جديد', irRenewAsk: 'سيتوقف المفتاح الحالي عن العمل، ولن يصل إليك من بعيد إلا من يعرف مفتاحك الجديد. يتعرّفه أفراد عائلتك وحدهم حين تلتقون في شبكة البيت، أو يضيفونك به من جديد. هل تريد مفتاحاً جديداً؟',
     irAddTitle: 'إضافة جهاز بمفتاحه', irPeer: 'الصق مفتاح الطرف الآخر هنا', irAddHint: 'اطلب من صاحب الجهاز أن يضغط «اسمح بإضافتي» عنده أولاً، ثم تطابقان الرمز كالعادة. ومن أضفته في البيت يعرف مفتاحك وحده، فيصل إليك من بعيد دون إضافة.',
-    irPrivacy: 'لا يقبل جهازك عبر الإنترنت إلا جهات اتصالك، ومن يضيفك خلال الدقيقتين اللتين تفتحهما. يرى الطرف الآخر عنوانك على الإنترنت حين يتصل جهازاكما مباشرة، ويعرف الخادم الوسيط أن جهازين يتصلان دون أن يرى المحتوى. أعطِ مفتاحك لعائلتك فقط.',
+    irPrivacy: 'لا يقبل جهازك عبر الإنترنت إلا جهات اتصالك، ومن يضيفك خلال الدقائق العشر التي تفتحها (تُغلق بعد أول إضافة). يرى الطرف الآخر عنوانك على الإنترنت حين يتصل جهازاكما مباشرة، ويعرف الخادم الوسيط أن جهازين يتصلان دون أن يرى المحتوى. أعطِ مفتاحك لعائلتك فقط.',
     irPhoneLater: 'التواصل عبر الإنترنت بالمفتاح، دون تثبيت أي شيء آخر، يصل إلى الهاتف في إصدار قادم.',
     onlineNet: 'متصل عبر الإنترنت', netVoice: 'المكالمة المرئية عبر الإنترنت تحتاج الإصدار 1.6 أو أحدث على الجهازين: المكالمة بالصوت فقط',
     e2eNet: 'الرسائل والمكالمات مشفّرة من طرف إلى طرف، ولا يقرؤها أي وسيط في الطريق.',
@@ -77,7 +77,7 @@ export const STR = {
     vpnText: 'إن كانت لديكم شبكة افتراضية خاصة على أجهزتكم: Tailscale أو Headscale أو ZeroTier أو Yggdrasil. يبقى التشفير هو تشفير «شارك» نفسه، ولا يقبل التطبيق إلا عناوين هذه الشبكات وعلى واجهتها فقط.',
     vpnOn: 'السماح بالشبكات الافتراضية', vpnFailed: 'تعذّر التفعيل',
     vpnMine: 'عنوان هذا الجهاز (أعطه للطرف الآخر):', vpnNoIf: 'لا توجد شبكة افتراضية مفعّلة على هذا الجهاز الآن. ثبّت إحداها وسجّل فيها، ثم عد إلى هنا.',
-    vpnOpen: 'اسمح بإضافتي', vpnOpenFor: n => `يمكن إضافتك الآن · ${n} ث`, vpnOpenHint: 'يضغطه من سيُضاف قبل أن يُدخل الطرف الآخر مفتاحه أو عنوانه، ويُغلق وحده بعد دقيقتين أو بعد أول إضافة.',
+    vpnOpen: 'اسمح بإضافتي', vpnOpenFor: n => `يمكن إضافتك الآن · ${n}`, vpnOpenHint: 'يضغطه من سيُضاف قبل أن يُدخل الطرف الآخر مفتاحه أو عنوانه، ويُغلق وحده بعد عشر دقائق أو بعد أول إضافة.',
     vpnAddTitle: 'إضافة جهاز بعنوانه', vpnAddr: 'العنوان، مثل 100.101.102.103', vpnAdd: 'أضف', vpnAddHint: 'اطلب من صاحب الجهاز أن يضغط «اسمح بإضافتي» عنده أولاً، ثم تطابقان الرمز كالعادة.', vpnBad: 'العنوان غير صحيح',
     vpnPrivacy: 'في الاتصال عبر شبكة افتراضية يرى كل طرف عنوان الآخر فيها، وتعرف الشركة المشغّلة للشبكة (إن وُجدت) أن جهازيكما يتصلان، دون أن ترى المحتوى.',
     addByAddr: 'إضافة جهاز بعيد', editionLocal: 'محلي', editionGlobal: 'شامل',
@@ -112,7 +112,7 @@ export const STR = {
     shareSend: 'مشاركة', shareCopy: 'نسخ النص',
     settings: 'الإعدادات', profile: 'الملف الشخصي', appearance: 'المظهر', language: 'اللغة', theme: 'الوضع',
     myFingerprint: 'بصمة جهازك', downloads: 'الملفات المستلمة', openFolder: 'فتح المجلد', about: 'حول',
-    aboutText: 'شارك — GT-SHARIK: برنامج حر (AGPL-3.0) للمراسلة ومشاركة الملفات على الشبكة المحلية.',
+    aboutText: 'شارك — GT-SHARIK: برنامج حر (GPL-3.0) للمراسلة ومشاركة الملفات على الشبكة المحلية.',
     privacyText: 'لا خوادم ولا حسابات ولا إنترنت: كل جهاز يتصل بالآخر مباشرة على شبكة البيت، والتشفير من طرف إلى طرف.',
     nameRequired: 'اكتب اسماً', close: 'إغلاق', saved: 'حُفظ',
     // files
@@ -125,6 +125,10 @@ export const STR = {
     updInstall: 'تنزيل وتثبيت', updDownloading: 'ينزّل ويتحقق من البصمة…', updFailed: 'تعذّر البحث عن التحديث (هل الحاسوب متصل بالإنترنت؟)',
     updInstallFailed: 'فشل التحديث', updRestart: 'ثُبّت التحديث، يُعاد تشغيل شارك…', updAndroidConfirm: 'أكّد التثبيت في نافذة أندرويد.',
     updPermission: 'اسمح لـ«شارك» بتثبيت التطبيقات في الإعدادات التي فُتحت، ثم اضغط «تنزيل وتثبيت» مجدداً.',
+    upgTitle: 'الترقية إلى النسخة الشاملة', upgGo: 'الترقية إلى النسخة الشاملة',
+    upgText: 'النسخة الشاملة هي «شارك» نفسه مع إمكانية التواصل عن بعد عبر الإنترنت بمفتاح الجهاز (رسائل وملفات ومكالمات صوتية ومرئية مشفّرة، دون خادم). تبقى محادثاتك وجهاتك وإعداداتك كما هي، والتواصل عبر الإنترنت لا يعمل إلا إذا شغّلته بنفسك.',
+    upgNone: 'لم نجد النسخة الشاملة لهذا الجهاز في الإصدارات المستقرة.', upgInstall: 'تنزيل وترقية',
+    upgKeep: 'لن يُحذف شيء: محادثاتك وجهاتك ومفاتيحك تبقى. تُتحقق البصمة والتوقيع كأي تحديث.',
     updManual: 'نزّل الإصدار الجديد من صفحة الإصدارات على GitHub.', updCurrent: v => `الإصدار الحالي: ${v}`,
     updPrivacy: 'البحث عن التحديثات هو الاتصال الوحيد بالإنترنت في «شارك»: يسأل GitHub عن الإصدارات، ولا يرسل شيئاً عنك ولا عن رسائلك. لا يُثبَّت شيء إلا إذا طابقت بصمته SHA-256 المنشورة.',
     // 1.3
@@ -197,7 +201,7 @@ export const STR = {
     pairCompare: name => `Check that “${name}” shows the same code`,
     pairIncoming: name => `“${name}” wants to add you`, match: 'Codes match', notMatch: 'Don\'t match',
     pairWaitOther: 'Waiting for the other device to confirm…', pairDone: name => `“${name}” was added to your contacts`,
-    pairCancelled: 'Adding was cancelled', pairBusy: 'The other device is busy adding someone else, try again shortly', pairFailed: 'Could not reach the device',
+    pairCancelled: 'Adding was cancelled', pairBusy: 'The other device is busy adding someone else, try again shortly', pairFailed: 'Could not reach the device', pairFailedFar: 'Could not reach the device. Make sure the other side pressed “Let me be added” and it is still open (ten minutes), and that you both have the Global edition with contact over the internet on. If it keeps happening their network may be blocking it: try another one (mobile data or Wi-Fi).',
     pairWhy: 'Why a code? It makes sure the device you add is really the one in front of you, and that nobody listens in between.',
     newGroup: 'New group', groupName: 'Group name', groupNamePh: 'e.g. Family', groupMembers: 'Members', create: 'Create',
     needMembers: 'Pick at least one member', leaveGroup: 'Leave group', addMembers: 'Add members', save: 'Save',
@@ -215,10 +219,10 @@ export const STR = {
     remoteText: 'Reach your family away from home, in two ways that stay off until you turn one on. Sharik has no server, and the encryption stays Sharik\'s own, with the code compared when adding.',
     irTitle: 'The internet, directly by key', irText: 'Each device has a long key others reach it by, wherever it is, with nothing else to install. The two devices try to link directly; when they cannot, the data goes encrypted through a public relay (iroh) that cannot read it.',
     irVideo: 'Voice and video calls work over the internet, with a quality that follows the connection, encrypted like the messages. Video needs version 1.6 or newer on both devices. Group calls over the internet are not supported yet.',
-    irOn: 'Allow contact over the internet', irMine: 'This device\'s key (give it to whoever should add you):', irCopy: 'Copy the key', irCopied: 'Key copied',
+    irOn: 'Allow contact over the internet', irMine: 'This device\'s key (give it to whoever should add you):', irPaste: 'Paste', irPasteNone: 'No device key on the clipboard. Copy the other device’s key first.', irCopy: 'Copy the key', irCopied: 'Key copied',
     irRenew: 'New key', irRenewAsk: 'The current key will stop working, and only those who know your new key will reach you from afar. Your family learns it by itself when you meet on the home network, or adds you again with it. Make a new key?',
     irAddTitle: 'Add a device by its key', irPeer: 'Paste the other device\'s key here', irAddHint: 'Ask the device\'s owner to press «Let me be added» first; then you compare the code as usual. Someone you added at home knows your key by itself, and reaches you from afar with no adding.',
-    irPrivacy: 'Over the internet your device lets in only your contacts, and whoever adds you during the two minutes you open. The other side sees your internet address when your devices link directly, and the relay knows two devices connect without seeing the content. Give your key to your family only.',
+    irPrivacy: 'Over the internet your device lets in only your contacts, and whoever adds you during the ten minutes you open (it closes after the first one). The other side sees your internet address when your devices link directly, and the relay knows two devices connect without seeing the content. Give your key to your family only.',
     irPhoneLater: 'Contact over the internet by key is on the computer for now, and comes to the phone in a coming version.',
     onlineNet: 'online over the internet', netVoice: 'Video over the internet needs version 1.6 or newer on both devices: voice only',
     e2eNet: 'Messages and calls are end-to-end encrypted; no one on the way can read them.',
@@ -226,7 +230,7 @@ export const STR = {
     vpnText: 'If you have a private virtual network on your devices: Tailscale, Headscale, ZeroTier or Yggdrasil. The encryption stays Sharik\'s own, and the app accepts only these networks\' addresses, and only on their interface.',
     vpnOn: 'Allow virtual networks', vpnFailed: 'Could not turn it on',
     vpnMine: 'This device\'s address (give it to the other person):', vpnNoIf: 'No virtual network is on on this device now. Install one and sign in, then come back here.',
-    vpnOpen: 'Let me be added', vpnOpenFor: n => `You can be added now · ${n} s`, vpnOpenHint: 'Pressed by the one being added, before the other enters the key or address; it closes by itself after two minutes or after one device is added.',
+    vpnOpen: 'Let me be added', vpnOpenFor: n => `You can be added now · ${n}`, vpnOpenHint: 'Pressed by the one being added, before the other enters the key or address; it closes by itself after ten minutes or after one device is added.',
     vpnAddTitle: 'Add a device by its address', vpnAddr: 'The address, e.g. 100.101.102.103', vpnAdd: 'Add', vpnAddHint: 'Ask the device\'s owner to press «Let me be added» first; then you compare the code as usual.', vpnBad: 'The address is not valid',
     vpnPrivacy: 'Over a virtual network each side sees the other\'s address on it, and the company running the network (if any) knows your two devices connect, without seeing the content.',
     addByAddr: 'Add a far-away device', editionLocal: 'Local', editionGlobal: 'Global',
@@ -261,7 +265,7 @@ export const STR = {
     shareSend: 'Share', shareCopy: 'Copy text',
     settings: 'Settings', profile: 'Profile', appearance: 'Appearance', language: 'Language', theme: 'Theme',
     myFingerprint: 'Your device fingerprint', downloads: 'Received files', openFolder: 'Open folder', about: 'About',
-    aboutText: 'شارك — GT-SHARIK: free software (AGPL-3.0) for messaging and file sharing on the local network.',
+    aboutText: 'شارك — GT-SHARIK: free software (GPL-3.0) for messaging and file sharing on the local network.',
     privacyText: 'No servers, no accounts, no internet: each device talks to the other directly on the home network, end-to-end encrypted.',
     nameRequired: 'Type a name', close: 'Close', saved: 'Saved',
     noSpace: 'Not enough free space', fileTooBig: 'The file is too large', receiving: 'Receiving…', sending: 'Sending…', cancelled: 'Cancelled',
@@ -273,6 +277,10 @@ export const STR = {
     updInstall: 'Download and install', updDownloading: 'Downloading and checking the fingerprint…', updFailed: 'Could not look for updates (is this device on the internet?)',
     updInstallFailed: 'Update failed', updRestart: 'Update installed, Sharik is restarting…', updAndroidConfirm: 'Confirm the installation in Android\'s window.',
     updPermission: 'Allow Sharik to install apps in the settings that just opened, then press “Download and install” again.',
+    upgTitle: 'Move up to the Global edition', upgGo: 'Move up to the Global edition',
+    upgText: 'The Global edition is the same Sharik with contact from afar over the internet by the device key (encrypted messages, files, voice and video calls, no server). Your chats, contacts and settings stay as they are, and the internet is used only once you turn it on yourself.',
+    upgNone: 'No Global edition for this device was found among the stable releases.', upgInstall: 'Download and move up',
+    upgKeep: 'Nothing is deleted: your chats, contacts and keys stay. The fingerprint and signature are checked as for any update.',
     updManual: 'Download the new version from the releases page on GitHub.', updCurrent: v => `Current version: ${v}`,
     updPrivacy: 'Looking for updates is the only time Sharik uses the internet: it asks GitHub for the releases and sends nothing about you or your messages. Nothing is installed unless its SHA-256 fingerprint matches the published one.',
     // 1.3
@@ -335,23 +343,39 @@ export function duration(s) { s = Math.max(0, Math.round(s)); const m = Math.flo
 // The text for sharing the app, in the language the user picks (not necessarily the app's).
 export const SITE = 'https://salehgnutux.github.io/GT-SHARIK/';
 export const REPO = 'https://github.com/SalehGNUTUX/GT-SHARIK';
+/** The text for sharing the app; from the global edition it says plainly which edition to take (the site offers both). */
+export const shareText = (l, edition) => SHARE_TEXT[l].replace('{G}', edition !== 'global' ? '' : l === 'ar'
+  ? '📥 هذه النسخة «الشاملة»: من الموقع اختر ملفات «النسخة الشاملة» (Sharik-Global)، أو ثبّت الملف المرفق مباشرة.\n\n'
+  : '📥 This is the Global edition: on the website pick the “Global edition” files (Sharik-Global), or install the attached file directly.\n\n');
 export const SHARE_TEXT = {
-  ar: `شارك — GT-SHARIK: تطبيق مراسلة عائلي يعمل على شبكة البيت فقط 🏠
+  ar: `شارك — GT-SHARIK: تطبيق مراسلة وألعاب للعائلة، خاص وآمن 🏠
 
-رسائل، ومكالمات صوت وفيديو، ورسائل صوتية، وصور وملفات، ومجموعة للعائلة… كلها مشفّرة من طرف إلى طرف، بلا إنترنت ولا حسابات ولا خوادم، فلا يخرج شيء من بيتك.
+💬 رسائل ورسائل صوتية وصور وملفات كبيرة بسرعة، ومجموعات للعائلة.
+📞 مكالمات صوت وفيديو، فردية وجماعية.
+🎮 ألعاب: البلياردو، والشطرنج، والدامة، والخربقة، والمنقلة، وقلب الأقراص، وخمسة في صف، وأربعة على التوالي، ودائرة وعلامة، ومربعات النقاط، والبطاقات المتطابقة، وجِد المختلف… تلعبها مع أهلك كلٌّ من جهازه، أو مع الحاسوب بمستويات صعوبة، أو اثنين على الجهاز نفسه.
+📶 يعمل على شبكة البيت (Wi-Fi) وعبر البلوتوث، بلا إنترنت ولا حسابات ولا خوادم.
+🌍 النسخة الشاملة تضيف التواصل مع الأقارب البعيدين عبر الإنترنت بمفتاح الجهاز، مباشرة ودون أي خادم.
+🔒 كل شيء مشفّر من طرف إلى طرف، فلا يطّلع على محادثاتك أحد غيرك.
+
 تطبيق حرّ ومفتوح المصدر، لأندرويد ولينكس.
 
-الموقع: ${SITE}
+${'{G}'}الموقع: ${SITE}
 الشيفرة المصدرية: ${REPO}
 
-#GNUTUX #شارك #GT_SHARIK #الخصوصية #التشفير #البرمجيات_الحرة #مفتوح_المصدر #لينكس #أندرويد #الأمان_الرقمي`,
-  en: `Sharik — GT-SHARIK: a family messenger that works on your home network only 🏠
+#GNUTUX #شارك #GT_SHARIK #الخصوصية #التشفير #ألعاب #البرمجيات_الحرة #مفتوح_المصدر #لينكس #أندرويد #الأمان_الرقمي`,
+  en: `Sharik — GT-SHARIK: a private, secure family messenger with games 🏠
 
-Messages, voice and video calls, voice notes, photos and files, a family group… all end-to-end encrypted, with no internet, no accounts and no servers, so nothing leaves your home.
+💬 Messages, voice notes, photos and big files sent fast, and family groups.
+📞 Voice and video calls, one to one and in groups.
+🎮 Games: billiards, chess, checkers, nine men’s morris, mancala, reversi, five in a row, four in a row, tic-tac-toe, dots and boxes, matching cards, odd one out… play with your family each on their own device, against the computer at several levels, or two on the same device.
+📶 Works on your home network (Wi-Fi) and over Bluetooth, with no internet, no accounts and no servers.
+🌍 The Global edition adds contact with faraway relatives over the internet by the device key, directly, with no server at all.
+🔒 Everything is end-to-end encrypted: nobody but you can read your chats.
+
 Free and open-source, for Android and Linux.
 
-Website: ${SITE}
+${'{G}'}Website: ${SITE}
 Source code: ${REPO}
 
-#GNUTUX #Sharik #GT_SHARIK #Privacy #Encryption #FreeSoftware #OpenSource #Linux #Android #E2EE`,
+#GNUTUX #Sharik #GT_SHARIK #Privacy #Encryption #Games #FreeSoftware #OpenSource #Linux #Android #E2EE`,
 };

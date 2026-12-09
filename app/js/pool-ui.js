@@ -20,6 +20,15 @@ export const FRAME = {
   black: ['#2a2a2d', '#111113', '0,0,0', '90,90,95', '#d8d8d8', ['#c9ced4', '#8c939b', '#545a61']],
   white: ['#efece6', '#cfcac0', '120,110,95', '255,255,255', '#5b5348', ['#c9ced4', '#8c939b', '#545a61']],
 };
+// cues: [tip, shaft (3 shades), joint, forearm and butt (3 shades), inlaid points, wrap, wrap lines]
+export const CUE = {
+  classic: ['#5a87b8', ['#e9d3a8', '#f7e8c6', '#c9a874'], '#c9ced4', ['#4b1d12', '#7b3420', '#3a150c'], '#d8c39a', '#151515', 'rgba(255,255,255,.08)'],
+  ebony: ['#4a6f96', ['#ead8b2', '#f8ecd0', '#cdb084'], '#e3e6ea', ['#111', '#2b2b2e', '#050505'], '#e8e8ec', '#8f1d1d', 'rgba(255,255,255,.12)'],
+  royal: ['#3b5f8a', ['#e9d3a8', '#f7e8c6', '#c9a874'], '#d9b25a', ['#0f2d6b', '#1e4fa8', '#0a1f4d'], '#e9c46a', '#101828', 'rgba(233,196,106,.18)'],
+  carbon: ['#2f4f6f', ['#3a3d42', '#5a5e65', '#26282c'], '#9aa3ad', ['#1b1d20', '#3b3f45', '#121315'], '#4fd1e8', '#0b0c0e', 'rgba(79,209,232,.18)'],
+  rose: ['#6a5a8a', ['#efe1c4', '#fbf1dc', '#d3b98e'], '#f1eee8', ['#5a1630', '#8a2a4c', '#3c0e20'], '#f4e6ea', '#f1eee8', 'rgba(90,22,48,.25)'],
+  gold: ['#56708f', ['#e9d3a8', '#f7e8c6', '#c9a874'], '#e2b84a', ['#151515', '#33302a', '#0a0a0a'], '#e2b84a', '#2a2418', 'rgba(226,184,74,.2)'],
+};
 const COL = { 1: '#f2c200', 2: '#1f4fc4', 3: '#d32020', 4: '#5b2a86', 5: '#f2711c', 6: '#0f7a3a', 7: '#7a1f1f', 8: '#111' };
 const ballCol = (n, style) => n === 0 ? '#f4f1e8' : style === 'uk' ? (n === 8 ? '#111' : n < 8 ? '#c8161d' : '#f3c315') : COL[n > 8 ? n - 8 : n];
 
@@ -100,7 +109,7 @@ function knock(kind, v) {
 }
 
 /**
- * The billiards view. env: { h, lang(), play(move), canPlay(), mySeat(), nameOf(seat), sound() (on/off) }
+ * The billiards view. env: { h, lang(), play(move), canPlay(), mySeat(), nameOf(seat), sound() (on/off), cueSeat() (the inviter's seat) }
  * Returns { el, update(session) }: the same element every time (the game window keeps it between redraws).
  */
 export function poolView(env) {
@@ -140,6 +149,8 @@ export function poolView(env) {
     place: null, call: -1, callSet: false, k: 1, portrait: false, dpr: 1, bg: null, key: '', msg: '', msgUntil: 0,
   };
   const ctx = canvas.getContext('2d');
+  // the cue of a seat: the one who invited has the cue they chose, everyone else the classic one
+  const cueOf = seat => { const st = v.s && v.s.st; return st && st.cue && env.cueSeat && env.cueSeat() === seat ? st.cue : 'classic'; };
 
   // ---------------------------------------------------------------- geometry of the view
   function layout() {
@@ -254,23 +265,24 @@ export function poolView(env) {
     c.strokeStyle = 'rgba(0,0,0,.6)'; c.lineWidth = 3; c.beginPath(); c.arc(x, y, R - 1.5, 0, Math.PI * 2); c.stroke();
     c.fillStyle = 'rgba(255,255,255,.75)'; c.beginPath(); c.ellipse(x - R * 0.38, y - R * 0.42, R * 0.2, R * 0.13, -0.6, 0, Math.PI * 2); c.fill();
   }
-  function drawCue(c, x, y, ux, uy, pull) {
+  function drawCue(c, x, y, ux, uy, pull, look) {
+    const K = CUE[look] || CUE.classic;
     c.save(); c.translate(x, y); c.rotate(Math.atan2(uy, ux) + Math.PI);
     const start = R + 10 + pull, L = 1450, w0 = 6.5, w1 = 15;
     const at = d => w0 + (w1 - w0) * (d / L);
     const part = (a, b, fill) => { c.fillStyle = fill; c.beginPath(); c.moveTo(start + a, -at(a)); c.lineTo(start + b, -at(b)); c.lineTo(start + b, at(b)); c.lineTo(start + a, at(a)); c.closePath(); c.fill(); };
+    const shade = (w, [a, b, d]) => { const g = c.createLinearGradient(0, -w, 0, w); g.addColorStop(0, a); g.addColorStop(0.5, b); g.addColorStop(1, d); return g; };
     c.fillStyle = 'rgba(0,0,0,.28)'; c.save(); c.translate(10, 14); part(0, L, 'rgba(0,0,0,.28)'); c.restore();
-    part(0, 9, '#5a87b8');                                         // tip
+    part(0, 9, K[0]);                                              // tip
     part(9, 30, '#f3f1ea');                                        // ferrule
-    const sh = c.createLinearGradient(0, -10, 0, 10); sh.addColorStop(0, '#e9d3a8'); sh.addColorStop(0.5, '#f7e8c6'); sh.addColorStop(1, '#c9a874');
-    part(30, 760, sh);                                             // maple shaft
-    part(760, 780, '#c9ced4'); part(780, 786, '#222');             // joint
-    const fa = c.createLinearGradient(0, -14, 0, 14); fa.addColorStop(0, '#4b1d12'); fa.addColorStop(0.5, '#7b3420'); fa.addColorStop(1, '#3a150c');
+    part(30, 760, shade(10, K[1]));                                // shaft
+    part(760, 780, K[2]); part(780, 786, '#222');                  // joint
+    const fa = shade(14, K[3]);
     part(786, 1080, fa);                                           // forearm
-    c.fillStyle = '#d8c39a';                                       // inlaid points
+    c.fillStyle = K[4];                                            // inlaid points
     for (const sgn of [-1, 1]) { c.beginPath(); c.moveTo(start + 1080, sgn * at(1080) * 0.9); c.lineTo(start + 900, 0); c.lineTo(start + 1080, sgn * at(1080) * 0.2); c.closePath(); c.fill(); }
-    part(1080, 1300, '#151515');                                   // wrap
-    c.strokeStyle = 'rgba(255,255,255,.08)'; c.lineWidth = 2;
+    part(1080, 1300, K[5]);                                        // wrap
+    c.strokeStyle = K[6]; c.lineWidth = 2;
     for (let d = 1090; d < 1300; d += 14) { c.beginPath(); c.moveTo(start + d, -at(d)); c.lineTo(start + d + 7, at(d)); c.stroke(); }
     part(1300, 1440, fa); part(1440, L, '#0d0d0d');               // butt and bumper
     c.restore();
@@ -324,24 +336,28 @@ export function poolView(env) {
           const tx = ux - nx / nl * (ux * nx / nl + uy * ny / nl), ty = uy - ny / nl * (ux * nx / nl + uy * ny / nl), tl = Math.sqrt(tx * tx + ty * ty);
           if (tl > 0.05) { c.strokeStyle = 'rgba(255,255,255,.4)'; c.lineWidth = 3; c.beginPath(); c.moveTo(gx, gy); c.lineTo(gx + tx / tl * 160, gy + ty / tl * 160); c.stroke(); }
         }
-        drawCue(c, cue.x, cue.y, ux, uy, 20 + v.power * 3.2);
+        drawCue(c, cue.x, cue.y, ux, uy, 20 + v.power * 3.2, cueOf(st.turn));
       }
     }
     // the other player's turn: their cue, faded, where they aim and as far back as they pull (their cue ball where
     // they hold it, when it is in hand)
-    const g = v.ghost;
-    if (!live && g && st && !st.over && !v.anim && g.n === st.n && st.turn !== env.mySeat()) {
+    // before they move it, their cue rests where the turn would aim: always there, always faded, so it is clear whose turn it is
+    const g = v.ghost && st && v.ghost.n === st.n ? v.ghost : { x: v.aim.x, y: v.aim.y, p: 0, call: -1 };
+    let shown = live && cue && !cue.in && !v.placing ? 'mine:' + cueOf(st.turn) : '';
+    if (!live && st && !st.over && !v.anim && !v.queue.length && st.turn !== env.mySeat()) {
       const gx = cue && !cue.in ? cue.x : null, gy = cue && !cue.in ? cue.y : null;
       if (gx != null) {
+        shown = 'theirs:' + cueOf(st.turn);
         c.save(); c.globalAlpha = 0.35;
         c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 3; c.setLineDash([14, 12]);
         c.beginPath(); c.moveTo(gx + g.x * R, gy + g.y * R); c.lineTo(gx + g.x * 700, gy + g.y * 700); c.stroke(); c.setLineDash([]);
-        c.globalAlpha = 0.9;
-        drawCue(c, gx, gy, g.x, g.y, 20 + g.p * 3.2);
+        c.globalAlpha = 0.45;
+        drawCue(c, gx, gy, g.x, g.y, 20 + g.p * 3.2, cueOf(st.turn));
         if (g.call >= 0 && g.call < AIM.length) { const P = AIM[g.call]; c.strokeStyle = '#fbbf24'; c.lineWidth = 8; c.beginPath(); c.arc(P.x, P.y, 62, 0, Math.PI * 2); c.stroke(); }
         c.restore();
       }
     }
+    canvas.dataset.cue = shown;                                    // which cue is on the table (and whose): for the tests
   }
 
   // ---------------------------------------------------------------- playing a shot out

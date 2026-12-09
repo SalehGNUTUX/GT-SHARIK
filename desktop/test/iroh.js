@@ -107,7 +107,16 @@ const SET = '#me > button:first-child';
     check('not a key: refused before any call', !!(await A.page.waitForSelector('.toast', { timeout: 3000 }).catch(() => null)));
     // B opens the door; A adds it by its key (pasted with spaces, as copied from the screen); both see the same code
     await B.page.click('#vpnopen');
-    await A.page.fill('#irpeer', bKey.match(/.{1,8}/g).join(' ')); await A.page.click('#iradd');
+    // the paste button: only a device key comes from the clipboard, never the rest of it
+    const clip = t => A.app.evaluate(({ clipboard }, t) => { clipboard.readText = () => t; }, t);   // the system clipboard is out of reach in the test's namespace
+    await clip('a private note, no key in it'); await A.page.fill('#irpeer', '');
+    await A.page.click('#irpaste');
+    check('paste with no key on the clipboard: said, the field stays empty', !!(await A.page.waitForSelector('.toast', { timeout: 3000 }).catch(() => null)) && (await A.page.inputValue('#irpeer')) === '');
+    await clip('here is my key:\n' + bKey.match(/.{1,8}/g).join(' ').toUpperCase() + '\nthanks');
+    await A.page.click('#irpaste');
+    check('paste: the key alone goes into the field', (await A.page.inputValue('#irpeer')).replace(/\s+/g, '') === bKey, await A.page.inputValue('#irpeer'));
+    await clip('');
+    await A.page.click('#iradd');
     await Promise.all([A.page.waitForSelector('#paircode', { timeout: 20000 }), B.page.waitForSelector('#paircode', { timeout: 20000 })]);
     const ca = await A.page.textContent('#paircode'), cb = await B.page.textContent('#paircode');
     check('the same code on both', ca === cb, ca + ' / ' + cb);

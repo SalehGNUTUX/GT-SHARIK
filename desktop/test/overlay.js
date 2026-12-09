@@ -133,12 +133,19 @@ const SET = '#me > button:first-child';   // the settings (my picture)
     check('the choice is kept after a restart', await S(B2, () => window.__sharik.core.overlay));
     const back2 = await A.page.waitForFunction(() => window.__sharik.core.conns.size === 1, null, { timeout: 70000 }).then(() => true, () => false);
     check('and they link again after the restart', back2);
+    await B2.page.click(SET); await B2.page.waitForSelector('.tile'); await B2.page.click('.tile[data-sec="updates"]');
+    await B2.page.waitForSelector('#updstatus');
+    check('the global edition has nothing to move up to', !(await B2.page.$('#upgglobal')));
     await quit(B2);
     // the same profile opened as the local edition: no section, nothing allowed, nothing linked
     const L = await launch('b', path.join(base, 'b'), 'local');
     await L.page.waitForSelector('#list');
     await L.page.click(SET); await L.page.waitForSelector('.tile');
     check('the local edition: no "remote contact" section', !(await L.page.$('.tile[data-sec="remote"]')));
+    await L.page.click('.tile[data-sec="updates"]');
+    check('the local edition offers to move up to the global one, in the updates section', !!(await L.page.waitForSelector('#upgglobal', { timeout: 5000 }).catch(() => null)));
+    await L.page.click('#upgglobal');
+    check('no internet here: it says so, and nothing else happens', await L.page.waitForFunction(() => /تعذّر/.test(document.querySelector('#upgstatus').textContent), null, { timeout: 40000 }).then(() => true, () => false) && !(await L.page.$('.modal #updbanner')));
     await sleep(35000);
     check('the local edition: not linked, though it kept the address', (await S(L, () => [window.__sharik.core.overlay, window.__sharik.core.conns.size, window.__sharik.core.info.edition])).join() === 'false,0,local');
     await quit(L);

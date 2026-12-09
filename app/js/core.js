@@ -29,7 +29,7 @@ const PORT = 53530;
 // virtual networks (global edition): a contact away from home is called on its address there, less often
 const VPN_EVERY = 15000;
 // adding by address: this device accepts it only for a short while after its owner asked for it
-const ADDR_OPEN = 120000;
+const ADDR_OPEN = 600000;   // ten minutes: a key sent to another country takes a while to arrive (since 1.7.0; it was two)
 // the internet by key (iroh, global edition): a contact away from home, reached through its key
 const IR_EVERY = 20000;
 const IR_RE = /^[0-9a-f]{64}$/;
@@ -232,7 +232,7 @@ export class Core {
     return this.connect(null, 'ir:' + k[0], 0, true);
   }
 
-  /** Lets someone add this device by its address or key, for two minutes (0: stop now). */
+  /** Lets someone add this device by its address or key, for ten minutes (0: stop now); it closes after the first one. */
   openByAddress(on = true) {
     this.addrOpenUntil = on ? Date.now() + ADDR_OPEN : 0;
     this._irohAllow();

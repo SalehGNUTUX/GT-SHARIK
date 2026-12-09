@@ -21,17 +21,21 @@ import java.security.MessageDigest
  * Updates from GitHub releases: the only thing in Sharik that talks to the internet (it can be switched off).
  * An APK is installed only if (1) its SHA-256 matches the release's SHA256SUMS.txt, (2) it is the same package,
  * (3) it is signed with the same key as the installed app, and (4) its versionCode is higher. Android then asks
- * the user to confirm the installation.
+ * the user to confirm the installation. The local edition may also move up to the global one, on the person's
+ * request: the same checks, its own files, and the same version will do.
  */
 object Updater {
     private const val API = "https://api.github.com/repos/SalehGNUTUX/GT-SHARIK/releases?per_page=20"
     private val HOSTS = Regex("^(api\\.github\\.com|github\\.com|objects\\.githubusercontent\\.com|release-assets\\.githubusercontent\\.com)$")
     // each edition updates only to its own file; the global one is named so that the local edition's pattern
     // (and that of the versions before 1.4) can never match it
-    private val ASSET = if (BuildConfig.EDITION == "global") Regex("^Sharik-Global-\\d[\\d.]*\\.apk$") else Regex("^GT-SHARIK-\\d[\\d.]*\\.apk$")
+    private val GLOBAL = Regex("^Sharik-Global-\\d[\\d.]*\\.apk$")
+    private val ASSET = if (BuildConfig.EDITION == "global") GLOBAL else Regex("^GT-SHARIK-\\d[\\d.]*\\.apk$")
+    /** The local edition moving up to the global one (only that way round): its files, and the same version counts. */
+    private fun up(to: String?) = to == "global" && BuildConfig.EDITION == "local"
     const val ACTION = "io.github.salehgnutux.sharik.INSTALL_RESULT"
 
-    private class Found(val version: String, val apkUrl: String, val apkName: String, val size: Long, val sumsUrl: String)
+    private class Found(val version: String, val apkUrl: String, val apkName: String, val size: Long, val sumsUrl: String, val up: Boolean)
     @Volatile private var found: Found? = null
 
     private fun ver(s: String): List<Int>? = Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)$").find(s)?.groupValues?.drop(1)?.map { it.toInt() }
@@ -59,7 +63,9 @@ object Updater {
 
     private fun text(url: String): String = open(url).let { c -> try { c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) } } finally { c.disconnect() } }
 
-    fun check(ctx: Context): JSONObject {
+    fun check(ctx: Context, to: String? = null): JSONObject {
+        val up = up(to)
+        val pattern = if (up) GLOBAL else ASSET
         val list = JSONArray(text(API))
         val cur = ver(BuildConfig.VERSION_NAME) ?: listOf(0, 0, 0)
         var best: Pair<List<Int>, JSONObject>? = null
@@ -67,23 +73,24 @@ object Updater {
         for (i in 0 until list.length()) {
             val r = list.getJSONObject(i)
             val v = ver(r.optString("tag_name")) ?: continue
-            if (r.optBoolean("draft")) continue
+            if (r.optBoolean("draft") || (up && r.optBoolean("prerelease"))) continue
             val assets = r.optJSONArray("assets") ?: continue
             var apk: JSONObject? = null; var sums: JSONObject? = null
             for (j in 0 until assets.length()) {
                 val a = assets.getJSONObject(j)
-                if (ASSET.matches(a.optString("name"))) apk = a
+                if (pattern.matches(a.optString("name"))) apk = a
                 if (a.optString("name") == "SHA256SUMS.txt") sums = a
             }
             if (apk == null || sums == null) continue
             if (best == null || newer(v, best.first)) {
                 best = v to r
-                bestFound = Found(v.joinToString("."), apk.getString("browser_download_url"), apk.getString("name"), apk.optLong("size"), sums.getString("browser_download_url"))
+                bestFound = Found(v.joinToString("."), apk.getString("browser_download_url"), apk.getString("name"), apk.optLong("size"), sums.getString("browser_download_url"), up)
             }
         }
         val res = JSONObject().put("current", BuildConfig.VERSION_NAME).put("kind", "apk").put("available", false)
+            .put("edition", if (up) "global" else BuildConfig.EDITION)
         if (best != null) {
-            val available = newer(best.first, cur)
+            val available = newer(best.first, cur) || (up && !newer(cur, best.first))
             res.put("latest", bestFound!!.version).put("notes", best.second.optString("body").take(3000))
                 .put("size", bestFound.size).put("prerelease", best.second.optBoolean("prerelease")).put("available", available)
             found = if (available) bestFound else null
@@ -92,9 +99,11 @@ object Updater {
     }
 
     /** Returns "ok" (Android shows its install screen), "needs-permission", or "none". */
-    fun install(ctx: Context, progress: (Double) -> Unit): String {
-        if (found == null) check(ctx)
+    fun install(ctx: Context, to: String?, progress: (Double) -> Unit): String {
+        val up = up(to)
+        if (found?.up != up) check(ctx, to)
         val f = found ?: return "none"
+        if (f.up != up) return "none"
         val pm = ctx.packageManager
         if (!pm.canRequestPackageInstalls()) {
             ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -128,7 +137,8 @@ object Updater {
         val mine = pm.getPackageInfo(ctx.packageName, 0)
         if (archive.packageName != ctx.packageName) throw IOException("other app")
         if (signerCerts(ctx, file.path) != signerCerts(ctx, null) || signerCerts(ctx, null).isEmpty()) throw IOException("signature mismatch")
-        if (versionOf(archive) <= versionOf(mine)) throw IOException("not newer")
+        // a newer version; moving up to the global edition: the same one will do (Android takes it as an update)
+        if (versionOf(archive) < versionOf(mine) || (!up && versionOf(archive) == versionOf(mine))) throw IOException("not newer")
         progress(1.0)
 
         val installer = pm.packageInstaller
