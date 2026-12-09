@@ -77,17 +77,27 @@ async function codeFrom(shared, th) {
 
 function checkInfo(i) {
   if (!i || typeof i.id !== 'string' || !/^[0-9a-f]{32}$/.test(i.id)) throw new ProtocolError('bad info');
-  return { id: i.id, name: String(i.name || '').slice(0, 40), type: i.type === 'phone' ? 'phone' : 'desktop' };
+  return { id: i.id, name: String(i.name || '').slice(0, 40), type: i.type === 'phone' ? 'phone' : 'desktop', acc: checkAcc(i.acc) };
+}
+/**
+ * The person this device belongs to (linked devices, since 1.8): only its shape here; the signatures are checked by
+ * the trust (see link.js). Older versions do not send it, and ignore it.
+ */
+function checkAcc(a) {
+  if (!a || typeof a !== 'object') return null;
+  const s = (x, n) => typeof x === 'string' && x.length > 0 && x.length <= n;
+  if (!(typeof a.p === 'string' && /^[0-9a-f]{32}$/.test(a.p) && s(a.pk, 400) && s(a.a, 400) && s(a.as, 300) && s(a.l, 6000) && s(a.ls, 300))) return null;
+  return { p: a.p, pk: a.pk, a: a.a, as: a.as, l: a.l, ls: a.ls };
 }
 
 /**
- * Initiator side. `trust.knows(id, spki)` tells whether a key is a known contact.
+ * Initiator side. `trust.knows(id, spki, acc)` tells whether a key is a known contact (or a device of one, by acc).
  * Returns {channel, peer, peerSpki, needsCode, code}.
  */
 export async function initiate(sock, me, trust, opts = {}) {
   const eph = await C.newEphemeral();
   const nonceC = C.random(32);
-  const hello = json({ v: VERSION, pub: C.b64(me.spki), info: me.info(), commit: C.b64(await C.sha256(eph.raw, nonceC)) });
+  const hello = json({ v: VERSION, pub: C.b64(me.spki), info: me.hello ? me.hello() : me.info(), commit: C.b64(await C.sha256(eph.raw, nonceC)) });
   sock.write(hello);
 
   const replyF = await sock.frames.next();
@@ -101,7 +111,7 @@ export async function initiate(sock, me, trust, opts = {}) {
   const peerKey = await C.importVerifyKey(peerSpki);
   if (!await C.verify(peerKey, await C.sha256(C.enc.encode('srv'), hello, C.enc.encode(reply.b)), C.unb64(reply.s))) throw new ProtocolError('bad signature');
 
-  const iKnow = await trust.knows(peer.id, peerSpki);
+  const iKnow = await trust.knows(peer.id, peerSpki, peer.acc);
   // a look only (a paired Bluetooth device that may run Sharik): stop before the last message, so the other side
   // shows nothing (no code can be made without it); the device's signed name and id are given back
   if (opts.onlyKnown && !(iKnow && body.knows === true)) { const e = new ProtocolError('unknown'); e.peer = peer; throw e; }
@@ -129,8 +139,8 @@ export async function respond(sock, me, trust) {
   const peerKey = await C.importVerifyKey(peerSpki);
 
   const eph = await C.newEphemeral();
-  const iKnow = await trust.knows(peer.id, peerSpki);
-  const body = JSON.stringify({ v: VERSION, pub: C.b64(me.spki), info: me.info(), eph: C.b64(eph.raw), nonce: C.b64(C.random(32)), knows: iKnow });
+  const iKnow = await trust.knows(peer.id, peerSpki, peer.acc);
+  const body = JSON.stringify({ v: VERSION, pub: C.b64(me.spki), info: me.hello ? me.hello() : me.info(), eph: C.b64(eph.raw), nonce: C.b64(C.random(32)), knows: iKnow });
   const sig = await C.sign(me.privateKey, await C.sha256(C.enc.encode('srv'), helloF, C.enc.encode(body)));
   const replyF = json({ b: body, s: C.b64(sig) });
   sock.write(replyF);

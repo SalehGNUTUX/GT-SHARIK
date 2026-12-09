@@ -300,7 +300,7 @@ export class Calls {
         case 'call-cam': this._peerCam(c, m.on); break;
         case 'call-no': this._finish(c.dir === 'out' ? 'declined' : 'failed'); break;
         case 'call-busy': this._finish('busy'); break;
-        case 'call-end': this._finish(c.connected ? 'done' : (c.dir === 'in' ? 'missed' : 'failed')); break;
+        case 'call-end': this._finish(m.other && c.dir === 'in' && !c.connected ? 'elsewhere' : c.connected ? 'done' : (c.dir === 'in' ? 'missed' : 'failed')); break;   // other: answered on another device of mine
       }
     } catch (e) { console.error(e); this.core.sendTo(from, { t: 'call-end', cid: c.cid }); this._finish('failed'); }
   }
@@ -315,7 +315,7 @@ export class Calls {
     try { c.vx && c.vx.stop(); } catch (e) {}
     stop(c.local);
     const dur = c.since ? Math.round((Date.now() - c.since) / 1000) : 0;
-    this.core.logCall(c.peer, { dir: c.dir, video: c.video, status, dur, ts: c.ts });
+    if (status !== 'elsewhere') this.core.logCall(c.peer, { dir: c.dir, video: c.video, status, dur, ts: c.ts });
     this.emit('ended', { ...c, status, why, dur });
     this._state();
   }

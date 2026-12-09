@@ -117,6 +117,8 @@ function wire() {
     setTimeout(() => { renderList(); if (ui.chat === chat) renderTyping(); }, 5100);
   });
   core.on('pair', p => pairDialog(p));
+  core.on('link', e => onLink(e));
+  core.on('wiped', () => { closeDialog(); location.reload(); });
   core.on('refused', (chat, why) => toast(refusedText(why)));
   calls.on('state', c => {
     renderCall(c);
@@ -275,7 +277,7 @@ async function renderList() {
   const seq = ++listSeq;
   const items = await core.chatList();
   if (seq !== listSeq) return;
-  const near = [...core.nearby.values()].filter(p => !core.contacts.has(p.id) || core.contacts.get(p.id).needsRepair);
+  const near = [...core.nearby.values()].filter(p => !core.link.isMine(p.id) && !(core.personOf(p.id) && core.personOf(p.id) !== p.id) && (!core.contacts.has(p.id) || core.contacts.get(p.id).needsRepair));
   // rebuilt in memory, then only what changed is touched on screen (no blinking pictures on every presence change)
   const banners = [];
   if (ui.share) banners.push(h('button', { class: 'banner share', id: 'sharebanner', onclick: () => shareDialog() }, icon('share'), h('span', { text: t('shareInBanner', ui.share.items.length + (ui.share.text ? 1 : 0)) })));
@@ -1142,7 +1144,8 @@ function btPairBox() {
 function renderAddList() {
   const el = $('#devs'); if (!el) return;
   clear(el);
-  const list = [...core.nearby.values()].sort((a, b) => a.name.localeCompare(b.name));
+  // own linked devices and a contact's other devices are not offered
+  const list = [...core.nearby.values()].filter(p => !core.link.isMine(p.id) && !(core.personOf(p.id) && core.personOf(p.id) !== p.id)).sort((a, b) => a.name.localeCompare(b.name));
   if (!list.length) { el.append(h('p', { class: 'hint', text: t('noneNearby') })); return; }
   for (const p of list) {
     const c = core.contacts.get(p.id);
@@ -1166,6 +1169,11 @@ function pairDialog(p) {
     toast(p.error === 'busy' ? t('pairBusy') : p.error === 'failed' ? t('pairFailed') : t('pairCancelled'));
     return;
   }
+  if (p.step === 'done' && p.link) {           // linking a device of mine: the rest follows in onLink
+    closeDialog();
+    if (p.role === 'in') toast(t('linkAdded', p.peer.name || '?')); else linkJoining(0, 0);
+    return;
+  }
   if (p.step === 'done') {
     closeDialog(); toast(t('pairDone', core.displayName(p.peer.id)));
     render(); openChat(p.peer.id); return;
@@ -1181,7 +1189,96 @@ function pairDialog(p) {
     foot = [h('button', { class: 'btn danger', onclick: () => core.confirmPairing(false) }, icon('close'), t('notMatch')),
       h('button', { class: 'btn gold', id: 'pairok', onclick: () => core.confirmPairing(true) }, icon('check'), t('match'))];
   } else if (p.step === 'wait-other') body = [h('div', { class: 'code', text: p.code.slice(0, 3) + ' ' + p.code.slice(3) }), h('div', { class: 'spinner big' }), h('p', { class: 'center', text: t('pairWaitOther') })];
-  dialog('pair', t('pairTitle'), body, foot);
+  dialog('pair', p.link ? t('linkPairTitle') : t('pairTitle'), body, foot);
+}
+
+// ------------------------------------------------------------------ linked devices (see link.js)
+function onLink(e) {
+  if (e.step === 'joining') return linkJoining(e.got, e.total);
+  if (e.step === 'joined') { closeDialog(); applyDir(); render(); renderMe(); toast(t('linkJoined'), 6000); return; }
+  if (e.step === 'failed') { if (ui.dialog === 'linkjoin') closeDialog(); toast(t('linkFailed'), 6000); return; }
+  if (e.removed && ui.setSec !== 'devices') toast(t('linkRemovedOk'));
+  if (e.central === core.devId) toast(t('linkCentralOk'), 6000);
+  if (ui.setSec === 'devices') settingsDialog('devices');
+}
+function linkJoining(got, total) {
+  const txt = total ? t('linkJoiningN', got, total) : t('linkJoining');
+  const el = document.querySelector('#linkprog');
+  if (el && ui.dialog === 'linkjoin') { el.textContent = txt; return; }
+  dialog('linkjoin', t('linkPairTitle'), [h('div', { class: 'spinner big' }), h('p', { class: 'center', id: 'linkprog', text: txt })]);
+}
+const HIST = ['all', 'year', 'month', 'week', 'none'];
+const histDefault = () => { const v = localStorage.getItem('sharik.linkHistory'); return HIST.includes(v) ? v : 'month'; };
+function histPicker(get, set, id) {
+  return h('div', { class: 'seg wrap', id }, HIST.map(k => h('button', { class: 'btn' + (get() === k ? ' on' : ''), 'data-hist': k, type: 'button', onclick: e => { set(k); e.currentTarget.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, t('hist')[k])));
+}
+/** The central device (or a device about to become one): what the new device gets, and the password the first time. */
+function linkOpenDialog() {
+  let hist = histDefault();
+  const first = !core.link.linked;
+  const pw = h('input', { type: 'password', id: 'linkpw', maxlength: 200, autocomplete: 'new-password' });
+  const pw2 = h('input', { type: 'password', id: 'linkpw2', maxlength: 200, autocomplete: 'new-password' });
+  dialog('linkopen', t('linkNew'), [
+    h('p', { class: 'hint', text: t('linkNewText') }),
+    h('div', { class: 'field' }, h('span', { text: t('linkHistory') }), histPicker(() => hist, v => { hist = v; }, 'linkhist')),
+    first ? h('div', { class: 'section' }, h('b', { text: t('linkPwTitle') }), h('p', { class: 'hint', text: t('linkPwText') }),
+      h('label', { class: 'field' }, h('span', { text: t('linkPw') }), pw), h('label', { class: 'field' }, h('span', { text: t('linkPw2') }), pw2)) : null,
+  ], [h('button', { class: 'btn primary', id: 'linkgo', onclick: async e => {
+    if (first) {
+      if ([...pw.value].length < 8) { toast(t('linkPwShort')); pw.focus(); return; }
+      if (pw.value !== pw2.value) { toast(t('linkPwDiff')); pw2.focus(); return; }
+    }
+    e.currentTarget.disabled = true;
+    try { await core.link.openLinking({ history: hist, password: first ? pw.value : undefined }); }
+    catch (err) { toast(err.message === 'full' ? t('linkFull') : t('linkFailed')); }
+    pw.value = pw2.value = '';
+    settingsDialog('devices');
+  } }, icon('link'), t('linkStart'))]);
+}
+/** A new device: linked to the person on another of their devices, found nearby or by its key. */
+function linkJoinDialog() {
+  const list = h('div', { class: 'devs', id: 'linkdevs' });
+  const go = async (fn, label) => {
+    pairDialog({ role: 'out', peer: { name: label }, step: 'wait', link: true });
+    try { const r = await fn(); if (r === 'refused') { closeDialog(); toast(t('linkNotOpen'), 7000); } }
+    catch (e) { closeDialog(); toast(e.message === 'busy' ? t('pairBusy') : t('linkFailed'), 7000); }
+  };
+  const near = [...core.nearby.values()].sort((a, b) => a.name.localeCompare(b.name));
+  for (const p of near) list.append(h('div', { class: 'dev' },
+    h('div', { class: 'di' }, icon(p.type === 'phone' ? 'smartphone' : 'computer')),
+    h('div', { class: 'mid' }, h('b', { text: p.name || '?' }), h('span', { text: String(p.host).startsWith('bt:') ? 'Bluetooth' : p.host })),
+    h('button', { class: 'btn primary', 'data-link': p.id, onclick: () => go(() => core.link.join({ id: p.id, host: p.host, port: p.port }), p.name) }, icon('link'), t('linkThis'))));
+  if (!near.length) list.append(h('p', { class: 'hint', text: t('noneNearby') }));
+  let byKey = null;
+  if (core.iroh) {
+    const key = h('input', { type: 'text', id: 'linkkey', dir: 'ltr', placeholder: t('irPeer'), maxlength: 200, autocomplete: 'off', spellcheck: 'false' });
+    const clip = native.clipKey || (native.share && native.share.clipKey);
+    byKey = h('div', { class: 'section' }, h('b', { text: t('linkByKey') }), h('div', { class: 'vpnrow' }, key,
+      clip ? h('button', { class: 'btn', type: 'button', onclick: async () => { const k = await clip().catch(() => ''); if (k) key.value = k.match(/.{1,8}/g).join(' '); else toast(t('irPasteNone')); } }, icon('paste'), t('irPaste')) : null,
+      h('button', { class: 'btn primary', id: 'linkkeygo', onclick: () => {
+        const m = key.value.toLowerCase().replace(/\s+/g, '').match(/[0-9a-f]{64}/);
+        if (!m || m[0] === core.iroh) { toast(t('vpnBad')); return; }
+        go(() => core.link.join({ key: m[0] }), m[0].slice(0, 8) + '…');
+      } }, icon('link'), t('linkThis'))));
+  } else if (core.info.edition === 'global') byKey = h('p', { class: 'hint', text: t('linkKeyHint') });
+  dialog('linkjoin2', t('linkJoin'), [h('p', { class: 'hint', text: t('linkJoinText') }), h('b', { text: t('linkNearby') }), list, byKey]);
+}
+function takeOverDialog() {
+  const pw = h('input', { type: 'password', id: 'takepw', maxlength: 200, autocomplete: 'current-password' });
+  const old = h('input', { type: 'checkbox', id: 'takedrop' });
+  dialog('linktake', t('linkTake'), [
+    h('p', { class: 'hint', text: t('linkTakeText') }),
+    h('label', { class: 'field' }, h('span', { text: t('linkPw') }), pw),
+    h('label', { class: 'pick' }, old, h('span', { text: t('linkTakeDrop') })),
+  ], [h('button', { class: 'btn primary', id: 'takego', onclick: async e => {
+    e.currentTarget.disabled = true;
+    const r = await core.link.takeOver(pw.value, old.checked);
+    pw.value = '';
+    if (r === 'ok') { settingsDialog('devices'); return; }
+    e.currentTarget.disabled = false;
+    toast(r === 'wait' ? t('linkPwWait') : t('linkPwWrong'));
+  } }, icon('shield'), t('linkTakeGo'))]);
+  pw.focus();
 }
 
 function groupDialog() {
@@ -1295,6 +1392,7 @@ const SECTIONS = [
   { key: 'background', icon: 'bolt', color: '#FF7043', title: () => t('secBackground'), sub: () => native.platform === 'phone' ? t('secBackgroundSubPhone') : t('secBackgroundSubPc'), when: () => !!native.background },
   { key: 'appearance', icon: 'palette', color: '#9C8CFF', title: () => t('appearance'), sub: () => t('secAppearanceSub') },
   { key: 'remote', icon: 'globe', color: '#5C9DFF', title: () => t('secRemote'), sub: () => t('secRemoteSub'), when: () => core.info.edition === 'global' },
+  { key: 'devices', icon: 'link', color: '#26A69A', title: () => t('secDevices'), sub: () => t('secDevicesSub') },
   { key: 'privacy', icon: 'shield', color: '#4FC3F7', title: () => t('secPrivacy'), sub: () => t('secPrivacySub') },
   { key: 'files', icon: 'folder', color: '#7CB342', title: () => t('secFiles'), sub: () => t('secFilesSub') },
   { key: 'updates', icon: 'refresh', color: '#26C6DA', title: () => t('updates'), sub: () => t('secUpdatesSub'), when: () => !!native.updates },
@@ -1318,6 +1416,39 @@ function settingsDialog(key = null) {
 }
 
 const SECTION_BODY = {
+  devices() {
+    const L = core.link, live = () => ui.setSec === 'devices';
+    const out = [h('p', { class: 'hint', text: t('linkIntro') })];
+    let hist = histDefault();
+    out.push(h('div', { class: 'field' }, h('span', { text: t('linkHistoryDefault') }), histPicker(() => hist, v => { hist = v; localStorage.setItem('sharik.linkHistory', v); }, 'linkhistdef')));
+    if (L.linked) {
+      out.push(h('div', { class: 'section', id: 'linklist' }, h('b', { text: t('linkMine', L.devices().length) }), L.devices().map(d => h('div', { class: 'dev', 'data-dev': d.id },
+        h('div', { class: 'di' }, icon(d.type === 'phone' ? 'smartphone' : 'computer')),
+        h('div', { class: 'mid' }, h('b', { text: d.name || '?' }), h('span', { text: [d.me ? t('linkThisDev') : '', d.central ? t('linkCentral') : '', d.me ? '' : d.online ? t('online') : t('offline')].filter(Boolean).join(' · ') })),
+        L.central && !d.me ? h('button', { class: 'btn danger', 'data-rm': d.id, onclick: async () => { if (await ask(t('linkRemoveAsk', d.name || '?'), { ok: t('linkRemove'), danger: true })) { await L.removeDevice(d.id); settingsDialog('devices'); } } }, icon('close'), t('linkRemove')) : null))));
+    }
+    const until = L.openUntil();
+    if (until) {
+      const left = h('b', { id: 'linkleft' });
+      const tick = first => { if ((!first && !live()) || !L.openUntil()) return; left.textContent = duration(L.openUntil() - Date.now()); setTimeout(tick, 1000); };
+      tick(true);
+      out.push(h('div', { class: 'section notice', id: 'linkopen' }, h('p', { text: t('linkWaiting') }), left,
+        core.iroh ? h('div', { class: 'fp irkey', dir: 'ltr', text: core.iroh.match(/.{1,8}/g).join(' ') }) : null,
+        h('button', { class: 'btn', onclick: () => { L.closeLinking(); settingsDialog('devices'); } }, icon('close'), t('cancel'))));
+    } else if (!L.linked || (L.central && L.devices().length < 4)) out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide primary', id: 'linknew', onclick: () => linkOpenDialog() }, icon('link'), t('linkNew'))));
+    else if (L.central) out.push(h('p', { class: 'hint', text: t('linkFull') }));
+    if (!L.linked) {
+      const fresh = !core.contacts.size && !core.groups.size;
+      out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide', id: 'linkjoin', disabled: !fresh, onclick: () => linkJoinDialog() }, icon('smartphone'), t('linkJoin')), h('p', { class: 'hint', text: fresh ? t('linkJoinHint') : t('linkJoinNotFresh') })));
+    } else if (!L.central) {
+      out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide', id: 'linktake', onclick: () => takeOverDialog() }, icon('shield'), t('linkTake')), h('p', { class: 'hint', text: t('linkTakeHint') })));
+      out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'linkleave', onclick: async () => { if (await ask(t('linkLeaveAsk'), { ok: t('linkLeave'), danger: true })) await L.leave(); } }, icon('leave'), t('linkLeave'))));
+    } else if (L.devices().length === 1 && !until) {
+      out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide ghost', id: 'linkstop', onclick: async () => { await L.leave(); settingsDialog('devices'); } }, icon('close'), t('linkStop'))));
+    }
+    out.push(h('p', { class: 'hint' }, icon('shield'), t('linkPrivacy')));
+    return [out, null];
+  },
   profile() {
     let av = core.profile.avatar;
     const name = h('input', { type: 'text', maxlength: 40, value: core.profile.name });

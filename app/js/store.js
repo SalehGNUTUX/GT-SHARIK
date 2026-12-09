@@ -69,6 +69,7 @@ export const messages = {
     });
   },
   last: async chat => (await messages.chat(chat, 1))[0] || null,
+  all: () => tx('messages', 'readonly', s => s.getAll()),
   byState: st => tx('messages', 'readonly', s => s.index('state').getAll(st)),
   async deleteChat(chat) {
     const list = await messages.chat(chat, Infinity);
@@ -81,3 +82,10 @@ export const blobs = {
   put: (k, v) => tx('blobs', 'readwrite', s => s.put(v, k)),
   del: k => tx('blobs', 'readwrite', s => s.delete(k)),
 };
+
+/** Erases everything this app keeps on this device (a device that leaves its person's account). */
+export async function wipe() {
+  const d = await db();
+  d.close(); dbp = null;
+  await new Promise(res => { const r = indexedDB.deleteDatabase(DB); r.onsuccess = r.onerror = r.onblocked = () => res(); });
+}

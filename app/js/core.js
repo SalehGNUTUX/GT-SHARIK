@@ -4,6 +4,7 @@ import * as C from './crypto.js';
 import { Socket, initiate, respond } from './channel.js';
 import * as S from './store.js';
 import { isAvatar } from './avatars.js';
+import { Link } from './link.js';
 
 const CHUNK = 256 * 1024;
 const WINDOW = 8 * 1024 * 1024;            // bytes a sender may have in flight before the receiver confirms
@@ -53,6 +54,8 @@ function setAddr(c, remote) {
 /** A link's kind, for keeping the better of two: the home network, a virtual network, the internet, then Bluetooth. */
 const rank = conn => conn.bt ? 0 : conn.ir ? 1 : conn.vpn ? 2 : 3;
 const far = conn => !!(conn.bt || conn.vpn || conn.ir);
+/** Messages that stay with one device of a person once begun: a call, a group call, a game. */
+const pinKind = t => typeof t !== 'string' ? null : t.startsWith('gcall-') ? 'gcall' : t.startsWith('call') ? 'call' : t.startsWith('game-') ? 'game' : null;
 
 export class Core {
   constructor(native) {
@@ -74,6 +77,13 @@ export class Core {
     this.overlay = false;          // virtual networks on (global edition, the person's choice)
     this.addrOpenUntil = 0;        // until when someone may add this device by its address
     this.iroh = null;              // the internet by key on: this device's key (global edition, the person's choice)
+    // linked devices (1.8): a contact may have several devices; connections are kept per device (conns: device id →
+    // connection, conn.peerId the person), and the interface still speaks of people
+    this.link = new Link(this);
+    this.devOwner = new Map();     // a contact's other device id → the person (from their signed list)
+    this.pins = new Map();         // `${person}|call|game|gcall` → { dev, at }: which of their devices a call or game is with
+    this.ring = new Map();         // call id → { pid, devs, pinned }: a call ringing on all of someone's devices
+    this.accSeen = new Map();      // device id → the account it showed in its last handshake (checked), for adding it
   }
 
   on(ev, fn) { (this.handlers[ev] ||= []).push(fn); }
@@ -86,17 +96,22 @@ export class Core {
     if (!id) { id = await C.newIdentity(); await S.kv.set('identity', id); }
     this.id = id;
     this.profile = (await S.kv.get('profile')) || null;
-    for (const c of await S.contacts.all()) this.contacts.set(c.id, c);
-    for (const g of await S.groups.all()) this.groups.set(g.id, g);
     this.info = await this.native.info();
     this.me = {
       spki: id.spki, privateKey: id.privateKey,
       info: () => ({ id: id.id, name: this.profile ? this.profile.name : '', type: this.native.platform === 'phone' ? 'phone' : 'desktop' }),
+      // in the handshake: also the person this device belongs to, when it is linked (older versions ignore it)
+      hello: () => { const o = this.me.info(), acc = this.link.hello(); if (acc) o.acc = acc; return o; },
     };
-    // anything that was "on the way" when the app closed goes back to the queue
-    for (const m of await S.messages.byState('sending')) { m.state = 'pending'; await S.messages.put(m); }
-    for (const m of await S.messages.byState('pending')) if (m.file && !m.file.inApp) { m.state = 'failed'; await S.messages.put(m); }
-    for (const m of await S.messages.byState('receiving')) { m.state = 'failed'; await S.messages.put(m); }
+    await this.link.init();
+    for (const c of await S.contacts.all()) this.contacts.set(c.id, c);
+    for (const g of await S.groups.all()) this.groups.set(g.id, g);
+    this._reindex();
+    // anything that was "on the way" when the app closed goes back to the queue (what another own device holds: its business)
+    const here = m => !m.holder || m.holder === this.devId;
+    for (const m of await S.messages.byState('sending')) if (here(m)) { m.state = 'pending'; await this._put(m); }
+    for (const m of await S.messages.byState('pending')) if (m.file && !m.file.inApp && here(m)) { m.state = 'failed'; await this._put(m); }
+    for (const m of await S.messages.byState('receiving')) if (here(m)) { m.state = 'failed'; await this._put(m); }
 
     const n = this.native.net;
     n.onConnection((sid, remote) => this._incoming(sid, remote));
@@ -110,54 +125,142 @@ export class Core {
     if (this.profile) this.goOnline();
   }
 
-  get myId() { return this.id.id; }
+  /** The person: this device's id, or the first device's when this one is linked to another (see link.js). */
+  get myId() { return this.link.person || this.id.id; }
+  /** This device (its own key, in every handshake). */
+  get devId() { return this.id.id; }
+
+  /** Keeps a message and hands it to the person's other devices. */
+  async _put(m) {
+    m.mt = Math.max(Date.now(), (m.mt || 0) + 1); m.lt = Date.now();
+    if (m.file && !m.file.inApp && !m.holder) m.holder = this.devId;          // a file on this device's disk: only this one has it
+    await S.messages.put(m);
+    this.link.push(m);
+  }
+  async _putGroup(g) { await S.groups.put(g); this.link.pushGroup(g); }
+
+  // ------------------------------------------------------------------ people and their devices
+
+  /** The contacts' other devices, from their signed lists (kept with the contact once checked). */
+  _reindex() {
+    this.devOwner.clear();
+    for (const c of this.contacts.values()) for (const d of c.accDevs || []) if (d.id !== c.id) this.devOwner.set(d.id, c.id);
+  }
+  /** The person a device belongs to (a contact), or null. */
+  personOf(dev) {
+    const c = this.contacts.get(dev);
+    if (c && (!c.accDevs || c.accDevs.some(d => d.id === dev))) return dev;
+    return this.devOwner.get(dev) || null;
+  }
+  /** A contact's devices (one, unless they linked others). */
+  devicesOf(c) { return c.accDevs ? c.accDevs.map(d => d.id) : [c.id]; }
+  _connsOf(pid) { const out = []; for (const conn of this.conns.values()) if (conn.peerId === pid) out.push(conn); return out; }
+  /** The best live connection with a person: the fastest way, then the liveliest. */
+  _conn(pid) {
+    let best = null;
+    for (const conn of this.conns.values()) if (conn.peerId === pid && (!best || rank(conn) > rank(best) || (rank(conn) === rank(best) && conn.lastRx > best.lastRx))) best = conn;
+    return best;
+  }
+  /** A call, a group call or a game stays with the device of that person it started with. */
+  _pinned(pid, k) {
+    const p = this.pins.get(pid + '|' + k);
+    if (!p || Date.now() - p.at > 3 * 3600000) return null;
+    const conn = this.conns.get(p.dev);
+    return conn && conn.peerId === pid ? conn : null;
+  }
+
+  /**
+   * A message this person sent from another of their devices, still waiting for someone this device is connected
+   * to (a contact on an older version knows only the first device): sent from here, if still waiting a moment later.
+   */
+  relay(m) {
+    if (m.from !== this.myId || m.state !== 'pending' || !m.todo || !m.todo.some(id => this.isOnline(id))) return;
+    setTimeout(async () => {
+      const x = await S.messages.get(m.id);
+      if (x && x.state === 'pending') for (const id of x.todo || []) if (this.isOnline(id)) await this._deliver(x, id);
+    }, 4000);
+  }
+
+  /** A contact's newer list of devices (checked): kept, and the devices it leaves out are cut off. */
+  async _contactList(c, acc) {
+    const v = await this.link.verify(acc);
+    if (!v || v.p !== c.id || v.pk !== c.spki) return false;
+    if (c.accV && v.list.v <= c.accV) return v.list.v === c.accV;
+    const cur = c.acc ? await this.link.verify(c.acc) : null;
+    if (cur && cur.a !== v.a) return false;
+    c.acc = acc; c.accDevs = v.list.devs.map(d => ({ id: d.id, k: d.k })); c.accV = v.list.v;
+    await S.contacts.put(c);
+    this._reindex();
+    for (const conn of [...this.conns.values()]) if (conn.peerId === c.id && !c.accDevs.some(d => d.id === conn.dev)) conn.channel.close();
+    this.link.pushContact(c);
+    this._irohAllow();
+    return true;
+  }
+
+  /** Erases this device (it left its person's account, or was taken off the list) and starts again, new. */
+  async wipe(why) {
+    for (const conn of [...this.conns.values(), ...this.link.mine.values()]) { try { conn.channel.close(); } catch (e) {} }
+    await S.wipe();
+    for (const k of Object.keys(localStorage)) if (k.startsWith('sharik.')) localStorage.removeItem(k);
+    localStorage.setItem('sharik.wiped', why || '1');
+    this.emit('wiped', why);
+  }
 
   goOnline() { this.native.discovery.start(this.me.info()); }
 
-  async saveProfile(name, avatar) {
+  /** pvFrom: the profile as another own device changed it (kept as is, not sent back). */
+  async saveProfile(name, avatar, pvFrom) {
     name = String(name).trim().slice(0, 40);
-    const pv = ((this.profile && this.profile.pv) || 0) + 1;
+    const pv = pvFrom || ((this.profile && this.profile.pv) || 0) + 1;
     this.profile = { name, avatar: isAvatar(avatar) ? avatar : 'av:0', pv };
     await S.kv.set('profile', this.profile);
     this.native.discovery.update(this.me.info());
     this.goOnline();
     for (const c of this.conns.values()) c.channel.send({ t: 'prof', name, avatar: this.profile.avatar, pv });
+    if (!pvFrom) this.link.pushProfile();
   }
 
   // ------------------------------------------------------------------ discovery & reconnecting
 
   _discovered(p) {
-    if (!ID_RE.test(p.id) || p.id === this.myId) return;
+    if (!ID_RE.test(p.id) || p.id === this.devId) return;
     const was = this.nearby.get(p.id);
     this.nearby.set(p.id, { ...p, seen: Date.now() });
-    const c = this.contacts.get(p.id);
-    if (c && (c.host !== p.host || c.port !== p.port)) { c.host = p.host; c.port = p.port; S.contacts.put(c); }
+    if (this.link.isMine(p.id)) { if (!was) this.emit('nearby'); return; }          // own devices: see link.tick()
+    const pid = this.personOf(p.id), c = pid ? this.contacts.get(pid) : null;
+    if (c && p.id === c.id && (c.host !== p.host || c.port !== p.port)) { c.host = p.host; c.port = p.port; S.contacts.put(c); }
     if (!was) this.emit('nearby');
-    if (c && (!this.conns.has(p.id) || far(this.conns.get(p.id)))) this._maybeConnect(c);
+    if (c && (!this.conns.has(p.id) || far(this.conns.get(p.id)))) this._maybeConnectDev(c, p.id);
   }
 
-  _maybeConnect(c) {
-    const on = this.conns.get(c.id);
-    if (this.connecting.has(c.id)) return;
-    const near = this.nearby.get(c.id)?.port;
+  _maybeConnect(c) { for (const dev of this.devicesOf(c)) this._maybeConnectDev(c, dev); }
+
+  /** One device of a contact (the first one is the contact's own id; their other devices come from their list). */
+  _maybeConnectDev(c, dev) {
+    const on = this.conns.get(dev);
+    if (this.connecting.has(dev)) return;
+    if ((this.lastTry.get('old|' + dev) || 0) > Date.now()) return;          // an older version that does not know this linked device
+    const near = this.nearby.get(dev)?.port;
+    const first = dev === c.id, ir = (c.irs && c.irs[dev]) || (first ? c.ir : null);
     // away from home: through the virtual network, if both are on one, or the internet by key (the one
     // tried longest ago first); a link over Bluetooth or the internet is replaced by a better one when it answers
     if (!near) {
       const ways = [];
-      if (this.overlay && c.vpn && (!on || rank(on) < 2)) ways.push(['vpn|' + c.id, VPN_EVERY, () => this.connect(c.id, c.vpn, c.vport || PORT, false)]);
-      if (this.iroh && c.ir && (!on || rank(on) < 1)) ways.push(['ir|' + c.id, IR_EVERY, () => this.connect(c.id, 'ir:' + c.ir, 0, false)]);
-      const now = Date.now(), due = ways.filter(([k, every]) => now - (this.lastTry.get(k) || 0) >= (this.myId < c.id ? every : 2 * every))
+      if (first && this.overlay && c.vpn && (!on || rank(on) < 2)) ways.push(['vpn|' + dev, VPN_EVERY, () => this.connect(dev, c.vpn, c.vport || PORT, false)]);
+      if (this.iroh && ir && (!on || rank(on) < 1)) ways.push(['ir|' + dev, IR_EVERY, () => this.connect(dev, 'ir:' + ir, 0, false)]);
+      const now = Date.now(), due = ways.filter(([k, every]) => now - (this.lastTry.get(k) || 0) >= (this.devId < dev ? every : 2 * every))
         .sort((a, b) => (this.lastTry.get(a[0]) || 0) - (this.lastTry.get(b[0]) || 0));
       if (due.length) { this.lastTry.set(due[0][0], now); due[0][2]().catch(() => {}); }
       if (ways.length) return;
     }
-    if (!c.host || !c.port || (on && !(far(on) && near))) return;
+    const host = near ? this.nearby.get(dev).host : first ? c.host : null, port = near || (first ? c.port : 0);
+    if (!host || !port || (on && !(far(on) && near))) return;
     // the device with the smaller id calls first; the other one waits a little, then calls too
-    const last = this.lastTry.get(c.id) || 0;
-    const wait = this.myId < c.id ? 4000 : 9000;
+    const last = this.lastTry.get(dev) || 0;
+    const wait = this.devId < dev ? 4000 : 9000;
     if (Date.now() - last < wait) return;
-    this.lastTry.set(c.id, Date.now());
-    this.connect(c.id, c.host, c.port, false).catch(() => {});
+    this.lastTry.set(dev, Date.now());
+    this.connect(dev, host, port, false).catch(() => {});
   }
 
   _tick() {
@@ -166,12 +269,14 @@ export class Core {
     for (const [id, p] of this.nearby) if (now - p.seen > 14000) { this.nearby.delete(id); changed = true; }
     if (changed) this.emit('nearby');
     for (const c of this.contacts.values()) this._maybeConnect(c);
+    this.link.tick();
     this._btTick(now);
     for (const conn of this.conns.values()) {
       if (now - conn.lastRx > DEAD) { conn.channel.close(); continue; }
       if (now - conn.lastTx > PING) this._send(conn, { t: 'ping' });
     }
     if (this.pairing && now - this.pairing.started > PAIR_TIMEOUT) this.cancelPairing();
+    for (const [cid, r] of this.ring) if (now - r.at > 120000) this.ring.delete(cid);
   }
 
   // ------------------------------------------------------------------ connections
@@ -184,11 +289,35 @@ export class Core {
 
   /** adding: when adding with the code, someone met only through a group counts as not known yet (so both see the code). */
   trust(adding = false) {
-    return { knows: async (id, spki) => { const c = this.contacts.get(id); return !!c && (!adding || c.via !== 'group') && C.equal(C.unb64(c.spki), spki); } };
+    return {
+      knows: async (id, spki, acc) => {
+        // a newer list of this person's own devices (this device may have been taken off it)
+        if (acc && this.link.acct && acc.p === this.link.acct.p) await this.link.onList(acc);
+        if (this.link.isMine(id, spki)) return true;                         // one of this person's own devices
+        // a device of a contact: its first one (the contact's own id), unless the contact's newer list left it out…
+        const c = this.contacts.get(id);
+        if (c && C.equal(C.unb64(c.spki), spki)) {
+          if (acc) await this._contactList(c, acc);
+          if (c.accDevs && !c.accDevs.some(d => d.id === id)) return false;
+          return !adding || c.via !== 'group';
+        }
+        // …or one of their other devices, proved by their signed list (only a newer list than the one kept counts)
+        if (!acc) return false;
+        const v = await this.link.verify(acc);
+        if (!v) return false;
+        this.accSeen.set(id, { v, acc, at: Date.now() });
+        const pc = this.contacts.get(v.p);
+        if (!pc || pc.spki !== v.pk || (adding && pc.via === 'group')) return false;
+        await this._contactList(pc, acc);
+        const d = (pc.accDevs || []).find(x => x.id === id);
+        return !!d && d.k === C.b64(spki);
+      },
+    };
   }
 
-  /** Calls a device. pair=true: to add it (shows a code); otherwise only for an existing contact.
-   *  peerId null: a device known only by its address (added by address); whoever answers is checked as usual. */
+  /** Calls a device. pair=true: to add it (shows a code); pair='link': to link this device to the person there;
+   *  otherwise only for an existing contact (or an own device). peerId null: a device known only by its address
+   *  (added by address or key); whoever answers is checked as usual. */
   async connect(peerId, host, port, pair) {
     const key = peerId || 'addr|' + host;
     if (this.connecting.has(key)) throw new Error('busy');
@@ -198,17 +327,20 @@ export class Core {
       const sock = this._wrap(r.id, host);
       let res;
       try { res = await initiate(sock, this.me, this.trust(pair)); } catch (e) { sock.close(); throw e; }
-      if (!peerId && ID_RE.test(res.peer.id) && res.peer.id !== this.myId) peerId = res.peer.id;
+      if (!peerId && ID_RE.test(res.peer.id) && res.peer.id !== this.devId) peerId = res.peer.id;
       if (res.peer.id !== peerId) { sock.close(); throw new Error('wrong device'); }
       if (isVpn(host)) { const c = this.contacts.get(peerId); if (c && c.vport !== port) { c.vport = port; S.contacts.put(c); } else if (!c) this.addrPort = port; }
-      if (!res.needsCode) { this._register(res, sock, this.myId); return 'connected'; }
+      if (!res.needsCode && pair !== 'link') { this._register(res, sock, this.devId); return 'connected'; }
       if (!pair) {
         sock.close();
-        const c = this.contacts.get(peerId);
-        if (c && !c.needsRepair) { c.needsRepair = true; await S.contacts.put(c); this.emit('contacts'); }
+        if (this.link.isMine(peerId)) return 'needs-pair';
+        // a linked device and a contact still on an older version (it knows only the first device): reached through that one
+        if (this.devId !== this.myId && peerId !== this.myId) { this.lastTry.set('old|' + peerId, Date.now() + 10 * 60000); return 'needs-pair'; }
+        const c = this.contacts.get(this.personOf(peerId) || peerId);
+        if (c && !c.needsRepair && peerId === c.id) { c.needsRepair = true; await S.contacts.put(c); this.emit('contacts'); }
         return 'needs-pair';
       }
-      return await this._pairAsInitiator(res, sock);
+      return await this._pairAsInitiator(res, sock, pair === 'link');
     } finally { this.connecting.delete(key); }
   }
 
@@ -240,14 +372,20 @@ export class Core {
     return this.addrOpenUntil;
   }
 
-  /** The contacts added with the code (and linked otherwise) learn this device's key, or that it is gone. */
-  _tellKey() { for (const conn of this.conns.values()) if (!conn.ir && this.isDirect(conn.peerId)) this._send(conn, { t: 'ir', key: this.iroh || '' }); }
+  /** The contacts added with the code (and linked otherwise) learn this device's key, or that it is gone; own devices too. */
+  _tellKey() {
+    for (const conn of this.conns.values()) if (!conn.ir && this.isDirect(conn.peerId)) this._send(conn, { t: 'ir', key: this.iroh || '' });
+    for (const conn of this.link.mine.values()) if (!conn.host.startsWith('ir:')) this.link._send(conn, { t: 'self-hi', ir: this.iroh || '' });
+  }
 
   /** Tells the native side whose keys to let in: the contacts', and anyone's while adding is open. */
   _irohAllow() {
     const n = this.native.net;
     if (!this.iroh || !n.irohAllow) return;
-    n.irohAllow([...this.contacts.values()].filter(c => c.ir && c.via !== 'group').map(c => c.ir), this.addrOpenUntil).catch(() => {});
+    const keys = [];
+    for (const c of this.contacts.values()) if (c.via !== 'group') { if (c.ir) keys.push(c.ir); for (const k of Object.values(c.irs || {})) keys.push(k); }
+    keys.push(...this.link.irohKeys());
+    n.irohAllow([...new Set(keys)], Math.max(this.addrOpenUntil, this.link.openUntil())).catch(() => {});
   }
 
   /** The internet by key on or off (global edition): answers this device's key, or null when off. */
@@ -301,13 +439,16 @@ export class Core {
     try { res = await respond(sock, this.me, this.trust()); } catch (e) { sock.close(); return; }
     if (!res.needsCode) { this._register(res, sock, res.peer.id); return; }
     // a stranger through a virtual network: only while this device's owner lets someone add it by address
-    if ((isVpn(remote) && !this.overlay) || (isIr(remote) && !this.iroh) || ((isVpn(remote) || isIr(remote)) && !(this.addrOpenUntil > Date.now()))) { sock.close(); return; }
+    if ((isVpn(remote) && !this.overlay) || (isIr(remote) && !this.iroh) || ((isVpn(remote) || isIr(remote)) && !(this.addrOpenUntil > Date.now() || this.link.openUntil()))) { sock.close(); return; }
     this._pairAsResponder(res, sock, remote);
   }
 
   _register(res, sock, initiator) {
-    const peerId = res.peer.id;
-    const old = this.conns.get(peerId);
+    const dev = res.peer.id;
+    if (this.link.isMine(dev)) { this.link.attach(res, sock); return; }           // one of this person's own devices
+    const peerId = this.personOf(dev) || dev;
+    const old = this.conns.get(dev);
+    const first = !this._connsOf(peerId).some(x => x !== old);      // no other device of theirs connected (a replaced link counts as new)
     const bt = isBt(sock.remote), vpn = isVpn(sock.remote), ir = isIr(sock.remote);
     if (old) {
       // the home network is preferred to a virtual network, and that to Bluetooth (faster; calls need it for video);
@@ -317,8 +458,8 @@ export class Core {
       if (keepOld) { sock.close(); return; }
       old.replaced = true; old.channel.close();
     }
-    const conn = { peerId, channel: res.channel, sock, initiator, lastRx: Date.now(), lastTx: Date.now(), host: sock.remote, bt, vpn, ir };
-    this.conns.set(peerId, conn);
+    const conn = { peerId, dev, channel: res.channel, sock, initiator, lastRx: Date.now(), lastTx: Date.now(), host: sock.remote, bt, vpn, ir };
+    this.conns.set(dev, conn);
     const ch = res.channel;
     ch.onJson = m => { conn.lastRx = Date.now(); return this._onMessage(conn, m); };
     ch.onChunk = (fid, b) => { conn.lastRx = Date.now(); return this._onChunk(conn, fid, b); };
@@ -326,32 +467,38 @@ export class Core {
     ch.start();
     const c = this.contacts.get(peerId);
     if (c) {
-      c.lastSeen = Date.now(); setAddr(c, sock.remote);
+      c.lastSeen = Date.now(); if (dev === c.id) setAddr(c, sock.remote);
       if (c.needsRepair) c.needsRepair = false;
       S.contacts.put(c);
     }
     // app: this version, so the other side offers only what both know (1.2 did not send it)
     // ir: this device's key on the internet (when on), so a contact added at home reaches it from afar too
     this._send(conn, { t: 'hi', name: this.profile.name, pv: this.profile.pv, app: String(this.info.version || ''), port: this.port, ...(this.iroh && this.isDirect(peerId) ? { ir: this.iroh } : {}) });
+    if (!first) return;
     this._syncGroups(peerId);
     this.flushOutbox(peerId);
     this.emit('presence', peerId, true);
   }
 
   _closed(conn) {
-    if (this.conns.get(conn.peerId) !== conn) return;
-    this.conns.delete(conn.peerId);
-    const c = this.contacts.get(conn.peerId);
+    if (this.conns.get(conn.dev) !== conn) return;
+    this.conns.delete(conn.dev);
+    const pid = conn.peerId, rest = this._connsOf(pid);
+    const c = this.contacts.get(pid);
     if (c) { c.lastSeen = Date.now(); S.contacts.put(c); }
-    for (const [k, f] of this.inFiles) if (k.startsWith(conn.peerId + '|')) this._failIncoming(k, f);
-    for (const [k, s] of this.sending) if (k.startsWith(conn.peerId + '|')) { s.cancelled = true; s.wake && s.wake(); }
-    this.emit('presence', conn.peerId, false);
-    this.emit('conn-lost', conn.peerId);
+    // what was going on with that device: files on the way, and a call or game held with it
+    for (const [k, f] of this.inFiles) if (k.startsWith(pid + '|') && f.dev === conn.dev) this._failIncoming(k, f);
+    for (const [k, s] of this.sending) if (k.startsWith(pid + '|') && s.dev === conn.dev) { s.cancelled = true; s.wake && s.wake(); }
+    const held = ['call', 'gcall', 'game'].some(k => { const p = this.pins.get(pid + '|' + k); return p && p.dev === conn.dev; });
+    if (!rest.length) this.emit('presence', pid, false);
+    if (!rest.length || held) this.emit('conn-lost', pid);
+    else this.flushOutbox(pid);
   }
 
-  isOnline(id) { return this.conns.has(id); }
-  /** 'bt' when the link with this device is Bluetooth, 'vpn' on a virtual network, 'net' the internet by key, 'lan' on Wi-Fi, null when not connected. */
-  via(id) { const c = this.conns.get(id); return c ? (c.bt ? 'bt' : c.vpn ? 'vpn' : c.ir ? 'net' : 'lan') : null; }
+  isOnline(id) { return !!this._conn(id); }
+  /** 'bt' when the link with this person is Bluetooth, 'vpn' on a virtual network, 'net' the internet by key, 'lan' on Wi-Fi, null when not connected
+   *  (the device a call is with, when there is one). */
+  via(id) { const c = this._pinned(id, 'call') || this._conn(id); return c ? (c.bt ? 'bt' : c.vpn ? 'vpn' : c.ir ? 'net' : 'lan') : null; }
 
   // ------------------------------------------------------------------ Bluetooth (phones paired in Android's settings)
   // No shared Wi-Fi: a contact whose phone is paired is reached over Bluetooth, with the same handshake and
@@ -367,8 +514,8 @@ export class Core {
       const lanSeen = id => { const p = this.nearby.get(id); return p && p.port; };
       // contacts already known by their Bluetooth address: the smaller id calls, the other later as a fallback
       for (const c of this.contacts.values()) {
-        if (!c.bt || this.conns.has(c.id) || lanSeen(c.id) || this.connecting.has(c.id)) continue;
-        const k = 'bt|' + c.id, wait = this.myId < c.id ? BT_EVERY : 3 * BT_EVERY;
+        if (!c.bt || this.isOnline(c.id) || lanSeen(c.id) || this.connecting.has(c.id)) continue;
+        const k = 'bt|' + c.id, wait = this.devId < c.id ? BT_EVERY : 3 * BT_EVERY;
         if (now - (this.lastTry.get(k) || 0) < wait) continue;
         this.lastTry.set(k, now);
         await this.connect(c.id, 'bt:' + c.bt, 0, false).catch(() => {});
@@ -399,11 +546,11 @@ export class Core {
       const res = await initiate(sock, this.me, this.trust(), { onlyKnown: true });
       const c = this.contacts.get(res.peer.id);
       if (c && c.bt !== mac) { c.bt = mac; S.contacts.put(c); }
-      this._register(res, sock, this.myId);
+      this._register(res, sock, this.devId);
     } catch (e) {
       sock.close();
       // a Sharik device that is not a contact (or met only through a group): offered in "Add a device"
-      if (e.peer && e.peer.id !== this.myId) {
+      if (e.peer && e.peer.id !== this.devId) {
         this.nearby.set(e.peer.id, { ...e.peer, host: 'bt:' + mac, port: 0, seen: Date.now() + BT_LOOK_EVERY });
         this.emit('nearby');
       }
@@ -416,26 +563,70 @@ export class Core {
    */
   isDirect(id) { const c = this.contacts.get(id); return !!c && c.via !== 'group'; }
   /** The version a connected device said it runs ('' for 1.2 and older, or not connected). */
-  peerApp(id) { const c = this.conns.get(id); return c && c.app || ''; }
+  peerApp(id) { const c = this._pinned(id, 'call') || this._conn(id); return c && c.app || ''; }
 
   _send(conn, obj) { conn.lastTx = Date.now(); return conn.channel.send(obj).catch(() => {}); }
   /** A piece of a call's voice (calls over Bluetooth): skipped rather than queued when the link is gone. */
-  sendVoice(peerId, cid, bytes) { const c = this.conns.get(peerId); if (!c) return false; c.lastTx = Date.now(); c.channel.sendChunk('v:' + cid, bytes).catch(() => {}); return true; }
+  sendVoice(peerId, cid, bytes) { const c = this._pinned(peerId, 'call') || this._conn(peerId); if (!c) return false; c.lastTx = Date.now(); c.channel.sendChunk('v:' + cid, bytes).catch(() => {}); return true; }
   /** A piece of a call's video (calls over the internet by key), the same way. */
-  sendVideo(peerId, cid, bytes) { const c = this.conns.get(peerId); if (!c) return false; c.lastTx = Date.now(); c.channel.sendChunk('w:' + cid, bytes).catch(() => {}); return true; }
-  sendTo(peerId, obj) { const c = this.conns.get(peerId); if (!c) return false; this._send(c, obj); return true; }
+  sendVideo(peerId, cid, bytes) { const c = this._pinned(peerId, 'call') || this._conn(peerId); if (!c) return false; c.lastTx = Date.now(); c.channel.sendChunk('w:' + cid, bytes).catch(() => {}); return true; }
+  /**
+   * To a person: a call rings on all their devices (the one that answers keeps it, the others stop); a call, group
+   * call or game goes on with the device it started with; anything else to the best link with them.
+   */
+  sendTo(peerId, obj) {
+    const k = pinKind(obj.t);
+    if (obj.t === 'call') {
+      const all = this._connsOf(peerId);
+      if (!all.length) return false;
+      if (all.length > 1) this.ring.set(obj.cid, { pid: peerId, devs: new Set(all.map(c => c.dev)), at: Date.now() });
+      else this.pins.set(peerId + '|call', { dev: all[0].dev, at: Date.now() });
+      for (const c of all) this._send(c, obj);
+      return true;
+    }
+    if (k === 'call' && obj.t === 'call-end' && this.ring.has(obj.cid)) {          // hung up before anyone answered: all of them stop
+      const r = this.ring.get(obj.cid); this.ring.delete(obj.cid);
+      for (const c of this._connsOf(peerId)) if (r.devs.has(c.dev)) this._send(c, obj);
+      return true;
+    }
+    const c = (k && this._pinned(peerId, k)) || this._conn(peerId);
+    if (!c) return false;
+    if (k) this.pins.set(peerId + '|' + k, { dev: c.dev, at: Date.now() });
+    this._send(c, obj);
+    return true;
+  }
+
+  /** A call, group call or game message from one of a person's devices: that device is the one it is with.
+   *  false: the message is not for the call (another device of theirs declined while the others still ring). */
+  _pinFrom(conn, m) {
+    const k = pinKind(m.t), pid = conn.peerId;
+    if (!k) return true;
+    const r = k === 'call' && this.ring.get(m.cid);
+    if (r && r.pid === pid) {
+      if (m.t === 'call-no' || m.t === 'call-busy') {
+        r.devs.delete(conn.dev);
+        if (r.devs.size) return false;
+        this.ring.delete(m.cid);
+      } else {
+        this.ring.delete(m.cid);
+        for (const c of this._connsOf(pid)) if (c !== conn && r.devs.has(c.dev)) this._send(c, { t: 'call-end', cid: m.cid, other: true });
+      }
+    }
+    this.pins.set(pid + '|' + k, { dev: conn.dev, at: Date.now() });
+    return true;
+  }
 
   // ------------------------------------------------------------------ pairing (adding a contact)
   // Both devices show the same 6-digit code; each user confirms that it matches. Someone in the middle
   // could only get matching codes by luck (one in a million), so a match proves the two are talking directly.
 
-  _pairState(p) { this.emit('pair', p ? { role: p.role, peer: p.peer, code: p.code, step: p.step, error: p.error } : null); }
+  _pairState(p) { this.emit('pair', p ? { role: p.role, peer: p.peer, code: p.code, step: p.step, error: p.error, link: !!p.link } : null); }
 
-  async _pairAsInitiator(res, sock) {
+  async _pairAsInitiator(res, sock, link) {
     if (this.pairing) { sock.close(); throw new Error('busy'); }
-    const p = this.pairing = { role: 'out', peer: res.peer, spki: res.peerSpki, code: res.code, channel: res.channel, sock, step: 'wait', started: Date.now(), mine: false, theirs: false };
+    const p = this.pairing = { role: 'out', peer: res.peer, spki: res.peerSpki, code: res.code, channel: res.channel, sock, step: 'wait', started: Date.now(), mine: false, theirs: false, link: !!link };
     this._pairState(p);
-    res.channel.send({ t: 'pair-req' });
+    res.channel.send({ t: 'pair-req', ...(link ? { link: true } : {}) });
     let first;
     try { first = await res.channel.nextJson(30000); } catch (e) { this._endPair(p, 'failed'); return 'failed'; }
     if (first.t !== 'pair-shown') { this._endPair(p, first.t === 'pair-busy' ? 'busy' : 'cancelled'); return 'refused'; }
@@ -450,10 +641,12 @@ export class Core {
     let req;
     try { req = await res.channel.nextJson(15000); } catch (e) { sock.close(); return; }
     if (req.t !== 'pair-req') { sock.close(); return; }
-    if (this.pairing || (f && f.until > Date.now()) || !this.profile) {
+    // a device asking to be linked to this person: only while linking is open here (the central device)
+    const link = req.link === true;
+    if (this.pairing || (f && f.until > Date.now()) || !this.profile || (link && !(this.link.central && this.link.openUntil())) || (!link && (isVpn(host) || isIr(host)) && !(this.addrOpenUntil > Date.now()))) {
       res.channel.send({ t: 'pair-busy' }); await res.channel.flush().catch(() => {}); sock.close(); return;
     }
-    const p = this.pairing = { role: 'in', peer: res.peer, spki: res.peerSpki, code: res.code, channel: res.channel, sock, host, step: 'compare', started: Date.now(), mine: false, theirs: false };
+    const p = this.pairing = { role: 'in', peer: res.peer, spki: res.peerSpki, code: res.code, channel: res.channel, sock, host, step: 'compare', started: Date.now(), mine: false, theirs: false, link };
     res.channel.send({ t: 'pair-shown' });
     this._pairState(p);
     this._pairListen(p);
@@ -476,7 +669,7 @@ export class Core {
     if (!p || p.step !== 'compare') return;
     if (!ok) { p.channel.send({ t: 'pair-no' }); this._endPair(p, 'cancelled', true); return; }
     p.mine = true;
-    p.channel.send({ t: 'pair-ok', name: this.profile.name, avatar: this.profile.avatar, pv: this.profile.pv });
+    p.channel.send({ t: 'pair-ok', name: this.profile.name, avatar: this.profile.avatar, pv: this.profile.pv, ...(p.link ? { dn: this.link._me().n } : {}) });
     p.step = 'wait-other';
     this._pairState(p);
     await this._pairMaybeDone(p);
@@ -487,6 +680,12 @@ export class Core {
   async _pairMaybeDone(p) {
     if (!(p.mine && p.theirs) || p.step === 'done') return;
     p.step = 'done';
+    if (p.link) {           // linking a device of this person, not adding a contact
+      this.pairing = null;
+      this._pairState({ ...p, step: 'done' });
+      await this.link.paired(p);
+      return;
+    }
     const prev = this.contacts.get(p.peer.id);
     const tp = p.theirProfile || {};
     const c = {
@@ -501,15 +700,18 @@ export class Core {
     if (prev && prev.spki !== c.spki) { c.keyChanged = Date.now(); }
     if (isVpn(p.sock.remote) && p.role === 'out' && this.addrPort) { c.vport = this.addrPort; this.addrPort = 0; }
     if ((isVpn(p.sock.remote) || isIr(p.sock.remote)) && p.role === 'in') { this.addrOpenUntil = 0; this.emit('addr-open', 0); }     // one device added: the window closes
+    if (p.peer.acc) { const v = await this.link.verify(p.peer.acc); if (v && v.p === c.id && v.pk === c.spki) { c.acc = p.peer.acc; c.accDevs = v.list.devs.map(d => ({ id: d.id, k: d.k })); c.accV = v.list.v; } }
     this.contacts.set(c.id, c);
     await S.contacts.put(c);
+    this._reindex();
+    this.link.pushContact(c);
     this._irohAllow();
     if (!prev || prev.via === 'group') await this.addSystem(c.id, 'added');
     this.pairing = null;
     this._pairState({ ...p, step: 'done' });
     this.emit('contacts');
     // this pairing channel becomes the normal connection
-    this._register({ peer: p.peer, channel: p.channel }, p.sock, p.role === 'out' ? this.myId : p.peer.id);
+    this._register({ peer: p.peer, channel: p.channel }, p.sock, p.role === 'out' ? this.devId : p.peer.id);
   }
 
   _endPair(p, why, closeSock) {
@@ -526,15 +728,17 @@ export class Core {
 
   // ------------------------------------------------------------------ contacts & groups
 
-  async renameContact(id, nick) { const c = this.contacts.get(id); if (!c) return; c.nick = String(nick || '').trim().slice(0, 40) || undefined; await S.contacts.put(c); this.emit('contacts'); }
+  async renameContact(id, nick) { const c = this.contacts.get(id); if (!c) return; c.nick = String(nick || '').trim().slice(0, 40) || undefined; await S.contacts.put(c); this.link.pushContact(c); this.emit('contacts'); }
 
-  async removeContact(id) {
-    const conn = this.conns.get(id);
-    if (conn) { this._send(conn, { t: 'bye' }); setTimeout(() => conn.channel.close(), 300); }
+  /** fromMine: another device of this person removed it (not told again). */
+  async removeContact(id, fromMine) {
+    for (const conn of this._connsOf(id)) { this._send(conn, { t: 'bye' }); setTimeout(() => conn.channel.close(), 300); }
     this.contacts.delete(id);
+    this._reindex();
     this._irohAllow();
     await S.contacts.del(id);
     await S.messages.deleteChat(id);
+    if (!fromMine) this.link.pushContactDel(id);
     this.emit('contacts');
   }
 
@@ -547,7 +751,7 @@ export class Core {
   async createGroup(name, memberIds) {
     const g = { id: 'g:' + C.randomId(), name: cleanName(name) || '…', owner: this.myId, members: [this.myId, ...memberIds.filter(id => this.isDirect(id))], v: 1, created: Date.now() };
     this.groups.set(g.id, g);
-    await S.groups.put(g);
+    await this._putGroup(g);
     await this.addSystem(g.id, 'group-created');
     for (const id of g.members) if (id !== this.myId) this._syncGroups(id);
     this.emit('contacts');
@@ -609,7 +813,7 @@ export class Core {
     }
     for (const [id, v] of Object.entries(ch.limit || {})) if (g.members.includes(id) && plain(id)) { if (v === 'slow' || v === 'mute') g.limits[id] = v; else delete g.limits[id]; }
     g.v++;
-    await S.groups.put(g);
+    await this._putGroup(g);
     const gone = before.filter(id => !g.members.includes(id));
     for (const id of gone) await this.addSystem(g.id, (ch.ban || []).includes(id) ? 'member-banned' : 'member-removed', { who: id });
     for (const id of g.members.filter(id => !before.includes(id))) await this.addSystem(g.id, 'member-added', { who: id });
@@ -624,9 +828,15 @@ export class Core {
     if (!g || g.owner !== this.myId) return;
     g.closed = true; g.v++;
     for (const id of g.members) if (id !== this.myId) this._sendGroup(id, g);
+    await this.dropGroup(gid);
+  }
+
+  /** Gone from this device (fromMine: another device of this person dropped it, so not told again). */
+  async dropGroup(gid, fromMine) {
     this.groups.delete(gid);
     await S.groups.del(gid);
     await S.messages.deleteChat(gid);
+    if (!fromMine) this.link.pushGroupDel(gid);
     this.emit('contacts');
   }
 
@@ -634,23 +844,20 @@ export class Core {
     const g = this.groups.get(gid);
     if (!g) return;
     if (!g.closed && !g.removed) for (const id of g.members) if (id !== this.myId) this.sendTo(id, { t: 'g-leave', g: gid });
-    this.groups.delete(gid);
-    await S.groups.del(gid);
-    await S.messages.deleteChat(gid);
-    this.emit('contacts');
+    await this.dropGroup(gid);
   }
 
   _groupMsg(g) {
     const members = g.members.map(id => id === this.myId
-      ? { id, name: this.profile.name, spki: C.b64(this.me.spki) }
+      ? { id, name: this.profile.name, spki: this.link.acct ? this.link.acct.pk : C.b64(this.me.spki) }
       : { id, name: this.displayName(id), spki: (this.contacts.get(id) || {}).spki }).filter(m => m.spki);
     return { t: 'group', g: { id: g.id, name: g.name, v: g.v, owner: g.owner, members, admins: g.admins || [], banned: g.banned || [], mode: g.mode || 'all', posters: g.posters || [], limits: g.limits || {}, closed: !!g.closed } };
   }
-  _sendGroup(peerId, g) { const conn = this.conns.get(peerId); if (conn) this._send(conn, this._groupMsg(g)); }
+  _sendGroup(peerId, g) { const conn = this._conn(peerId); if (conn) this._send(conn, this._groupMsg(g)); }
 
   /** The owner and the admins send each member the group, with the other members' names and public keys. */
   _syncGroups(peerId) {
-    if (!this.conns.has(peerId)) return;
+    if (!this.isOnline(peerId)) return;
     for (const g of this.groups.values()) {
       const r = this.role(g, this.myId);
       if ((r !== 'owner' && r !== 'admin') || g.removed || !g.members.includes(peerId)) continue;
@@ -698,7 +905,7 @@ export class Core {
     if (!ids.includes(nu.owner) && !nu.closed) return;
     const g = { id: gm.id, name: cleanName(gm.name) || '…', members: inIt ? ids : (prev ? prev.members : ids), v, created: prev ? prev.created : Date.now(), ...nu };
     if (!inIt) { g.removed = true; g.members = prev.members.filter(id => id !== this.myId); }
-    this.groups.set(g.id, g); await S.groups.put(g);
+    this.groups.set(g.id, g); await this._putGroup(g);
     if (!prev) await this.addSystem(g.id, 'group-joined');
     else {
       if (nu.closed && !prev.closed) await this.addSystem(g.id, 'group-closed');
@@ -724,7 +931,7 @@ export class Core {
 
   async addSystem(chat, what, extra = {}) {
     const m = { id: C.randomId(), chat, from: 'sys', ts: Date.now(), kind: 'sys', text: what, ...extra, state: 'read' };
-    await S.messages.put(m);
+    await this._put(m);
     this.emit('message', m);
     return m;
   }
@@ -784,9 +991,9 @@ export class Core {
       if (m.file.inApp) await S.blobs.put(m.id, blob);
       this.outFiles.set(m.id, blob);
     }
-    await S.messages.put(m);
+    await this._put(m);
     this.emit('message', m);
-    for (const id of to) if (this.conns.has(id)) this._deliver(m, id);
+    for (const id of to) if (this.isOnline(id)) this._deliver(m, id);
     return m;
   }
 
@@ -803,8 +1010,8 @@ export class Core {
     delete m.error;
     m.todo = m.to.filter(id => !m.acks[id]);
     m.state = 'pending';
-    await S.messages.put(m); this.emit('message', m);
-    for (const id of m.todo) if (this.conns.has(id)) this._deliver(m, id);
+    await this._put(m); this.emit('message', m);
+    for (const id of m.todo) if (this.isOnline(id)) this._deliver(m, id);
     return true;
   }
 
@@ -815,16 +1022,18 @@ export class Core {
     // files that failed on the way to this device lately (not cancelled): once more, if we still have them
     const since = Date.now() - AUTO_WITHIN;
     for (const m of await S.messages.byState('failed'))
-      if (m.from === this.myId && m.file && m.ts > since && !String(m.error || '').startsWith('peer-') && (m.tries || 0) < AUTO_TRIES && m.todo && m.todo.includes(peerId) && this.conns.has(peerId)) await this.retry(m.id, true);
+      if (m.from === this.myId && m.file && m.ts > since && !String(m.error || '').startsWith('peer-') && (m.tries || 0) < AUTO_TRIES && m.todo && m.todo.includes(peerId) && this.isOnline(peerId) && (!m.holder || m.holder === this.devId)) await this.retry(m.id, true);
     // receipts that could not be sent while the other device was away
     const unsentReads = await S.messages.byState('read-unsent');
     const ids = unsentReads.filter(m => m.from === peerId).map(m => m.id);
-    if (ids.length && this.sendTo(peerId, { t: 'read', ids })) for (const m of unsentReads.filter(m => m.from === peerId)) { m.state = 'read'; await S.messages.put(m); }
+    if (ids.length && this.sendTo(peerId, { t: 'read', ids })) for (const m of unsentReads.filter(m => m.from === peerId)) { m.state = 'read'; await this._put(m); }
   }
 
   async _deliver(m, peerId) {
-    const conn = this.conns.get(peerId);
+    const conn = this._conn(peerId);
     if (!conn) return;
+    if (m.file && !m.file.inApp && m.holder && m.holder !== this.devId) return;      // on another device's disk: that one sends it
+    if (m.from !== this.myId) return;
     const g = GID_RE.test(m.chat) ? m.chat : undefined;
     if (!g && !this.isDirect(peerId)) return;                  // privately: only to someone added with the code
     const head = { t: 'msg', id: m.id, ts: m.ts, kind: m.kind, g };
@@ -840,7 +1049,7 @@ export class Core {
     if (!blob) { await this._update(m.id, x => { x.state = 'failed'; }); return; }
     head.file = { name: m.file.name, size: m.file.size, mime: m.file.mime, dur: m.file.dur };
     const key = peerId + '|' + m.id;
-    const st = { acked: 0, cancelled: false, wake: null };
+    const st = { acked: 0, cancelled: false, wake: null, dev: conn.dev };
     this.sending.set(key, st);
     await this._update(m.id, x => { x.state = 'sending'; x.progress = 0; });
     this._send(conn, head);
@@ -848,7 +1057,7 @@ export class Core {
       let off = 0, lastEmit = 0;
       while (off < blob.size) {
         while (!st.cancelled && off - st.acked > WINDOW) await new Promise(r => { st.wake = r; setTimeout(r, 2000); });
-        if (st.cancelled || this.conns.get(peerId) !== conn) throw new Error('stopped');
+        if (st.cancelled || this.conns.get(conn.dev) !== conn) throw new Error('stopped');
         const bytes = new Uint8Array(await blob.slice(off, off + CHUNK).arrayBuffer());
         conn.lastTx = Date.now();
         await conn.channel.sendChunk(m.id, bytes);
@@ -906,7 +1115,7 @@ export class Core {
     const m = await S.messages.get(id);
     if (!m) return null;
     fn(m);
-    await S.messages.put(m);
+    await this._put(m);
     this.emit('message', m);
     return m;
   }
@@ -919,7 +1128,7 @@ export class Core {
     for (const m of list) { (bySender.get(m.from) || bySender.set(m.from, []).get(m.from)).push(m); }
     for (const [from, ms] of bySender) {
       const sent = this.sendTo(from, { t: 'read', ids: ms.map(m => m.id) });
-      for (const m of ms) { m.state = sent ? 'read' : 'read-unsent'; await S.messages.put(m); }
+      for (const m of ms) { m.state = sent ? 'read' : 'read-unsent'; await this._put(m); }
     }
     this.emit('unread');
   }
@@ -945,9 +1154,16 @@ export class Core {
   // ------------------------------------------------------------------ incoming
 
   /** A contact's key on the internet, as it said over our encrypted link (only for contacts added with the code). */
-  _learnKey(c, key) {
+  _learnKey(c, key, dev) {
     if (!c || c.via === 'group' || !(key === '' || IR_RE.test(key))) return;
     const k = key || null;
+    if (dev && dev !== c.id) {          // another device of theirs
+      const irs = { ...(c.irs || {}) };
+      if ((irs[dev] || null) === k) return;
+      if (k) irs[dev] = k; else delete irs[dev];
+      c.irs = irs; S.contacts.put(c); this._irohAllow(); this.link.pushContact(c);
+      return;
+    }
     if ((c.ir || null) === k) return;
     c.ir = k; S.contacts.put(c); this._irohAllow();
   }
@@ -958,16 +1174,17 @@ export class Core {
     const c = this.contacts.get(from);
     switch (m.t) {
       case 'ping': return;
+      case 'acct': if (c && m.acc) await this._contactList(c, m.acc); return;
       case 'hi':
         conn.app = typeof m.app === 'string' && /^\d+\.\d+(\.\d+)?$/.test(m.app) ? m.app : '';
         // where it listens: to call it back on its virtual network address
         if (c && conn.vpn && Number.isInteger(m.port) && m.port > 0 && m.port < 65536 && c.vport !== m.port) { c.vport = m.port; S.contacts.put(c); }
         if (c && (c.pv || 0) !== Number(m.pv)) this._send(conn, { t: 'prof-req' });
-        if (typeof m.ir === 'string') this._learnKey(c, m.ir);
+        if (typeof m.ir === 'string') this._learnKey(c, m.ir, conn.dev);
         this.emit('presence', from, true);
         return;
       case 'ir':      // its key on the internet changed, or it turned that off ('')
-        if (typeof m.key === 'string') this._learnKey(c, m.key);
+        if (typeof m.key === 'string') this._learnKey(c, m.key, conn.dev);
         return;
       case 'prof-req':
         this._send(conn, { t: 'prof', name: this.profile.name, avatar: this.profile.avatar, pv: this.profile.pv });
@@ -1007,7 +1224,7 @@ export class Core {
         if (!g || !g.members.includes(from)) return;
         g.members = g.members.filter(x => x !== from);
         g.admins = (g.admins || []).filter(x => x !== from);
-        await S.groups.put(g);
+        await this._putGroup(g);
         await this.addSystem(g.id, 'member-left', { who: from });
         this.emit('contacts');
         return;
@@ -1017,6 +1234,7 @@ export class Core {
         conn.channel.close();
         return;
       default:
+        if (!this._pinFrom(conn, m)) return;
         if (m.t.startsWith('call')) { if (this.isDirect(from)) this.emit('signal', from, m); }
         else if (m.t.startsWith('gcall-') && this.contacts.has(from)) this.emit('gsignal', from, m);
         else if (m.t === 'game-inv' && !this.isDirect(from)) this.sendTo(from, { t: 'game-no', gid: m.gid });   // a private game: added with the code only
@@ -1050,7 +1268,7 @@ export class Core {
     if (m.kind === 'text') {
       if (typeof m.text !== 'string' || !m.text.length) return;
       const msg = { id: m.id, chat, from, ts, kind: 'text', text: m.text.slice(0, MAX_TEXT), state: 'unread', ...this._meta(m) };
-      await S.messages.put(msg);
+      await this._put(msg);
       this._send(conn, { t: 'ack', id: m.id });
       this.emit('message', msg, true);
       return;
@@ -1062,13 +1280,13 @@ export class Core {
     const kind = inApp ? m.kind : 'file';
     const mime = inApp ? (m.kind === 'voice' ? 'audio/webm' : safeImageMime(m.file.mime)) : 'application/octet-stream';
     const msg = { id: m.id, chat, from, ts, kind, file: { name: cleanFileName(m.file.name), size, mime, inApp, dur: Number(m.file.dur) || undefined }, state: 'receiving', progress: 0, ...this._meta(m) };
-    const f = { msg, got: 0, parts: inApp ? [] : null, handle: null, lastAck: 0, lastEmit: 0 };
+    const f = { msg, got: 0, parts: inApp ? [] : null, handle: null, lastAck: 0, lastEmit: 0, dev: conn.dev };
     if (!inApp || kind === 'image') {
       try { f.handle = await this.native.files.open(msg.file.name, size); }
-      catch (e) { msg.state = 'failed'; msg.error = /space/.test(e.message) ? 'space' : 'disk'; await S.messages.put(msg); this.emit('message', msg); this._send(conn, { t: 'fcancel', id: m.id, why: msg.error }); return; }
+      catch (e) { msg.state = 'failed'; msg.error = /space/.test(e.message) ? 'space' : 'disk'; await this._put(msg); this.emit('message', msg); this._send(conn, { t: 'fcancel', id: m.id, why: msg.error }); return; }
     }
     this.inFiles.set(from + '|' + m.id, f);
-    await S.messages.put(msg);
+    await this._put(msg);
     this.emit('message', msg, true);
     if (size === 0) return;
   }
@@ -1077,7 +1295,7 @@ export class Core {
     if (fid.startsWith('v:')) { this.emit('voice', conn.peerId, fid.slice(2), bytes); return; }      // a call's voice over Bluetooth or the internet
     if (fid.startsWith('w:')) { this.emit('video', conn.peerId, fid.slice(2), bytes); return; }      // its video over the internet
     const k = conn.peerId + '|' + fid, f = this.inFiles.get(k);
-    if (!f) return;
+    if (!f || f.dev !== conn.dev) return;
     if (f.got + bytes.length > f.msg.file.size) { this._send(conn, { t: 'fcancel', id: fid, why: 'size' }); await this._failIncoming(k, f); return; }
     if (f.parts) f.parts.push(bytes.slice());
     if (f.handle) await this.native.files.write(f.handle, bytes);
@@ -1088,7 +1306,7 @@ export class Core {
 
   async _fileEnd(conn, fid) {
     const k = conn.peerId + '|' + fid, f = this.inFiles.get(k);
-    if (!f) return;
+    if (!f || f.dev !== conn.dev) return;
     this.inFiles.delete(k);
     const msg = f.msg;
     if (f.got !== msg.file.size) { await this._failIncoming(k, f); return; }
@@ -1096,7 +1314,7 @@ export class Core {
     if (f.handle) { try { msg.file.path = await this.native.files.commit(f.handle); } catch (e) { msg.state = 'failed'; } }
     if (msg.state !== 'failed') msg.state = 'unread';
     delete msg.progress;
-    await S.messages.put(msg);
+    await this._put(msg);
     this._send(conn, { t: 'fack', id: fid, n: f.got });
     this._send(conn, { t: 'ack', id: fid });
     this.emit('message', msg, true);
@@ -1107,7 +1325,7 @@ export class Core {
     if (f.handle) await this.native.files.abort(f.handle).catch(() => {});
     f.msg.state = f.userCancel ? 'cancelled' : 'failed';
     delete f.msg.progress;
-    await S.messages.put(f.msg);
+    await this._put(f.msg);
     this.emit('message', f.msg);
   }
 
@@ -1145,13 +1363,13 @@ export class Core {
   /** A finished game, in the chat: what was played and the score, kept on this device only. */
   async logGame(peerId, game) {
     const m = { id: C.randomId(), chat: peerId, from: game.me === 0 ? this.myId : peerId, ts: game.ts || Date.now(), kind: 'game', game, state: 'read' };
-    await S.messages.put(m);
+    await this._put(m);
     this.emit('message', m, false);
   }
 
   async logCall(peerId, call) {
     const m = { id: C.randomId(), chat: peerId, from: call.dir === 'out' ? this.myId : peerId, ts: call.ts || Date.now(), kind: 'call', call, state: call.status === 'missed' ? 'unread' : 'read' };
-    await S.messages.put(m);
+    await this._put(m);
     this.emit('message', m, call.status === 'missed');
   }
 }
