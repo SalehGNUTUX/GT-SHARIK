@@ -20,7 +20,7 @@ import androidx.core.content.ContextCompat
  *  - Bluetooth on (and allowed): the service is a "connected device" one and holds links to paired phones (BtNet).
  *  - Location allowed and on: the service is also a "location" one, and listens for the network location every
  *    few minutes (cheap: no GPS; the place itself is never read, kept or sent).
- *  - Neither: a silent sound plays in a loop (no audio focus, so music and calls are not touched).
+ *  - Neither, or they were not enough (the phone froze Sharik in the last day): a silent sound plays in a loop (no audio focus, so music and calls are not touched).
  */
 @SuppressLint("MissingPermission")     // behind locationAllowed()
 object Stay {
@@ -36,8 +36,11 @@ object Stay {
     }.getOrDefault(false)
     private fun useLocation(c: Context) = locationAllowed(c) && locationOn(c)
 
-    /** Silent sound only when neither Bluetooth nor the location keeps the app awake (and "stay connected" is on). */
-    fun silentWanted(c: Context, awake: Boolean) = awake && !BtNet.usable(c) && !useLocation(c)
+    /**
+     * Silent sound when neither Bluetooth nor the location keeps the app awake (and "stay connected" is on), and also
+     * when they are there but the phone froze Sharik all the same in the last day.
+     */
+    fun silentWanted(c: Context, awake: Boolean) = awake && ((!BtNet.usable(c) && !useLocation(c)) || Engine.frozenLately(c))
 
     fun status(c: Context) = org.json.JSONObject()
         .put("location", locationAllowed(c)).put("locationOn", locationOn(c))
@@ -79,7 +82,8 @@ object Stay {
     }
 
     private fun startSilent() {
-        if (silent != null) return
+        // some phones stop it behind the app's back (a call, the sound system starting again): then a new one
+        silent?.let { if (runCatching { it.playState == AudioTrack.PLAYSTATE_PLAYING }.getOrDefault(false)) return; stopSilent() }
         runCatching {
             val rate = 8000
             val frames = rate                                  // one second of zeros, looped by the audio system itself

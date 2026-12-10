@@ -44,6 +44,8 @@ class MainActivity : ComponentActivity() {
         val out = ArrayList<Uri>()
         data.clipData?.let { c -> for (i in 0 until c.itemCount) c.getItemAt(i).uri?.let { out.add(it) } }
         if (out.isEmpty()) data.data?.let { out.add(it) }
+        // only what another app hands over: a hostile picker answering with a file:// path could name this app's own private files
+        out.removeAll { it.scheme != "content" }
         return if (out.isEmpty()) null else out.toTypedArray()
     }
     private val notifLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -150,6 +152,7 @@ class MainActivity : ComponentActivity() {
             setContentView(TextView(this).apply { text = getString(R.string.webview_too_old); setPadding(48, 96, 48, 48); textSize = 18f })
             return
         }
+        applySecret()
         setContentView(Engine.attach(this))
         setCallMode(Engine.inCall)
         KeepAliveService.start(this)
@@ -211,7 +214,7 @@ class MainActivity : ComponentActivity() {
         } else {
             val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*")
             launch(i) { data ->
-                val u = data?.data ?: return@launch done(null, "")
+                val u = data?.data?.takeIf { it.scheme == "content" } ?: return@launch done(null, "")
                 // a copy in the app's private folder: still rings if the file is moved, and no lasting access to the user's files
                 Thread {
                     val r = runCatching {
@@ -267,13 +270,33 @@ class MainActivity : ComponentActivity() {
         launch(i) { done() }
     }
 
+    /** A game with the phone on its side: the status and navigation bars step aside, and the edge by the camera is used too. */
+    fun fullScreen(on: Boolean) {
+        val c = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        val bars = androidx.core.view.WindowInsetsCompat.Type.systemBars()
+        if (on) { c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; c.hide(bars) } else c.show(bars)
+        if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = if (on) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+        }
+    }
+
     fun share(i: Intent) {
         runCatching { startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
     }
 
-    override fun onResume() { super.onResume(); Engine.foreground = true; Notifier.clear(this); Popup.hide(null) }
+    /** The app's lock is on (Settings, privacy): the phone keeps no picture of the open app in its list of recent apps. */
+    private fun secret() = getSharedPreferences("sharik", MODE_PRIVATE).getBoolean("secret", false)
+    fun applySecret() { if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!secret()) }
+    /** Before Android 13 there is only "no pictures at all": on while the app is not in front, so the user can still take their own. */
+    private fun hidePicture(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= 33) return
+        val f = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        if (on && secret()) window.addFlags(f) else window.clearFlags(f)
+    }
+
+    override fun onResume() { super.onResume(); hidePicture(false); Engine.foreground = true; Notifier.clear(this); Popup.hide(null) }
     // the app out of sight / back: a game in play tells the other player
-    override fun onPause() { super.onPause(); Engine.foreground = false }
+    override fun onPause() { super.onPause(); hidePicture(true); Engine.foreground = false }
     // out of sight: the 1-pixel window keeps the app from being frozen (only with the user's "over other apps" permission)
     override fun onStart() { super.onStart(); Wake.uiShown = true; Wake.keepVisible(this, false); Engine.seen(true) }
     override fun onStop() { super.onStop(); Wake.uiShown = false; Wake.ensureVisible(this); Engine.seen(false) }

@@ -212,6 +212,9 @@ class LanNet(private val events: (JSONObject) -> Unit) {
         return out
     }
 
+    /** The home-network addresses of this device with the interface each is on. */
+    fun lanIfaces(): List<Pair<String, String>> = ifaces().map { it.first.name to (it.second.hostAddress ?: "") }
+
     fun addresses(): List<String> = ifaces().map { it.second.hostAddress ?: "" }
 
     /** Turns the virtual networks on or off (the local edition always answers false); closes what they no longer allow. */

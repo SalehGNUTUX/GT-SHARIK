@@ -89,6 +89,8 @@ const SET = '#me > button:first-child';
   try {
     await onboard(A, 'سارة'); await onboard(B, 'يوسف');
     const S = (d, f, arg) => d.page.evaluate(f, arg);
+    // the buttons of a video call hide by themselves: the mouse brings them back
+    const stir = async d => { await d.page.mouse.move(200, 200); await d.page.mouse.move(260, 240); await d.page.waitForSelector('#callcam', { state: 'visible', timeout: 5000 }); };
     const settings = async (d, key) => { await d.page.click(SET); await d.page.click(`.tile[data-sec="${key}"]`); };
     await settings(A, 'remote'); await A.page.waitForSelector('#iron');
     check('off at first: no key shown', !(await A.page.$('#irkey')) && !(await S(A, () => window.__sharik.core.iroh)));
@@ -172,10 +174,10 @@ const SET = '#me > button:first-child';
       check('the other camera is seen on this screen', !!px && px.w >= 160 && px.sum > 1000, JSON.stringify(px));
       await A.page.screenshot({ path: path.join(OUT, 'ir-video.png') });
       // the camera off on B: A shows B's photo instead
-      await B.page.click('#callcam');
+      await stir(B); await B.page.click('#callcam');
       const off = await A.page.waitForFunction(() => { const c = window.__sharik.calls.call; return c && !c.remoteCam; }, null, { timeout: 10000 }).then(() => true, () => false);
       check('the camera off on one side: the other shows the photo', off);
-      await B.page.click('#callcam');
+      await stir(B); await B.page.click('#callcam');
       const on = await A.page.waitForFunction(() => { const c = window.__sharik.calls.call; return c && c.remoteCam; }, null, { timeout: 15000 }).then(() => true, () => false);
       check('and back on: the picture returns', on);
       // only the person in the call can send pictures into it: a piece for another call is ignored

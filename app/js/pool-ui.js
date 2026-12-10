@@ -33,7 +33,7 @@ const COL = { 1: '#f2c200', 2: '#1f4fc4', 3: '#d32020', 4: '#5b2a86', 5: '#f2711
 const ballCol = (n, style) => n === 0 ? '#f4f1e8' : style === 'uk' ? (n === 8 ? '#111' : n < 8 ? '#c8161d' : '#f3c315') : COL[n > 8 ? n - 8 : n];
 
 const TX = {
-  ar: { beta: 'تجريبية', power: 'القوة', spin: 'الدوران', pull: 'ضع إصبعك حيث تصوّب، ثم دون رفعه اسحبه للخلف واتركه للضرب — أو اسحب العصا نفسها أو شريط القوة', pullMouse: 'صوّب بالفأرة، ثم اضغط واسحب للخلف واترك للضرب — أو اسحب العصا نفسها أو شريط القوة', inHand: 'الكرة في يدك: اسحب البيضاء إلى حيث تريد', inKitchen: 'ضع البيضاء خلف الخط', callPocket: 'اختر جيب الكرة السوداء', onEight: 'على السوداء',
+  ar: { beta: 'تجريبية', power: 'القوة', spin: 'الدوران', pullShort: 'وجّه العصا، ثم اسحب للخلف واترك', pull: 'وجّه العصا بإصبعك من الأمام أو أمسكها نفسها وأدرها، ثم دون رفعه اسحب للخلف واترك للضرب — أو استعمل شريط القوة', pullMouse: 'صوّب بالفأرة أو أمسك العصا نفسها وأدرها، ثم اسحب للخلف واترك للضرب — أو استعمل شريط القوة', inHand: 'الكرة في يدك: اسحب البيضاء إلى حيث تريد', inKitchen: 'ضع البيضاء خلف الخط', callPocket: 'اختر جيب الكرة السوداء', onEight: 'على السوداء',
     locked: '🔒 العصا مثبّتة — انقر على الطاولة لتحريرها', clickLock: 'انقر لتثبيت العصا', rotate: 'تدوير الشاشة أفقياً', unrotate: 'إرجاع الشاشة كما كانت', twoShots: 'ضربتان', secondShot: 'الضربة الثانية', felt: 'لون القماش', solids: 'الكاملة (1–7)', stripes: 'المخططة (9–15)', reds: 'الحمراء', yellows: 'الصفراء', open: 'الطاولة مفتوحة', yourTurn: 'دورك', theirTurn: 'دور الآخر', shoot: 'اضرب', fine: 'تدقيق التصويب',
     fouls: { scratch: 'خطأ: سقطت البيضاء', nohit: 'خطأ: لم تلمس أي كرة', wrongfirst: 'خطأ: لمستَ كرة ليست لك أولاً', weakbreak: 'خطأ: كسرة ضعيفة', norail: 'خطأ: لم تصل أي كرة إلى الحافة' },
     tipsOff: 'إيقاف الرسائل التوضيحية', tipsOn: 'إظهار الرسائل التوضيحية', foul: 'خطأ', clockLeft: n => `⏱ ${n}`, why: { time: 'انتهى وقت الضربة.', scratch: 'سقطت الكرة البيضاء في الجيب.', nohit: 'لم تلمس الكرة البيضاء أي كرة.', wrongEight: 'لمست البيضاء السوداء أولاً قبل أن تُنهي مجموعتك.', wrongNotEight: 'كان على البيضاء أن تلمس السوداء أولاً.',
@@ -42,7 +42,7 @@ const TX = {
     penalty: n => `الجزاء: ينتقل الدور إلى «${n}» والكرة في يده، يضع البيضاء حيث يشاء.`, penaltyKitchen: n => `الجزاء: ينتقل الدور إلى «${n}» والكرة في يده، يضع البيضاء خلف الخط.`,
     theirBall: 'أدخلتَ كرة من مجموعة الخصم', theirBallWhy: n => `تُحسب له وتبقى في الجيب، وينتقل الدور إلى «${n}».`, tapClose: 'انقر للإغلاق',
     respot: 'سقطت السوداء في الكسرة: أُعيدت إلى مكانها', assigned: g => `صارت لك ${g}`, ballInHandFor: n => `الكرة في يد ${n}` },
-  en: { beta: 'Beta', power: 'Power', spin: 'Spin', pull: 'Put a finger where you aim, then without lifting it pull back and let go to shoot — or pull the cue itself or the power bar', pullMouse: 'Aim with the mouse, then press, pull back and let go to shoot — or pull the cue itself or the power bar', inHand: 'Ball in hand: drag the cue ball where you like', inKitchen: 'Place the cue ball behind the line', callPocket: 'Pick the pocket for the 8', onEight: 'On the 8',
+  en: { beta: 'Beta', power: 'Power', spin: 'Spin', pullShort: 'Steer the cue, then pull back and let go', pull: 'Steer the cue with a finger in front, or hold the stick itself and turn it; then without lifting pull back and let go to shoot — or use the power bar', pullMouse: 'Aim with the mouse, or hold the stick itself and turn it; then pull back and let go to shoot — or use the power bar', inHand: 'Ball in hand: drag the cue ball where you like', inKitchen: 'Place the cue ball behind the line', callPocket: 'Pick the pocket for the 8', onEight: 'On the 8',
     locked: '🔒 Cue fixed — click the table to free it', clickLock: 'Click to fix the cue', rotate: 'Turn the screen sideways', unrotate: 'Turn the screen back', twoShots: 'two shots', secondShot: 'second shot', felt: 'Cloth colour', solids: 'solids (1–7)', stripes: 'stripes (9–15)', reds: 'reds', yellows: 'yellows', open: 'Open table', yourTurn: 'Your turn', theirTurn: 'Their turn', shoot: 'Shoot', fine: 'Fine aim',
     fouls: { scratch: 'Foul: the cue ball went in', nohit: 'Foul: no ball was hit', wrongfirst: 'Foul: the wrong ball first', weakbreak: 'Foul: a weak break', norail: 'Foul: no ball reached a cushion' },
     tipsOff: 'Stop the explanations', tipsOn: 'Show the explanations', foul: 'Foul', clockLeft: n => `⏱ ${n}`, why: { time: 'The time for the shot ran out.', scratch: 'The cue ball went into a pocket.', nohit: 'The cue ball hit no ball.', wrongEight: 'The cue ball hit the 8 first, before your group was cleared.', wrongNotEight: 'The cue ball had to hit the 8 first.',
@@ -125,7 +125,7 @@ export function poolView(env) {
   const shootBtn = h('button', { class: 'btn primary poolshoot', id: 'poolshoot', type: 'button' });
   // a phone: turn the screen sideways for a bigger table, and back
   const rotBtn = env.rotate ? h('button', { class: 'iconbtn poolrot', id: 'poolrot', type: 'button' }, '⟲') : null;
-  if (rotBtn) rotBtn.addEventListener('click', () => { v.land = !v.land; env.rotate(v.land); rotBtn.classList.toggle('on', v.land); rotBtn.title = v.land ? T().unrotate : T().rotate; });
+  if (rotBtn) rotBtn.addEventListener('click', () => env.rotate());
   const tipsBtn = h('button', { class: 'iconbtn pooltips', id: 'pooltips', type: 'button' }, 'ⓘ');
   const controls = h('div', { class: 'poolctl' }, h('div', { class: 'poolaim' }, fineL, fineR), powerBar, spinPad, shootBtn, tipsBtn, rotBtn);
   const notice = h('div', { class: 'poolfoul', id: 'poolfoul', role: 'alert', hidden: true, onclick: () => { notice.hidden = true; } });
@@ -148,6 +148,7 @@ export function poolView(env) {
     s: null, shown: null, queue: [], anim: null, aim: { x: 1, y: 0 }, power: 0, dragPower: false, spin: { x: 0, y: 0 },
     place: null, call: -1, callSet: false, k: 1, portrait: false, dpr: 1, bg: null, key: '', msg: '', msgUntil: 0,
   };
+  if (env.debug) canvas.__pool = () => ({ W, F, k: v.k, portrait: v.portrait, aim: v.aim, power: v.power, cue: (({ x, y }) => ({ x, y }))(curBalls().find(b => b.n === 0)) });   // for the tests
   const ctx = canvas.getContext('2d');
   // the cue of a seat: the one who invited has the cue they chose, everyone else the classic one
   const cueOf = seat => { const st = v.s && v.s.st; return st && st.cue && env.cueSeat && env.cueSeat() === seat ? st.cue : 'classic'; };
@@ -445,51 +446,77 @@ export function poolView(env) {
       const k = AIM.findIndex(P => (P.x - p.x) ** 2 + (P.y - p.y) ** 2 < 110 * 110);
       if (k >= 0) { v.call = k; v.callSet = true; redraw(); return; }
     }
-    // on the cue stick itself (behind the cue ball): pulling it back sets the power, letting go shoots; the aim stays
-    const qx = p.x - cue.x, qy = p.y - cue.y, along = -(qx * v.aim.x + qy * v.aim.y), across = Math.abs(qx * v.aim.y - qy * v.aim.x);
-    if (!v.placing && along > R && along < 1500 && across < Math.max(45, 28 / v.k) && !(st.bih && along < R * 3)) {
-      drag = 'pull'; v.pull0 = along; canvas.setPointerCapture(e.pointerId); return;
-    }
+    const mouse = e.pointerType === 'mouse';
     if (st.bih && (p.x - cue.x) ** 2 + (p.y - cue.y) ** 2 < (R * 3) ** 2) { drag = 'place'; v.placing = true; canvas.setPointerCapture(e.pointerId); move(p); return; }
-    // anywhere else the player takes hold of the cue: a finger aims at once where it touches (the mouse already aims
-    // by moving); then, held down, moving back pulls the cue (letting go shoots), moving sideways turns it, and a
-    // click without moving fixes the cue for the mouse (another click frees it)
-    if (e.pointerType !== 'mouse') move(p);
-    drag = 'press'; v.press = { x: p.x, y: p.y, cx: e.clientX, cy: e.clientY, mouse: e.pointerType === 'mouse' };
+    // the player takes hold of the cue, in one of two ways, and both do the same: moving sideways turns it, moving back
+    // pulls it (letting go shoots), and pushing it forward again goes back to turning — all without lifting
+    //  - by the stick itself, behind the cue ball: it turns with the hand, like a lever
+    //  - anywhere else (in front): a finger aims at once where it touches (the mouse already aims by moving), and a
+    //    click without moving fixes the cue for the mouse (another click frees it)
+    const qx = p.x - cue.x, qy = p.y - cue.y, along = -(qx * v.aim.x + qy * v.aim.y), across = Math.abs(qx * v.aim.y - qy * v.aim.x);
+    const grip = along > R && along < 1500 && across < Math.max(45, (mouse ? 22 : 32) / v.k);
+    if (!grip && !mouse) move(p);
+    drag = 'press';
+    v.hold = { grip, mouse, cx: e.clientX, cy: e.clientY, x: p.x, y: p.y, aim: { ...v.aim }, keep: { ...v.aim }, last: p, turned: false };
     canvas.setPointerCapture(e.pointerId);
   });
+  const alongOf = p => { const cue = curBalls().find(b => b.n === 0); return -((p.x - cue.x) * v.aim.x + (p.y - cue.y) * v.aim.y); };
+  /** The cue turns around the cue ball by as much as the hand did since the last move. */
+  function turnWith(p) {
+    const H = v.hold, cue = curBalls().find(b => b.n === 0);
+    const ax = H.last.x - cue.x, ay = H.last.y - cue.y, bx = p.x - cue.x, by = p.y - cue.y;
+    H.last = p;
+    if (ax * ax + ay * ay < 4 * R * R || bx * bx + by * by < 4 * R * R) return;      // over the ball itself: no direction to speak of
+    turnAim(Math.atan2(ax * by - ay * bx, ax * bx + ay * by));
+  }
+  const anchor = p => Object.assign(v.hold, { x: p.x, y: p.y, aim: { ...v.aim }, keep: { ...v.aim }, turned: true });
+  function holdMove(p, e) {
+    const H = v.hold;
+    if (drag === 'press' && Math.hypot(e.clientX - H.cx, e.clientY - H.cy) < 8) return;
+    const dx = p.x - H.x, dy = p.y - H.y, back = -(dx * H.aim.x + dy * H.aim.y), across = Math.abs(dx * H.aim.y - dy * H.aim.x);
+    // back, along the cue: pulling it. Once it has been turned, only a clear move back counts, and from zero, so that
+    // a hand drifting while it aims does not shoot
+    if (back * v.k > (H.turned ? 26 : 5) && back > across * (H.turned ? 2 : 0.7)) {
+      v.aim = { ...H.keep }; drag = 'pull';             // the aim as it was just before the hand went back
+      v.pull0 = alongOf(H.turned ? p : { x: H.x, y: H.y });
+      autoCall(); redraw(); return;
+    }
+    if (H.mouse && v.locked && !H.grip) return;          // a fixed cue turns only when held by the stick itself
+    drag = 'turn'; turnWith(p);
+    if (back * v.k <= 4) H.keep = { ...v.aim };
+    if (Math.hypot(dx, dy) * v.k > 10 && (across > back * 0.5 || back < 0)) anchor(p);
+  }
   canvas.addEventListener('pointermove', e => {
     if (!ready()) return;
     if (!drag && (e.pointerType !== 'mouse' || v.locked)) return;
-    if (drag === 'press') {
-      const P = v.press;
-      if (Math.hypot(e.clientX - P.cx, e.clientY - P.cy) < 8) return;
-      const p = toWorld(e), dx = p.x - P.x, dy = p.y - P.y;
-      const along = -(dx * v.aim.x + dy * v.aim.y), across = Math.abs(dx * v.aim.y - dy * v.aim.x);
-      if (along > across * 0.7) {                     // back, behind the cue: pulling it
-        const cue = curBalls().find(b => b.n === 0);
-        drag = 'pull'; v.pull0 = -((P.x - cue.x) * v.aim.x + (P.y - cue.y) * v.aim.y);
-      } else if (P.mouse && v.locked) return;          // a fixed cue does not turn
-      else drag = 'aim';
-    }
+    const p = toWorld(e);
+    if (drag === 'press' || drag === 'turn') { holdMove(p, e); return; }
     if (drag === 'pull') {
-      const p = toWorld(e), cue = curBalls().find(b => b.n === 0);
-      const along = -((p.x - cue.x) * v.aim.x + (p.y - cue.y) * v.aim.y);
-      v.power = Math.max(0, Math.min(100, Math.round((along - v.pull0) / (170 / v.k) * 100)));
+      const far = (alongOf(p) - v.pull0) * v.k;
+      v.power = Math.max(0, Math.min(100, Math.round(far / 170 * 100)));
+      if (far < -10) { drag = 'turn'; v.hold.last = p; anchor(p); }       // pushed forward again: back to turning it
       paintControls(); redraw(); return;
     }
-    move(toWorld(e));
+    move(p);
   });
   const up = () => {
+    const H = v.hold;
     if (drag === 'press') {
-      const P = v.press; drag = null;
-      if (P.mouse) { if (v.locked) v.locked = false; else { move({ x: P.x, y: P.y }); v.locked = true; } paintInfo(); }
+      drag = null;
+      if (H.mouse && !H.grip) { if (v.locked) v.locked = false; else { move({ x: H.x, y: H.y }); v.locked = true; } paintInfo(); }
       redraw(); return;
     }
-    if (drag === 'pull') { drag = null; if (v.power >= 2) shoot(); else { v.power = 0; paintControls(); redraw(); } return; }
+    if (drag === 'pull' && v.power >= (H.turned ? 4 : 2)) { drag = null; shoot(); return; }
+    if (drag === 'pull' || drag === 'turn') {
+      drag = null; v.power = 0;
+      if (H.mouse && H.grip) v.locked = true;            // turned by the stick: it stays there, and does not jump to the mouse
+      paintControls(); redraw(); return;
+    }
     if (drag === 'place') { v.placing = false; } drag = null; redraw();
   };
-  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('pointerup', up);
+  // the system took the touch away (a notification, a gesture): that is not letting go, nothing is shot
+  canvas.addEventListener('pointercancel', () => { v.power = 0; v.placing = false; drag = null; paintControls(); redraw(); });
   function move(p) {
     const st = v.s.st;
     if (drag === 'place') {
@@ -558,7 +585,7 @@ export function poolView(env) {
   function paintInfo() {
     el.dataset.busy = v.anim || v.queue.length ? '1' : '';          // a shot still rolling on screen
     const L = T(), st = v.s.st, me = env.mySeat();
-    if (rotBtn) rotBtn.title = v.land ? L.unrotate : L.rotate;
+    if (rotBtn) rotBtn.title = L.rotate;
     const chip = seat => {
       const g = st.grp[seat], left = g ? st.b.filter(b => !b.in && groupOf(b.n) === g).length : null;
       const dots = g ? st.b.filter(b => groupOf(b.n) === g).map(b => h('i', { class: 'pb' + (b.n > 8 && st.style !== 'uk' ? ' st' : '') + (b.in ? ' in' : ''), css: { '--c': ballCol(b.n, st.style) } })) : [];
@@ -571,7 +598,7 @@ export function poolView(env) {
     info.replaceChildren(chip(0), chip(1));
     let line = '';
     if (Date.now() < v.msgUntil) line = v.msg;
-    else if (!st.over && env.canPlay() && !v.anim) line = st.bih ? (st.bih === 'kitchen' ? L.inKitchen : L.inHand) : targetOf(st, st.turn) === 'eight' ? L.callPocket : mouseUsed ? L.pullMouse : L.pull;
+    else if (!st.over && env.canPlay() && !v.anim) line = st.bih ? (st.bih === 'kitchen' ? L.inKitchen : L.inHand) : targetOf(st, st.turn) === 'eight' ? L.callPocket : el.closest('.side') ? L.pullShort : mouseUsed ? L.pullMouse : L.pull;
     if (line && v.locked && !st.over && env.canPlay() && !v.anim) line = L.locked + ' · ' + line;
     else if (line && !v.locked && mouseUsed && !st.over && env.canPlay() && !v.anim && !st.bih) line = L.clickLock + ' · ' + line;
     if (!tipsOn() && Date.now() >= v.msgUntil && !st.bih && targetOf(st, st.turn) !== 'eight') line = v.locked ? '🔒' : '';
@@ -579,7 +606,7 @@ export function poolView(env) {
     note.textContent = line;
     const mine = !st.over && env.canPlay() && !v.anim;
     controls.classList.toggle('off', !mine);
-    shootBtn.textContent = L.shoot;
+    shootBtn.textContent = L.shoot; powerBar.lastChild.textContent = L.power + (v.power ? ' ' + v.power + '%' : '');
     fineL.title = fineR.title = L.fine;
   }
   function redraw() {

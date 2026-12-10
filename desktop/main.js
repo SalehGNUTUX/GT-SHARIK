@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const { Net } = require('./net');
 const { Updater } = require('./updater');
+const { execFile } = require('child_process');
 
 // several copies on one computer (for testing): SHARIK_PROFILE=name keeps separate data
 const profile = (process.env.SHARIK_PROFILE || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -19,7 +20,9 @@ try { fs.mkdirSync(app.getPath('userData'), { recursive: true, mode: 0o700 }); f
 const APP_DIR = path.join(__dirname, 'app');
 // calls stay on the local network: let WebRTC use the real LAN addresses instead of mDNS names
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
-if (process.env.SHARIK_FAKE_MEDIA) {   // automated tests only: a fake camera and microphone
+// a release takes no debugger from the command line: whoever sits at the computer could walk around the app's lock with it
+if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe'].some(s => app.commandLine.hasSwitch(s))) app.exit(1);
+if (!app.isPackaged && process.env.SHARIK_FAKE_MEDIA) {   // automated tests only: a fake camera and microphone
   app.commandLine.appendSwitch('use-fake-device-for-media-stream');
   app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
 }
@@ -71,6 +74,33 @@ function toggleWindow() {
   else showWindow();
 }
 function quitApp() { quitting = true; app.quit(); }
+/**
+ * Is the session ending now (log out, restart, shut down)? Every desktop answers in its own way, so all are asked at once:
+ * KDE; GNOME and those built on its session manager (Cinnamon, MATE, Budgie, Pantheon, Unity); XFCE; and logind, for a
+ * shutdown started from anywhere (Sway, Hyprland, i3, LXQt…). One that is not there, or slow, counts as "no".
+ */
+const SESSION_ASKS = [
+  ['user', 'org.kde.ksmserver', '/KSMServer', 'org.kde.KSMServerInterface', 'isShuttingDown', /\btrue\b/],
+  ['user', 'org.gnome.SessionManager', '/org/gnome/SessionManager', 'org.gnome.SessionManager', 'IsSessionRunning', /\bfalse\b/],
+  ['user', 'org.xfce.SessionManager', '/org/xfce/SessionManager', 'org.xfce.Session.Manager', 'GetState', /\b(u|uint32) [34]\b/],
+  ['system', 'org.freedesktop.login1', '/org/freedesktop/login1', 'org.freedesktop.login1.Manager', 'PreparingForShutdown', /\btrue\b/, 'property'],
+];
+function sessionEnding() {
+  if (process.platform !== 'linux') return Promise.resolve(false);
+  const run = (cmd, args) => new Promise(resolve => execFile(cmd, args, { timeout: 1500, env: { ...process.env, LC_ALL: 'C' } }, (err, out) => resolve({ missing: !!err && err.code === 'ENOENT', out: err ? '' : String(out) })));
+  const asks = SESSION_ASKS.map(async ([bus, dest, obj, iface, member, yes, prop]) => {
+    let r = await run('busctl', ['--' + bus, '--auto-start=no', '--timeout=1', ...(prop ? ['get-property'] : ['call']), dest, obj, iface, member]);
+    if (r.missing) {                                       // no systemd (Devuan, Void, Alpine…): D-Bus's own tool
+      const call = prop ? ['org.freedesktop.DBus.Properties.Get', 'string:' + iface, 'string:' + member] : [iface + '.' + member];
+      r = await run('dbus-send', [bus === 'user' ? '--session' : '--system', '--print-reply', '--reply-timeout=1000', '--dest=' + dest, obj, ...call]);
+    }
+    return yes.test(r.out);
+  });
+  return new Promise(resolve => {
+    for (const a of asks) a.then(y => { if (y) resolve(true); });
+    Promise.all(asks).then(all => resolve(all.includes(true)));
+  });
+}
 function buildTray() {
   if (!prefs.tray) { if (tray) { tray.destroy(); tray = null; } return; }
   const L = TRAY_TEXT[uiLang] || TRAY_TEXT.ar;
@@ -114,13 +144,13 @@ function cleanParts() {
 }
 
 function safeName(n) {
-  n = String(n || 'file').split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '').replace(/^\.+/, '').trim();
+  n = String(n || 'file').split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f<>:"|?*\u202a-\u202e\u2066-\u2069]/g, '').replace(/^\.+/, '').trim();
   if (!n) n = 'file';
   while (Buffer.byteLength(n) > 200) n = n.slice(0, -1);
   return n;
 }
 
-const RISKY = /\.(desktop|sh|bash|zsh|csh|run|bin|appimage|exe|msi|bat|cmd|com|scr|ps1|vbs|js|jar|py|pl|rb|php|deb|rpm|flatpakref|snap|apk|lnk|html?|svg|xhtml)$/i;
+const RISKY = /\.(desktop|sh|bash|zsh|csh|ksh|fish|run|bin|out|elf|service|appimage|exe|msi|bat|cmd|com|scr|ps1|vbs|js|jar|jnlp|hta|reg|url|py|pyw|pyz|pyc|pl|rb|php|phar|lua|tcl|deb|rpm|flatpak|flatpakref|flatpakrepo|snap|apk|lnk|html?|mht|mhtml|svg|xhtml)$/i;
 function inDownloads(p) {
   if (typeof p !== 'string' || !p) return false;
   const d = downloadsDir();
@@ -146,7 +176,7 @@ function setupIpc() {
   network = new Net(emit, EDITION, { keyFile: path.join(app.getPath('userData'), 'iroh.key'), testDir: irohTest });
   cleanParts();
 
-  handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, host: os.hostname(), user: os.userInfo().username, debug: !!process.env.SHARIK_DEBUG,
+  handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, host: os.hostname(), user: os.userInfo().username, debug: !app.isPackaged && !!process.env.SHARIK_DEBUG,
     edition: EDITION, profile, downloads: downloadsDir() }));
   handle('net:listen', p => network.listen(p));
   handle('net:connect', (h, p) => network.connect(h, p));
@@ -154,6 +184,7 @@ function setupIpc() {
   on('net:write', (id, data) => network.write(id, data));
   on('net:close', id => network.close(id));
   handle('net:addresses', () => network.addresses());
+  handle('net:state', probe => network.state(probe === true));
   handle('net:overlay', () => network.overlayInfo());
   handle('net:set-overlay', on => network.setOverlay(on));
   handle('net:iroh', () => network.irohInfo());
@@ -248,7 +279,7 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
-      spellcheck: false, devTools: !app.isPackaged || !!process.env.SHARIK_DEVTOOLS,
+      spellcheck: false, devTools: !app.isPackaged,   // never in a release: it would walk around the app's lock
       backgroundThrottling: false,   // hidden in the tray, it must still keep its connections and ring
     },
     show: !(START_HIDDEN && prefs.tray),
@@ -261,9 +292,17 @@ function createWindow() {
   win.on('focus', () => win.flashFrame(false));
   // closing the window only puts it down to the taskbar (a click there, or on the tray icon, brings it back);
   // Sharik keeps running; "Quit" in the tray menu ends it
-  win.on('close', e => { if (!quitting && prefs.tray && tray) { e.preventDefault(); win.minimize(); } });
+  // — unless it is the computer shutting down or the session ending: KDE (Wayland) then asks every window to close
+  // and waits for it, so a window that only goes down to the taskbar would hold the whole shutdown
+  win.on('close', e => {
+    if (quitting || !(prefs.tray && tray)) return;
+    e.preventDefault();
+    sessionEnding().then(ending => { if (ending) quitApp(); else if (win && !win.isDestroyed()) { win.minimize(); emit('ui:away', true); } });
+  });
   // started with the computer: down in the taskbar, not in the way
   if (START_HIDDEN && prefs.tray) win.once('ready-to-show', () => { win.showInactive(); win.minimize(); });
+  for (const ev of ['minimize', 'hide']) win.on(ev, () => emit('ui:away', true));
+  for (const ev of ['restore', 'show', 'focus']) win.on(ev, () => emit('ui:away', false));
   win.on('closed', () => { win = null; });
 }
 
@@ -295,5 +334,9 @@ app.whenReady().then(() => {
 });
 
 app.on('second-instance', () => showWindow());
-app.on('before-quit', () => { quitting = true; });
+app.on('before-quit', () => {
+  quitting = true;
+  // quitting always ends: nothing left open (a link, the internet endpoint) may keep the computer waiting
+  setTimeout(() => app.exit(0), 4000).unref();
+});
 app.on('window-all-closed', () => { if (network) network.stop(); app.quit(); });

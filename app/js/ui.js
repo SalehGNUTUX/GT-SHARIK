@@ -8,6 +8,8 @@ import * as S from './store.js';
 import { emojiPanel, onlyEmojis, bigEmojis } from './emoji.js';
 import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, shareText, SITE, REPO } from './i18n.js';
 import { icon } from './icons.js';
+import { NetState, describe } from './net-state.js';
+import { AppLock, MIN as LOCK_MIN, AFTER as LOCK_AFTER } from './lock.js';
 import * as sounds from './sounds.js';
 import { avatarUrl, builtin, AVATAR_COUNT, photoFromFile } from './avatars.js';
 
@@ -72,6 +74,7 @@ const put = (el, ...kids) => { for (const k of kids.flat()) if (k != null && k !
 // a copy: the desktop's bridge is frozen, and the tests stand in for a phone's parts on this one
 const native = window.sharikNative ? Object.assign({}, window.sharikNative) : null;
 let core, calls, gcalls, games, gui;
+const lock = new AppLock();
 const ui = { chat: null, filter: '', typing: new Map(), urls: new Map(), rec: null, dialog: null };
 
 // ------------------------------------------------------------------ start
@@ -83,14 +86,17 @@ async function boot() {
   if (native.lang) native.lang(getLang());
   core = new Core(native);
   await core.init();
+  await lock.load();
   calls = new Calls(core);
   gcalls = new GroupCalls(core);
   games = new Games(core);
-  gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), inCall: () => !!((calls && calls.call) || (gcalls && gcalls.call)) });
-  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native };
+  gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall: () => !!((calls && calls.call) || (gcalls && gcalls.call)) });
+  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
   wire();
+  initLock();
+  ui.net = new NetState(native, { mayProbe: () => !!native.updates && localStorage.getItem('sharik.autoUpdate') !== '0', onChange: async () => { try { ui.irohOn = !!(native.net.iroh && (await native.net.iroh()).on); } catch (e) { ui.irohOn = false; } paintNet(); } });
   if (!core.profile) onboarding(); else render();
   if (native.shareIn) { native.shareIn.onArrive(() => takeShare()); takeShare(); }
   setTimeout(() => autoCheck(), 8000);
@@ -100,7 +106,7 @@ async function boot() {
 function wire() {
   core.on('contacts', () => { renderList(); if (ui.chat) renderHead(); });
   core.on('nearby', () => { renderList(); if (ui.dialog === 'add') renderAddList(); });
-  core.on('presence', id => { renderList(); if (ui.chat === id) { renderHead(); renderComposer(); } });
+  core.on('presence', id => { renderList(); paintNet(); if (ui.chat === id) { renderHead(); renderComposer(); } });
   core.on('message', (m, notify) => onMessage(m, notify));
   core.on('deleted', m => {
     const el = document.getElementById('m-' + m.id); if (el) el.remove();
@@ -167,8 +173,8 @@ function wire() {
     else native.attention(t('brand'), t('notifCall', who), 'call');
     native.focus && native.focus();
   });
-  window.addEventListener('focus', () => { if (ui.chat) core.markRead(ui.chat); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && ui.chat) core.markRead(ui.chat); });
+  window.addEventListener('focus', () => { if (ui.chat) markRead(ui.chat); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ui.chat) markRead(ui.chat); });
   document.addEventListener('click', () => closeMenu());
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
@@ -247,6 +253,7 @@ function topBar() {
     h('img', { class: 'logo', src: 'mark.png', alt: '' }),
     h('div', { class: 'title' }, t('brand'), h('small', { text: 'GT-SHARIK' })),
     h('div', { class: 'grow' }),
+    lock.on ? h('button', { class: 'chip', id: 'locknow', title: t('lockNow'), 'aria-label': t('lockNow'), onclick: () => lockNow() }, icon('lock')) : null,
     h('button', { class: 'chip', title: t('tipLang'), onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); } }, icon('translate'), h('span', { class: 'txt', text: t('lang') })),
     h('button', { class: 'chip', title: t('tipTheme'), onclick: () => { setTheme(dark ? 'light' : 'dark'); render(); } }, icon(dark ? 'sun' : 'moon'), h('span', { class: 'txt', text: dark ? t('themeLight') : t('themeDark') })),
     h('button', { class: 'chip', title: t('tipSettings'), onclick: () => settingsDialog() }, icon('gear')));
@@ -265,11 +272,196 @@ function avatar(id, cls = '') {
 function renderMe() {
   clear($('#me')).append(
     h('button', { title: t('tipSettings'), onclick: () => settingsDialog() }, avatar(core.myId, 'sm')),
-    h('div', { class: 'who' }, h('b', { text: core.profile.name }), h('span', {}, icon('wifi'), t('online'))),
+    h('button', { class: 'who', id: 'netstate', onclick: netDialog }, h('b', { dir: 'auto', text: core.profile.name }), h('span', {})),
     h('button', { class: 'iconbtn', id: 'playalone', title: t('tipPlay'), 'aria-label': t('tipPlay'), onclick: () => gui.pickLocal(dialog, closeDialog) }, icon('gamepad')),
     h('button', { class: 'iconbtn', title: t('tipGroup'), onclick: groupDialog }, icon('group')),
     h('button', { class: 'iconbtn primary', title: t('tipAdd'), onclick: addDialog }, icon('personAdd')));
+  paintNet();
 }
+
+// ------------------------------------------------------------------ the app's lock (lock.js)
+const markRead = id => { if (!lock.locked) core.markRead(id); };       // nobody read what is behind the lock
+/** fn now, or once the password is given. call: answering a call, which the person may allow without it. */
+function unlocked(fn, call) {
+  if (!lock.locked || (call && lock.rec.calls)) { fn(); return; }
+  ui.lockAsk = fn; drawLock();
+}
+/** fn once the person has shown again who they are: the settings are not for whoever finds the app open. */
+function confirmMe(fn) { if (!lock.on) { fn(); return; } ui.gate = fn; drawLock(); }
+function lockCancel() { ui.lockAsk = null; ui.gate = null; drawLock(); }
+/** A password field that can be looked at before it is used. */
+function pwField(id, label, auto = 'new-password') {
+  const inp = h('input', { type: 'password', id, maxlength: 200, autocomplete: auto, placeholder: label, 'aria-label': label });
+  const eye = h('button', { class: 'iconbtn pweye', type: 'button', title: t('pwShow'), 'aria-label': t('pwShow'), 'aria-pressed': 'false', onclick: () => {
+    const on = inp.type === 'password'; inp.type = on ? 'text' : 'password';
+    eye.replaceChildren(icon(on ? 'eyeOff' : 'eye')); eye.title = t(on ? 'pwHide' : 'pwShow'); eye.setAttribute('aria-label', eye.title); eye.setAttribute('aria-pressed', String(on)); inp.focus();
+  } }, icon('eye'));
+  return { inp, hide: () => { if (inp.type !== 'password') eye.click(); }, box: h('div', { class: 'pwf' }, inp, eye) };
+}
+function lockNow() {
+  if (!lock.on || lock.locked) return;
+  lock.locked = true; ui.leftAt = 0; ui.lockAsk = null; ui.gate = null; ui.setPass = false;
+  // a call made small would be out of reach behind the lock: it takes the screen again, to be heard and ended
+  if (ui.callMin) { ui.callMin = false; if (calls.call) calls._state(); else if (gcalls.call) renderGroupCall(gcalls._last); }
+  drawLock();
+}
+/** The lock's screen: over everything but a call's own screen (a call can always be declined or ended). */
+function drawLock() {
+  const old = $('#lock'), on = lock.locked || !!ui.gate, kind = lock.locked ? 'lock' : 'gate', ask = !!(ui.lockAsk || ui.gate);
+  document.body.classList.toggle('locked', on);
+  for (const s of ['#root', '#modals', '#game', '#gchatpane']) { const e = $(s); if (e) e.inert = on; }
+  if (!on) { if (old) old.remove(); return; }
+  if (old && old.dataset.kind === kind) { old.classList.toggle('front', ask); $('#lockcancel').classList.toggle('hidden', !ask); $('#lockpw').focus(); if (ui.lockAsk) bioAsk(); return; }
+  if (old) old.remove();
+  const f = pwField('lockpw', t('lockPw'), 'off'), pw = f.inp;
+  const msg = h('p', { class: 'lockmsg', id: 'lockmsg', role: 'alert' });
+  const go = h('button', { class: 'btn primary wide', id: 'lockgo', type: 'submit' }, icon('lock'), t('lockOpen'));
+  const tick = () => {
+    if (!go.isConnected) { clearInterval(timer); return; }
+    const w = ui.lockBusy ? 0 : lock.wait(); go.disabled = w > 0 || !!ui.lockBusy;
+    if (w > 0) msg.textContent = t('lockWait', duration(w)); else if (msg.dataset.wait) msg.textContent = '';
+    msg.dataset.wait = w > 0 ? '1' : '';
+  };
+  const timer = setInterval(tick, 500);
+  const box = h('form', { class: 'lockbox', onsubmit: async e => {
+    e.preventDefault();
+    if (ui.lockBusy || !pw.value) return;
+    ui.lockBusy = true; tick();
+    const v = pw.value; pw.value = ''; f.hide();
+    const r = await lock.check(v).catch(() => 'wrong');
+    ui.lockBusy = false;
+    if (r !== 'ok') { tick(); if (r === 'wrong') msg.textContent = t('lockWrong'); pw.focus(); return; }
+    lockOpened();
+  } }, h('img', { src: 'logo.png', alt: '' }), h('b', { text: t(kind === 'gate' ? 'lockGate' : 'lockTitle') }), f.box, msg, go,
+    lock.rec.bio && native.bio ? h('button', { class: 'btn wide', id: 'lockbio', type: 'button', onclick: () => bioAsk() }, t('lockBioUse')) : null,
+    h('button', { class: 'btn wide ghost' + (ask ? '' : ' hidden'), id: 'lockcancel', type: 'button', onclick: lockCancel }, t('cancel')));
+  document.body.append(h('div', { class: 'lockscreen' + (ask ? ' front' : ''), id: 'lock', 'data-kind': kind, role: 'dialog', 'aria-modal': 'true', 'aria-label': t(kind === 'gate' ? 'lockGate' : 'lockTitle') }, box));
+  tick(); if (!(lock.rec.bio && native.bio)) pw.focus();
+  bioAsk();
+}
+/** Whoever is here has shown who they are: what they were about to do goes on. */
+function lockOpened() {
+  const fn = lock.locked ? ui.lockAsk : ui.gate;
+  lock.locked = false; ui.used = Date.now(); ui.leftAt = 0; ui.lockAsk = null; ui.gate = null;
+  drawLock();
+  if (fn) fn();
+  if (ui.chat && document.hasFocus()) markRead(ui.chat);
+}
+/** The phone's own fingerprint question, where the person turned it on; the password always remains. */
+async function bioAsk() {
+  if (!lock.rec || !lock.rec.bio || !native.bio || ui.bioBusy || document.hidden || !$('#lock')) return;
+  ui.bioBusy = true;
+  const r = await native.bio.ask(t('brand'), t(lock.locked ? 'lockTitle' : 'lockGate'), t('lockBioPw')).catch(() => 'no');
+  ui.bioBusy = false;
+  if (!$('#lock')) return;
+  if (r === 'ok') { await lock.passed(); lockOpened(); return; }
+  // a fingerprint added to the phone since: the password has to be given once more, and the choice made again
+  if (r === 'changed') { await lock.option('bio', false); const b = $('#lockbio'); if (b) b.remove(); $('#lockmsg').textContent = t('lockBioChanged'); }
+  $('#lockpw').focus();
+}
+/** Locked at the start, and again after the chosen time out of the app (or five minutes untouched in front of it). */
+function initLock() {
+  const secret = () => { if (native.secret) native.secret(lock.on); };       // the picture of the app among the recent ones
+  secret(); ui.lockSecret = secret; ui.used = Date.now();
+  const out = () => { if (!lock.on || lock.locked) return; if (lock.rec.after === 0) lockNow(); else if (!ui.leftAt) ui.leftAt = Date.now(); };
+  const due = () => {
+    if (!lock.on || lock.locked) return;
+    const now = Date.now(), after = lock.rec.after * 60000;
+    if (ui.leftAt && (now - ui.leftAt >= after || now < ui.leftAt)) { lockNow(); return; }
+    if (!(calls.call || gcalls.call) && now - ui.used >= Math.max(after, 5 * 60000)) lockNow();
+  };
+  const back = () => { due(); ui.leftAt = 0; ui.used = Date.now(); if (lock.locked) bioAsk(); };
+  document.addEventListener('visibilitychange', () => document.hidden ? out() : back());
+  // a computer's window: put away to the taskbar (said by the shell), or another window in front of it (from a minute on)
+  if (native.onAway) native.onAway(away => away ? out() : back());
+  if (native.platform === 'desktop') {
+    window.addEventListener('blur', () => { if (lock.on && !lock.locked && !ui.leftAt) ui.leftAt = Date.now() + (lock.rec.after === 0 ? 60000 : 0); });
+    window.addEventListener('focus', back);
+  }
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) document.addEventListener(ev, e => {
+    // a still mouse also says "moved" when what is under it changes
+    if (ev === 'pointermove') { const at = e.screenX + ',' + e.screenY; if (at === ui.mouseAt) return; ui.mouseAt = at; }
+    if (!lock.locked) { due(); ui.used = Date.now(); }
+  }, { capture: true, passive: true });
+  setInterval(due, 5000);
+  if (lock.locked) drawLock();
+}
+function lockSection() {
+  const box = h('div', { class: 'section', id: 'lockset' });
+  const said = r => toast(t(r === 'wait' ? 'lockWaitShort' : 'lockWrong'));
+  const draw = (mode = '') => {
+    clear(box).append(h('b', { text: t('lockTitleSet') }), h('p', { class: 'hint', text: t('lockHint') }));
+    if (mode === 'set' || mode === 'change') {
+      const fo = mode === 'change' ? pwField('lockold', t('lockOld')) : null, fa = pwField('locknew', t(mode === 'change' ? 'lockNew' : 'lockPw')), fb = pwField('lockagain', t('lockAgain')), old = fo && fo.inp, a = fa.inp, b = fb.inp;
+      box.append(h('form', { class: 'lockform', onsubmit: async e => {
+        e.preventDefault();
+        if (a.value.length < LOCK_MIN) { toast(t('lockShort', LOCK_MIN)); return; }
+        if (a.value !== b.value) { toast(t('lockDiffer')); return; }
+        if (old) { const r = await lock.check(old.value); if (r !== 'ok') { old.value = ''; said(r); return; } }
+        await lock.set(a.value); ui.lockSecret(); ui.used = Date.now();
+        toast(t('lockSaved')); refreshBar(); draw();
+      } }, fo && fo.box, fa.box, fb.box, h('p', { class: 'hint', text: t('lockForget') }), h('button', { class: 'btn primary', id: 'locksave', type: 'submit' }, icon('lock'), t('save')), h('button', { class: 'btn', type: 'button', onclick: () => draw() }, t('cancel'))));
+      (old || a).focus(); return;
+    }
+    if (mode === 'off') {
+      const fo = pwField('lockold', t('lockOld')), old = fo.inp;
+      box.append(h('form', { class: 'lockform', onsubmit: async e => {
+        e.preventDefault();
+        const r = await lock.check(old.value); old.value = '';
+        if (r !== 'ok') { said(r); return; }
+        await lock.off(); if (native.bio) native.bio.forget(); ui.lockSecret(); refreshBar(); draw();
+      } }, fo.box, h('button', { class: 'btn danger', id: 'lockoffgo', type: 'submit' }, t('lockOff')), h('button', { class: 'btn', type: 'button', onclick: () => draw() }, t('cancel'))));
+      old.focus(); return;
+    }
+    if (!lock.on) { box.append(h('button', { class: 'btn primary wide', id: 'lockset-on', onclick: () => draw('set') }, icon('lock'), t('lockOn'))); return; }
+    // the fingerprint instead of typing: only on a phone that has one set up
+    const bio = h('div', { id: 'lockbiorow' });
+    if (native.bio) native.bio.state().then(st => {
+      if (st === 'no') return;
+      const sw = h('input', { type: 'checkbox', id: 'lockbioon', checked: lock.rec && lock.rec.bio, disabled: st !== 'ok', onchange: async e => {
+        if (!e.target.checked) { await lock.option('bio', false); native.bio.forget(); return; }
+        e.target.checked = false; e.target.disabled = true;
+        const r = await native.bio.enable(t('brand'), t('lockBioTitle'), t('cancel')).catch(() => 'no');
+        e.target.disabled = false;
+        if (r === 'ok') { await lock.option('bio', true); e.target.checked = true; } else if (r !== 'cancel') toast(t('lockBioNo'));
+      } });
+      bio.append(h('label', { class: 'pick wide' }, sw, h('span', {}, h('b', { text: t('lockBio') }), h('small', { text: t(st === 'ok' ? 'lockBioHint' : 'lockBioNone') }))));
+    }).catch(() => {});
+    box.append(h('div', { class: 'field' }, h('span', { text: t('lockAfter') }), h('div', { class: 'seg', id: 'lockafter' }, LOCK_AFTER.map(n => h('button', { class: 'btn' + (lock.rec.after === n ? ' primary' : ''), type: 'button', 'data-after': String(n), 'aria-pressed': String(lock.rec.after === n), onclick: async () => { await lock.option('after', n); draw(); } }, t('lockAfterN', n))))),
+      h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', id: 'lockcalls', checked: lock.rec.calls, onchange: e => lock.option('calls', e.target.checked) }), h('span', {}, h('b', { text: t('lockCalls') }), h('small', { text: t('lockCallsHint') }))),
+      bio, h('div', { class: 'seg' }, h('button', { class: 'btn', id: 'lockchange', onclick: () => draw('change') }, t('lockChange')), h('button', { class: 'btn danger', id: 'lockset-off', onclick: () => draw('off') }, t('lockOff'))));
+  };
+  draw();
+  return box;
+}
+const refreshBar = () => { const b = $('#app .bar'); if (b) b.replaceWith(topBar()); };
+
+// ------------------------------------------------------------------ what this device is connected to (net-state.js)
+const netNow = () => describe(ui.net && ui.net.s, { remote: !!ui.irohOn, bt: [...core.contacts.keys()].some(id => core.isOnline(id) && core.via(id) === 'bt'), ir: [...core.contacts.keys()].some(id => core.isOnline(id) && core.via(id) === 'net') });
+const bars = n => n === null ? null : h('i', { class: 'bars b' + n, 'aria-hidden': 'true' }, h('u'), h('u'), h('u'), h('u'));
+const levelWord = n => n === null ? '' : t('netLevels')[n];
+function paintNet() {
+  const el = $('#netstate span'); if (!el) return;
+  const n = netNow();
+  el.className = 'net ' + n.tone; el.dataset.net = n.kind + (n.off ? '-off' : ''); el.dataset.level = n.level === null ? '' : String(n.level);
+  $('#netstate').title = t('netTitle');
+  const name = t('netKinds')[n.kind];
+  morphKids(el, [bars(n.level) || icon(n.tone === 'bad' ? 'wifiOff' : 'wifi'), h('em', { text: (n.off ? t('netOff', name) : name) + (n.level === null ? '' : ' · ' + levelWord(n.level)) })]);
+  if (ui.dialog === 'net') netRows();
+}
+function netRows() {
+  const box = $('#netrows'); if (!box) return;
+  const s = (ui.net && ui.net.s) || {}, n = netNow();
+  const row = (name, val, level, tone) => h('div', { class: 'netrow ' + tone }, h('b', { text: name }), h('span', { text: val }), bars(level));
+  // only what the device is on: on mobile data nothing is said of Wi-Fi or a cable
+  const join = (...x) => x.filter(Boolean).join(' · ');
+  const net = n.net === true ? join(t('netWorks'), levelWord(n.netLevel), typeof s.rtt === 'number' && t('netMs', s.rtt)) : t(n.net === false ? 'netNoNet' : 'netUnknown');
+  const why = n.kind === 'cell' && n.tone === 'warn' ? t('netWhy')[core.info.edition === 'global' ? 'cellOff' : 'cellLocal'] : n.kind === 'none' ? t('netWhy').none : '';
+  morphKids(box, [n.kind === 'none' ? null : row(t('netKinds')[n.kind], s.lan ? levelWord(n.lanLevel) : '', s.lan ? n.lanLevel : s.cell && typeof s.cellLevel === 'number' ? s.cellLevel : null, 'ok'),
+    n.kind === 'net' ? null : row(t('netNetRow'), net, n.netLevel, n.net === true ? 'ok' : n.net === false ? 'bad' : 'warn'),
+    s.ip ? row(t('netIp'), s.ip, null, '') : null, why ? h('p', { class: 'hint', text: why }) : null, h('p', { class: 'hint' }, icon('shield'), t('netPrivacy'))].filter(Boolean));
+}
+function netDialog() { dialog('net', t('netTitle'), h('div', { id: 'netrows' })); netRows(); if (ui.net) ui.net.look(true); }
 
 let listSeq = 0;
 async function renderList() {
@@ -349,11 +541,13 @@ function openChat(id) {
     h('div', { class: 'typingline', id: 'typing' }),
     h('div', { id: 'composer' }));
   renderHead(); renderMessages(); renderComposer(); renderList();
-  if (document.hasFocus()) core.markRead(id);
+  if (document.hasFocus()) markRead(id);
 }
 
 // the phone's Back key: close a menu, dialog, photo or the open chat first (true = handled)
 window.__sharikBack = () => {
+  if (lock.locked) { if (ui.lockAsk) { lockCancel(); return true; } return false; }       // nothing behind the lock moves
+  if (ui.gate) { lockCancel(); return true; }
   if (closeTopLayer()) return true;
   if ($('#menu')) { closeMenu(); return true; }
   if (ui.sel) { exitSelect(); return true; }
@@ -549,7 +743,7 @@ function sysText(m) {
 }
 
 function onMessage(m, notify) {
-  if (m.kind === 'voice' && m.state === 'unread') gui.voiceIn(m);      // heard from inside a game too
+  if (m.kind === 'voice' && m.state === 'unread' && !lock.locked) gui.voiceIn(m);      // heard from inside a game too
   if (ui.chat === m.chat) {
     if (ui.msgMap) ui.msgMap.set(m.id, m);
     const el = $('#msgs');
@@ -563,12 +757,13 @@ function onMessage(m, notify) {
       el.append(...msgNodes(m, ui.lastMsg));
       ui.lastMsg = m;
       if (near || m.from === core.myId) el.scrollTop = el.scrollHeight;
-      if (m.from !== core.myId && document.hasFocus() && !document.hidden) core.markRead(m.chat);
+      if (m.from !== core.myId && document.hasFocus() && !document.hidden) markRead(m.chat);
     }
   }
-  if (notify && m.from !== core.myId && (ui.chat !== m.chat || !document.hasFocus())) {
+  if (notify && m.from !== core.myId && (ui.chat !== m.chat || !document.hasFocus() || lock.locked)) {
     const who = core.displayName(m.from);
-    const body = m.kind === 'text' ? m.text.slice(0, 120) : m.kind === 'call' ? callLabel(m) : m.kind === 'game' ? gui.logLabel(m) : m.kind === 'voice' ? t('voiceMsg') : m.kind === 'image' ? t('photo') : (m.file && m.file.name);
+    // with the app's lock on, an alert says who wrote, never what
+    const body = lock.on ? t('newMsg') : m.kind === 'text' ? m.text.slice(0, 120) : m.kind === 'call' ? callLabel(m) : m.kind === 'game' ? gui.logLabel(m) : m.kind === 'voice' ? t('voiceMsg') : m.kind === 'image' ? t('photo') : (m.file && m.file.name);
     if (native.popup && !document.hasFocus()) native.popup({ kind: 'msg', who: m.from, ref: m.chat, title: core.groups.has(m.chat) ? who + ' — ' + core.groups.get(m.chat).name : who, body: body || '',
       tag: '💬 ' + t('newMsg'), actions: [{ id: 'close', label: t('close'), style: 'plain' }, { id: 'open', label: t('reply'), style: 'main' }], ttl: 8000 });
     else native.attention(t('notifMsg', who), body || '');
@@ -1101,7 +1296,7 @@ function viewer(m, src) {
 
 // ------------------------------------------------------------------ dialogs
 function dialog(name, title, content, footer, back) {
-  closeDialog();
+  const pass = ui.setPass; closeDialog(); ui.setPass = pass;       // a step further inside the settings, not a new entry
   ui.dialog = name;
   const d = h('div', { class: 'overlay', id: 'overlay', onclick: e => { if (e.target === e.currentTarget && name !== 'pair') closeDialog(); } },
     h('div', { class: 'dialog' + (name === 'settings' ? ' tall' : ''), role: 'dialog', 'aria-modal': 'true' },
@@ -1111,7 +1306,7 @@ function dialog(name, title, content, footer, back) {
   $('#modals').append(d);
   return d;
 }
-function closeDialog() { clear($('#modals')); ui.dialog = null; ui.setSec = null; sounds.stop('preview-call'); sounds.stop('preview-msg'); }
+function closeDialog() { clear($('#modals')); ui.dialog = null; ui.setPass = false; ui.setSec = null; sounds.stop('preview-call'); sounds.stop('preview-msg'); }
 
 function addDialog() {
   dialog('add', t('addTitle'), [h('p', { class: 'muted', text: t('addHint') }), h('div', { id: 'devs', class: 'devlist' }), h('div', { class: 'scan' }, h('i', { class: 'spinner' }), t('searching')),
@@ -1400,7 +1595,12 @@ const SECTIONS = [
   { key: 'about', icon: 'info', color: '#90A4AE', title: () => t('about'), sub: () => t('secAboutSub') },
 ];
 
+/** With the lock on, the password (or fingerprint) is asked at every entry; moving between the sections is not an entry. */
 function settingsDialog(key = null) {
+  if (lock.on && ui.dialog !== 'settings' && !ui.setPass) { confirmMe(() => { ui.setPass = true; openSettings(key); }); return; }
+  openSettings(key);
+}
+function openSettings(key) {
   const sec = key && SECTIONS.find(x => x.key === key);
   ui.setSec = null;
   if (!sec) {
@@ -1576,6 +1776,7 @@ const SECTION_BODY = {
   privacy() {
     return [[
       h('div', { class: 'section' }, h('b', { text: t('myFingerprint') }), h('div', { class: 'fp', text: fp(core.myId) })),
+      lockSection(),
       h('p', { class: 'hint' }, icon('shield'), t('privacyText')),
     ]];
   },
@@ -1885,9 +2086,9 @@ window.__sharikLook = async o => {
 // Android: a pop-up's buttons (an invitation's "play" / "later", a message's "open")
 window.__sharikAct = a => {
   a = String(a || '');
-  if (a === 'game:accept') { const s = games.s; if (s && (s.step === 'invited' || s.step === 'ginvited')) games.accept(); return true; }
+  if (a === 'game:accept') { const s = games.s; if (s && (s.step === 'invited' || s.step === 'ginvited')) unlocked(() => games.accept()); return true; }
   if (a === 'game:decline') { const s = games.s; if (s && (s.step === 'invited' || s.step === 'ginvited')) games.decline(); return true; }
-  if (a.startsWith('open:')) { const id = a.slice(5); if (core.contacts.has(id) || core.groups.has(id)) openChat(id); return true; }
+  if (a.startsWith('open:')) { const id = a.slice(5); unlocked(() => { if (core.contacts.has(id) || core.groups.has(id)) openChat(id); }); return true; }
   return false;
 };
 
@@ -1896,7 +2097,7 @@ window.__sharikCall = action => {
   const c = calls && calls.call;
   if (!c || c.dir !== 'in' || c.step !== 'ringing') return false;
   if (action === 'decline') calls.decline();
-  else calls.accept(action === 'acceptVideo');
+  else unlocked(() => calls.accept(action === 'acceptVideo'), true);
   return true;
 };
 
@@ -1944,9 +2145,9 @@ function renderCall(c) {
   if (ringingIn) {
     ctl.append(btn('end', 'hangup', t('decline'), () => calls.decline(), 'calldecline'));
     if (c.video) {
-      ctl.append(btn('ok', 'phone', t('answerVoice'), () => calls.accept(false), 'callaccept'),
-        btn('ok', 'video', t('answerVideo'), () => calls.accept(true), 'callacceptvideo'));
-    } else ctl.append(btn('ok', 'phone', t('accept'), () => calls.accept(true), 'callaccept'));
+      ctl.append(btn('ok', 'phone', t('answerVoice'), () => unlocked(() => calls.accept(false), true), 'callaccept'),
+        btn('ok', 'video', t('answerVideo'), () => unlocked(() => calls.accept(true), true), 'callacceptvideo'));
+    } else ctl.append(btn('ok', 'phone', t('accept'), () => unlocked(() => calls.accept(true), true), 'callaccept'));
   } else {
     ctl.append(btn(c.muted ? 'off' : '', c.muted ? 'micOff' : 'mic', c.muted ? t('unmute') : t('mute'), () => calls.toggleMute(), 'callmute'));
     if (c.video) ctl.append(btn(c.cam ? '' : 'off', c.cam ? 'video' : 'camOff', c.cam ? t('camOff') : t('camOn'), () => calls.toggleCam(), 'callcam'));
@@ -1954,11 +2155,12 @@ function renderCall(c) {
     if (c.video && c.cam) ctl.append(btn(c.light ? 'on' : '', 'bulb', c.light ? t('lightOff') : t('lightOn'), () => calls.toggleLight(), 'calllight'));
     if (native.callAudio) ctl.append(btn(c.speaker ? 'on' : '', c.speaker ? 'speaker' : 'earpiece', c.speaker ? t('speakerOn') : t('speakerOff'), () => calls.toggleSpeaker(), 'callspeaker'));
     // play while talking: the call becomes the small bar and the games open for the same person
-    ctl.append(btn('', 'gamepad', t('callPlay'), () => playInCall(c.peer, () => calls._state()), 'callplay'));
-    ctl.append(btn('', 'minus', t('callMinimize'), () => { ui.callMin = true; calls._state(); }, 'callmin'));
+    ctl.append(btn('', 'gamepad', t('callPlay'), () => unlocked(() => playInCall(c.peer, () => calls._state())), 'callplay'));
+    ctl.append(btn('', 'minus', t('callMinimize'), () => unlocked(() => { ui.callMin = true; calls._state(); }), 'callmin'));
     ctl.append(btn('end', 'hangup', t('hangup'), () => calls.hangup(), 'callend'));
   }
   screen.append(ctl);
+  if (c.video && !ringingIn) { if (c.muted) screen.append(h('i', { class: 'mutedmark', title: t('unmute') }, icon('micOff'))); autoHideCtl(screen, ctl, c.cid + c.step); }
   clear(el).append(screen);
 
   const cur = calls.call;
@@ -1971,6 +2173,40 @@ function playInCall(chat, redraw) {
   if (ui.chat !== chat) openChat(chat);
   if (games.s) { gui.render(); return; }
   gui.pick(chat, dialog, closeDialog);
+}
+
+/**
+ * A video call's buttons (and the name) leave the picture free: they go a few seconds after the last touch and come
+ * back with a tap anywhere, a mouse move or a key. They stay while a call is coming in. A tap also sends them away.
+ */
+const CTL_MS = 4500;
+function autoHideCtl(screen, ctl, key) {
+  const st = ui.ctl && ui.ctl.key === key ? ui.ctl : (ui.ctl = { key, until: Date.now() + CTL_MS });   // redrawn for another reason: they stay as they were
+  st.screen = screen; st.ctl = ctl;
+  const paint = () => {
+    if (ui.ctl !== st || !st.screen.isConnected) { clearInterval(st.timer); return; }
+    const off = Date.now() >= st.until;
+    if (!off) st.screen.style.setProperty('--ctlh', st.ctl.offsetHeight + 'px');       // the small view sits above them
+    st.screen.classList.toggle('bare', off);
+    st.ctl.inert = off;
+  };
+  const wake = () => { st.until = Date.now() + CTL_MS; paint(); };
+  // a mouse that really moved: Chromium also says "moved" for a still one whenever what is under it changes (the clock, every second)
+  screen.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse') return;
+    const at = e.screenX + ',' + e.screenY, was = st.mouse;
+    st.mouse = at; if (was && was !== at) wake();
+  });
+  screen.addEventListener('click', e => {
+    if (e.target.closest('.pip')) return;                       // the small view has its own tap: it swaps the two
+    if (e.target.closest('button')) { wake(); return; }
+    // with a mouse, moving already brought them; a finger's tap shows them, and the next one hides them
+    if (e.pointerType !== 'mouse' && Date.now() < st.until) { st.until = 0; paint(); } else wake();
+  });
+  if (!ui.ctlKeys) { ui.ctlKeys = true; document.addEventListener('keydown', () => { const c = ui.ctl; if (c && c.screen.isConnected) { c.until = Date.now() + CTL_MS; c.paint(); } }); }
+  st.paint = paint;
+  clearInterval(st.timer); st.timer = setInterval(paint, 250);
+  requestAnimationFrame(paint);
 }
 
 /** The front camera's light: a white frame around the screen and the screen at full brightness. */
@@ -2018,7 +2254,7 @@ function renderGroupCall(c) {
   const ctl = h('div', { class: 'callctl' });
   if (c.step === 'ringing') {
     screen.append(h('div', { class: 'who' }, h('div', { class: 'ring' }, avatar(c.grp, 'xl')), h('b', { dir: 'auto', text: gname }), h('span', { text: t('groupCallFrom', core.displayName(c.from)) })));
-    ctl.append(btn('end', 'hangup', t('decline'), () => gcalls.decline(), 'gcalldecline'), btn('ok', 'phone', t('join'), () => gcalls.join(c.grp, c.cid), 'gcalljoin'));
+    ctl.append(btn('end', 'hangup', t('decline'), () => gcalls.decline(), 'gcalldecline'), btn('ok', 'phone', t('join'), () => unlocked(() => gcalls.join(c.grp, c.cid), true), 'gcalljoin'));
   } else {
     // one tile per person: their camera when it is on, their picture otherwise; mine is the first
     const tiles = [h('div', { class: 'tile me' + (c.cam ? '' : ' novid') }, h('video', { class: 'local' + (c.facing === 'user' ? ' mirror' : ''), autoplay: true, playsinline: true, muted: true }), h('div', { class: 'novid-av' }, avatar(core.myId, 'md')), h('span', { class: 'tn', text: t('you') }))];
@@ -2029,10 +2265,12 @@ function renderGroupCall(c) {
       btn(c.cam ? '' : 'off', c.cam ? 'video' : 'camOff', c.cam ? t('camOff') : t('camOn'), () => gcalls.toggleCam(), 'gcallcam'));
     if (c.cam) ctl.append(btn('', 'camSwitch', t('switchCam'), () => gcalls.switchCam(), 'gcallswitch'), btn(c.light ? 'on' : '', 'bulb', c.light ? t('lightOff') : t('lightOn'), () => gcalls.toggleLight(), 'gcalllight'));
     if (native.callAudio) ctl.append(btn(c.speaker ? 'on' : '', c.speaker ? 'speaker' : 'earpiece', c.speaker ? t('speakerOn') : t('speakerOff'), () => gcalls.toggleSpeaker(), 'gcallspeaker'));
-    ctl.append(btn('', 'gamepad', t('callPlay'), () => playInCall(c.grp, () => renderGroupCall(gcalls._last)), 'gcallplay'),
-      btn('', 'minus', t('callMinimize'), () => { ui.callMin = true; renderGroupCall(gcalls._last); }, 'gcallmin'), btn('end', 'hangup', t('hangup'), () => gcalls.hangup(), 'gcallend'));
+    ctl.append(btn('', 'gamepad', t('callPlay'), () => unlocked(() => playInCall(c.grp, () => renderGroupCall(gcalls._last))), 'gcallplay'),
+      btn('', 'minus', t('callMinimize'), () => unlocked(() => { ui.callMin = true; renderGroupCall(gcalls._last); }), 'gcallmin'), btn('end', 'hangup', t('hangup'), () => gcalls.hangup(), 'gcallend'));
   }
   screen.append(ctl);
+  // with a camera on in the group's call; a call of voices only keeps its buttons
+  if (c.step !== 'ringing' && (c.cam || c.peers.some(p => p.cam))) { if (c.muted) screen.append(h('i', { class: 'mutedmark', title: t('unmute') }, icon('micOff'))); autoHideCtl(screen, ctl, c.cid + c.step); }
   clear(el).append(screen);
   const cur = gcalls.call;
   if (cur && cur.local) { const v = el.querySelector('video.local'); if (v) v.srcObject = cur.local; }

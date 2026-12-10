@@ -31,7 +31,7 @@ class Downloads(private val ctx: Context) {
     companion object {
         const val FOLDER = "GT-SHARIK"
         /** Files that could run something: never opened from the app, only shown in the Downloads list. */
-        val RISKY = Regex("\\.(apk|apks|xapk|desktop|sh|bash|run|bin|appimage|exe|msi|bat|cmd|com|scr|ps1|vbs|js|jar|py|pl|rb|php|deb|rpm|html?|xhtml|svg)$", RegexOption.IGNORE_CASE)
+        val RISKY = Regex("\\.(apk|apks|apkm|xapk|aab|dex|desktop|sh|bash|run|bin|appimage|exe|msi|bat|cmd|com|scr|ps1|vbs|js|jar|py|pl|rb|php|deb|rpm|html?|xhtml|mht|mhtml|svg)$", RegexOption.IGNORE_CASE)
 
         fun safeName(n: String): String {
             var s = n.substringAfterLast('/').substringAfterLast('\\')

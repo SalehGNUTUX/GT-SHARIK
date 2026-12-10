@@ -33,6 +33,14 @@
   }
   function send(c) { A.postMessage(JSON.stringify({ c: c, a: Array.prototype.slice.call(arguments, 1) })); }
 
+  // Is the app on the screen? The WebView is always told "visible" (android LiveWebView), or Chromium freezes a page out
+  // of sight after a few minutes and nothing arrives until the app is opened again. So the activity says it instead
+  // (Engine.seen), and the page reads it in the usual way: document.hidden and "visibilitychange".
+  var out = false;
+  Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return out; } });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return out ? 'hidden' : 'visible'; } });
+  window.__sharikSeen = function (on) { if (out === !on) return false; out = !on; document.dispatchEvent(new Event('visibilitychange')); return true; };
+
   window.sharikNative = {
     platform: 'phone',
     info: function () { return call('info'); },
@@ -43,6 +51,8 @@
       drain: function (id) { return call('drain', id); },
       close: function (id) { send('close', id); },
       addresses: function () { return call('addresses'); },
+      // what this phone is really connected to; probe: also measure the internet (android NetState.kt)
+      state: function (probe) { return call('netState', !!probe); },
       overlay: function () { return call('overlay'); },
       setOverlay: function (on) { return call('setOverlay', !!on); },
       // the internet by key (iroh, global edition): { on, id }
@@ -80,9 +90,20 @@
     incomingCall: function (o) { Promise.resolve(window.__sharikLook ? window.__sharikLook(o) : o).catch(function () { return o; }).then(function (x) { send('incomingCall', x); }); },
     focus: function () { send('focus'); },
     callAudio: function (active, speaker) { send('callAudio', !!active, !!speaker); },
+    // the app's lock is on: no picture of the app among the recent ones
+    secret: function (on) { send('secret', !!on); },
+    // the lock opened by a fingerprint: state() is 'ok', 'none' (no finger set up) or 'no'; the others answer 'ok', 'cancel', 'changed' or 'no'
+    bio: {
+      state: function () { return call('bioState'); },
+      enable: function (title, text, cancel) { return call('bioAsk', true, title, text, cancel); },
+      ask: function (title, text, cancel) { return call('bioAsk', false, title, text, cancel); },
+      forget: function () { send('bioForget'); },
+    },
     screenLight: function (on) { send('screenLight', !!on); },
     // 'landscape' turns the screen sideways (billiards), 'auto' gives it back to the phone's own setting
     orient: function (o) { send('orient', o === 'landscape' ? 'landscape' : 'auto'); },
+    // a game with the phone on its side: the phone's own bars step aside (a swipe from the edge brings them for a moment)
+    fullScreen: function (on) { send('fullScreen', !!on); },
     // what another app shared with Sharik: { files: [{t, name, size, type}], text } or null; files are read in pieces
     shareIn: {
       pending: function () { return call('sharePending'); },

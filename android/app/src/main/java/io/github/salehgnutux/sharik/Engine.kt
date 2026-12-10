@@ -37,6 +37,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
+
+/**
+ * A WebView that is never told it is out of sight. Chromium slows the timers of a hidden page down, and after about five
+ * minutes freezes it whole: the service still ran, but no message, call or notification was handled until the app was
+ * opened again. Nothing is drawn meanwhile (a window that is not shown is not drawn); the page learns whether it is
+ * really on screen from Engine.seen.
+ */
+private class LiveWebView(c: Context) : WebView(c) {
+    override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(android.view.View.VISIBLE) }
+}
 
 /**
  * Holds the one WebView that runs the shared interface (app/), for the whole life of the process. The activity only
@@ -76,10 +87,19 @@ object Engine {
     private var awakeLock: PowerManager.WakeLock? = null
     private const val TICK_MS = 5000L
     private const val EVENT_HOLD_MS = 5000L
+    /** ticks in a row the page left without an answer before it is made again (two minutes of running time) */
+    private const val DEAD_TICKS = 24
+    private var unanswered = 0
     /** The phone wakes the page every few seconds: with the screen off the page's own timers are slowed to once a minute or less. */
     private val tick = object : Runnable {
         override fun run() {
-            web?.evaluateJavascript("(window.__sharikTick ? window.__sharikTick() : 0)") { r -> if (r == "1" && screenOffAt > 0) jsBeats++ }
+            val w = web
+            if (w != null) {
+                unanswered++
+                w.evaluateJavascript("(window.__sharikTick ? window.__sharikTick() : 0)") { r -> unanswered = 0; if (r == "1" && screenOffAt > 0) jsBeats++ }
+                // the page's own process stuck or frozen (it is a separate one) while this one runs: a new page
+                if (unanswered >= DEAD_TICKS && !foreground && !inCall) { Log.w(TAG, "page not answering: restarted"); unanswered = 0; noteFreeze(DEAD_TICKS * TICK_MS); restartPage(); return }       // a new page has its own tick
+            }
             main.postDelayed(this, TICK_MS)
         }
     }
@@ -127,6 +147,11 @@ object Engine {
             .put("screenOff", screenOffAt > 0)
         p.edit().putString("freeze", o.toString()).apply()
     }
+    /** Frozen by the phone in the last day, whatever keeps it awake now: Stay.kt then adds the silent sound too. */
+    fun frozenLately(c: Context): Boolean = runCatching {
+        val o = JSONObject(c.getSharedPreferences("sharik", Context.MODE_PRIVATE).getString("freeze", "{}")!!)
+        o.optInt("n") > 0 && System.currentTimeMillis() - o.optLong("last") < 24 * 3600_000L
+    }.getOrDefault(false)
     fun freezes(): JSONObject? = prefs().getString("freeze", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     fun diag(): JSONObject? = prefs().getString("diag", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     lateinit var ringer: Ringer; private set
@@ -163,7 +188,7 @@ object Engine {
         ringer = Ringer(a)
         holdWifi()
         wrapper = MutableContextWrapper(a)
-        val w = WebView(wrapper)
+        val w = LiveWebView(wrapper)
         w.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -362,6 +387,8 @@ object Engine {
                 "drain" -> net.drain(a.getInt(0)) { answer(id, null) }
                 "close" -> net.close(a.getInt(0))
                 "addresses" -> answer(id, JSONArray(net.addresses()))
+                // on a thread of its own: measuring the internet may take seconds, and must not hold the links
+                "netState" -> { val probe = a.optBoolean(0); thread(isDaemon = true) { call(id) { NetState.read(app, net.lanIfaces(), probe) } } }
                 "overlay" -> answer(id, net.overlayInfo())
                 "setOverlay" -> answer(id, net.setOverlay(a.optBoolean(0)))
                 "iroh" -> answer(id, net.irohInfo())
@@ -460,8 +487,13 @@ object Engine {
                 "sharePending" -> answer(id, ShareIn.pending())
                 "shareDone" -> { ShareIn.done(); answer(id, null) }
                 // the front camera's light: the screen at full brightness while it is on (back to normal after)
+                "secret" -> { prefs().edit().putBoolean("secret", a.optBoolean(0)).apply(); activity?.runOnUiThread { activity?.applySecret() } }
+                "bioState" -> answer(id, Bio.state(app))
+                "bioAsk" -> activity?.let { act -> val fresh = a.optBoolean(0); act.runOnUiThread { Bio.ask(act, fresh, a.optString(1).take(80), a.optString(2).take(160), a.optString(3).take(40)) { r -> answer(id, r) } } } ?: answer(id, "cancel")
+                "bioForget" -> Bio.forget()
                 "screenLight" -> { val on = a.optBoolean(0); activity?.runOnUiThread { activity?.window?.let { w -> val lp = w.attributes; lp.screenBrightness = if (on) 1f else -1f; w.attributes = lp } } }
                 "orient" -> { val land = a.optString(0) == "landscape"; activity?.runOnUiThread { activity?.requestedOrientation = if (land) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
+                "fullScreen" -> { val on = a.optBoolean(0); activity?.runOnUiThread { activity?.fullScreen(on) } }
                 "lang" -> {}
                 "callAudio" -> callAudio(a.optBoolean(0), a.optBoolean(1))
                 // "paste" in the add-by-key field: only a device key (64 hex digits) found on the clipboard comes back,

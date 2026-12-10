@@ -47,7 +47,8 @@ async function pair(a, b, bName) {
 }
 
 const send = async (d, text) => { await d.page.fill('.composer textarea', text); await d.page.press('.composer textarea', 'Enter'); };
-const openChatNamed = async (d, nm) => { await d.page.locator('.row', { hasText: nm }).first().click(); await d.page.waitForSelector('.head'); };
+const openChatNamed = async (d, nm) => { await d.page.evaluate(() => { const l = document.querySelector('#list'); if (l && !l.checkVisibility()) window.__sharikBack(); });   // phone width: the open chat hides the list
+  await d.page.locator('.row', { hasText: nm }).first().click(); await d.page.waitForSelector('.head'); };
 
 (async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sharik-e2e-'));
@@ -143,6 +144,8 @@ const openChatNamed = async (d, nm) => { await d.page.locator('.row', { hasText:
     // 7. group with an introduced member
     const C = await launch('c', path.join(base, 'c'));
     await onboard(C, 'جدّي');
+    // a desktop that tiles windows may have made A narrow, which hides the list while a chat is open
+    await A.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.unmaximize(); w.setSize(1100, 800); }); await sleep(500);
     await pair(A, C, 'جدّي');
     await A.page.click('.me .iconbtn[title="مجموعة جديدة"]');
     await A.page.fill('.dialog input[type=text]', 'العائلة');
@@ -173,6 +176,7 @@ const openChatNamed = async (d, nm) => { await d.page.locator('.row', { hasText:
     for (const d of [A, B]) try { await d.page.screenshot({ path: path.join(OUT, `fail-${d.name}.png`) }); } catch (x) {}
     process.exitCode = 1;
   } finally {
-    for (const d of [A, B]) try { await quit(d); } catch (e) {}
+    for (const d of [A, B]) try { await d.app.evaluate(({ app }) => app.exit(0)); } catch (e) {}
+    process.exit();
   }
 })();

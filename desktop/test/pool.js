@@ -94,7 +94,7 @@ async function shoot(p, frac = 0.55) {
       await A.page.mouse.up();
       check('pulling the cue back sets the power and letting go shoots', await waitFor(async () => (await G(A.page)).st.n > st0.n, 4000), 'power ' + pw + ' ' + JSON.stringify(await A.page.evaluate(() => [window.__plays, window.__sharik.games.myTurn(), window.__sharik.games.s.st.n, window.__sharik.games.s.st.bih, document.querySelector('#poolnote').textContent])));
       // holding anywhere on the table where the mouse aims, and moving back: the cue is pulled; letting go shoots
-      await waitFor(async () => { const s = await G(A.page); return s.st.over || (s.mine && !(await A.page.$('.poolctl.off')) && !(await A.page.$('#poolwrap[data-busy="1"]'))); }, 90000);
+      await waitFor(async () => { const s = await G(A.page); return s.st.over || (s.mine && !(await A.page.$('.poolctl.off')) && !(await A.page.$('#poolwrap[data-busy="1"]'))); }, 240000);       // the computer may pot several in a row
       const s3 = (await G(A.page)).st;
       if (!s3.over && !s3.bih) {
         const c0 = s3.b[0], kk = cv.width / 2920, scr = '';
@@ -172,8 +172,11 @@ async function shoot(p, frac = 0.55) {
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
     await sleep(700);
     await A.page.screenshot({ path: path.join(OUT, 'pool-land.png') });
-    const lf = await A.page.evaluate(() => { const r = document.querySelector('.poolcv').getBoundingClientRect(), c = document.querySelector('.poolctl').getBoundingClientRect(), t = document.querySelector('.gamewin > header > b').getBoundingClientRect(); return { w: r.width, h: r.height, bottom: r.bottom, ctlRight: c.right, ctlBottom: c.bottom, title: t.width, vw: innerWidth, vh: innerHeight }; });
-    check('phone sideways: a wide table, controls beside it, all in sight', lf.w > lf.h && lf.w > 420 && lf.bottom <= lf.vh + 1 && lf.ctlBottom <= lf.vh + 1 && lf.title > 80, JSON.stringify(lf));
+    // a round that has ended shows "leave" and "another round" in place of the controls, once the balls have stopped
+    const ended = (await G(A.page)).st.over;
+    if (ended) { await A.page.waitForSelector('#gameleave', { state: 'visible', timeout: 25000 }); if (await A.page.$('#cardclose')) await A.page.click('#cardclose'); await sleep(300); await A.page.screenshot({ path: path.join(OUT, 'pool-land-over.png') }); }
+    const lf = await A.page.evaluate(ended => { const r = document.querySelector('.poolcv').getBoundingClientRect(), c = (ended ? ['#gameleave', '#gameagain'] : ['#poolshoot', '#poolpower', '#poolspin', '#poolleft']).map(q => document.querySelector(q).getBoundingClientRect()); return { w: r.width, h: r.height, bottom: r.bottom, ctlBottom: Math.max(...c.map(x => x.bottom)), apart: c.every(x => x.width > 20 && (x.right <= r.left + 1 || x.left >= r.right - 1)), vw: innerWidth, vh: innerHeight }; }, ended);
+    check('phone sideways: a wide table, controls beside it, all in sight', lf.w > lf.h && lf.w > 600 && lf.apart && lf.bottom <= lf.vh + 1 && lf.ctlBottom <= lf.vh + 1, JSON.stringify(lf));
     await cdp.send('Emulation.clearDeviceMetricsOverride');
     await A.page.click('#gamemute');
     check('mute: game sounds off, kept', await A.page.evaluate(() => localStorage.getItem('sharik.gameSound') === 'off') && !!(await A.page.$('#gamemute.off')));
@@ -275,7 +278,13 @@ async function shoot(p, frac = 0.55) {
         check('the round is mine, and over on their side too', await waitFor(async () => { const x = await R(A.page), y = await R(B.page); return x.over && y.over && x.why === 'away' && y.why === 'away'; }, 8000), JSON.stringify([await R(A.page), await R(B.page)]));
       } else check('it came to the other one\'s turn', false, JSON.stringify({ over: a.st.over, mine: a.mine }));
     }
-  } catch (e) { console.log('ERROR', e); fails++; }
+  } catch (e) {
+    console.log('ERROR', e); fails++;
+    for (const [n, d] of [['a', A], ['b', B]]) {
+      await d.page.screenshot({ path: path.join(OUT, `pool-fail-${n}.png`) }).catch(() => {});
+      console.log(n, await d.page.evaluate(() => JSON.stringify({ dialog: (document.querySelector('#dlg') || document.querySelector('#modals')).textContent.slice(0, 300), toast: [...document.querySelectorAll('.toast')].map(x => x.textContent), conns: window.__sharik.core.conns.size })).catch(x => x.message));
+    }
+  }
   finally { await A.app.close().catch(() => {}); await B.app.close().catch(() => {}); }
   console.log(fails ? `${fails} FAILED` : 'ALL OK');
   process.exit(fails ? 1 : 0);

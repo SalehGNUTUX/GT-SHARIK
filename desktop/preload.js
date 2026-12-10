@@ -2,7 +2,7 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 
-const listeners = { 'net:data': [], 'net:conn': [], 'net:closed': [], 'disc:peer': [], 'upd:progress': [] };
+const listeners = { 'net:data': [], 'net:conn': [], 'net:closed': [], 'disc:peer': [], 'upd:progress': [], 'ui:away': [] };
 for (const ch of Object.keys(listeners)) ipcRenderer.on(ch, (_e, ...args) => listeners[ch].forEach(f => { try { f(...args); } catch (e) { console.error(e); } }));
 
 contextBridge.exposeInMainWorld('sharikNative', {
@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('sharikNative', {
     drain: id => ipcRenderer.invoke('net:drain', id),
     close: id => ipcRenderer.send('net:close', id),
     addresses: () => ipcRenderer.invoke('net:addresses'),
+    // what this device is really connected to (see net.js state); probe: also measure the internet
+    state: probe => ipcRenderer.invoke('net:state', probe === true),
     // virtual networks (global edition): { global, on, port, addrs }; setOverlay answers whether they are on
     overlay: () => ipcRenderer.invoke('net:overlay'),
     setOverlay: on => ipcRenderer.invoke('net:set-overlay', !!on),
@@ -49,6 +51,8 @@ contextBridge.exposeInMainWorld('sharikNative', {
   },
   attention: (title, body) => ipcRenderer.send('ui:attention', title, body),
   focus: () => ipcRenderer.send('ui:focus'),
+  // the window put away (minimized, hidden) or brought back: the app's lock counts from it
+  onAway: f => listeners['ui:away'].push(f),
   // the call alert comes to the front, over other windows, while it rings
   callUi: s => ipcRenderer.send('ui:call', s ? { step: String(s.step), dir: String(s.dir) } : null),
   lang: l => ipcRenderer.send('ui:lang', String(l)),

@@ -54,7 +54,7 @@ const TX = {
     ginvites: (n, g, grp) => `«${n}» يدعو أعضاء «${grp}» إلى لعب «${g}»`, lobby: 'غرفة الانتظار', joined: 'انضمّ', noReply: 'لم يردّ بعد', declined: 'اعتذر', start: 'ابدأ اللعب',
     waitHost: n => `انضممت. بانتظار أن يبدأ «${n}» اللعبة…`, needTwo: 'تبدأ اللعبة حين ينضمّ لاعب واحد على الأقل',
     accept: 'العب', join: 'انضمّ', decline: 'لا، شكراً', cancel: 'إلغاء الدعوة', resign: 'استسلام', again: 'جولة أخرى', next: 'الجولة التالية', waitAgain: n => `بانتظار «${n}»…`, waitHostNext: n => `بانتظار «${n}» ليبدأ الجولة التالية`,
-    theyWant: n => `«${n}» يريد جولة أخرى`, leave: 'خروج', minimize: 'تصغير', confirmLeave: 'الخروج من اللعبة؟', confirmResign: 'الاستسلام في هذه الجولة؟',
+    theyWant: n => `«${n}» يريد جولة أخرى`, leave: 'خروج', minimize: 'تصغير', chat: 'الدردشة', chatHide: 'إخفاء الدردشة', chatSay: 'اكتب رسالة', send: 'إرسال', chatEmpty: 'لا رسائل بعد', more: 'المزيد', turn: 'قلب الشاشة', turnBack: 'إرجاع الشاشة', confirmLeave: 'الخروج من اللعبة؟', confirmResign: 'الاستسلام في هذه الجولة؟',
     round: r => `الجولة ${r}`, roundsWon: n => `الجولات: ${n}`, points: 'النقاط في هذه الجولة', yourTurn: 'دورك', theirTurn: n => `دور «${n}»`, you: 'أنت',
     won: 'فزت بهذه الجولة!', lost: n => `فاز «${n}» بهذه الجولة`, wonBy: n => `فاز «${n}»!`, draw: 'تعادل', void: 'توقفت الجولة: خرج أحد اللاعبين',
     cardWin: 'فزت!', cardLose: 'خسرت هذه الجولة', cardDraw: 'تعادل', cardLoseHint: 'لا بأس، الجولة القادمة لك!', cardClose: 'إغلاق (تبقى في اللعبة)',
@@ -101,7 +101,7 @@ const TX = {
     ginvites: (n, g, grp) => `“${n}” invites the members of “${grp}” to play “${g}”`, lobby: 'Waiting room', joined: 'joined', noReply: 'no answer yet', declined: 'declined', start: 'Start the game',
     waitHost: n => `You joined. Waiting for “${n}” to start…`, needTwo: 'The game starts once at least one player has joined',
     accept: 'Play', join: 'Join', decline: 'No, thanks', cancel: 'Cancel invitation', resign: 'Resign', again: 'Another round', next: 'Next round', waitAgain: n => `Waiting for “${n}”…`, waitHostNext: n => `Waiting for “${n}” to start the next round`,
-    theyWant: n => `“${n}” wants another round`, leave: 'Leave', minimize: 'Minimize', confirmLeave: 'Leave the game?', confirmResign: 'Resign this round?',
+    theyWant: n => `“${n}” wants another round`, leave: 'Leave', minimize: 'Minimize', chat: 'Chat', chatHide: 'Hide the chat', chatSay: 'Type a message', send: 'Send', chatEmpty: 'No messages yet', more: 'More', turn: 'Turn the screen', turnBack: 'Turn the screen back', confirmLeave: 'Leave the game?', confirmResign: 'Resign this round?',
     round: r => `Round ${r}`, roundsWon: n => `Rounds: ${n}`, points: 'Points this round', yourTurn: 'Your turn', theirTurn: n => `${n}’s turn`, you: 'You',
     won: 'You won this round!', lost: n => `${n} won this round`, wonBy: n => `${n} wins!`, draw: 'Draw', void: 'The round stopped: a player left',
     cardWin: 'You win!', cardLose: 'You lost this round', cardDraw: 'Draw', cardLoseHint: 'Never mind, the next one is yours!', cardClose: 'Close (you stay in the game)',
@@ -173,7 +173,7 @@ const INFO = {
       levels: { easy: 'بطيء ويخطئ كثيراً.', medium: 'أسرع ويصيب غالباً.', hard: 'سريع وقلّما يخطئ.', pro: 'سريع جداً ويكاد لا يخطئ.' } },
     pool: { idea: 'بلياردو 8 كرات: 7 كرات كاملة اللون (1–7) و7 مخططة (9–15) والكرة السوداء. أدخِل كرات مجموعتك كلها ثم أدخِل السوداء في جيب تسمّيه.',
       how: ['صوّب بسحب إصبعك أو تحريك الفأرة على الطاولة؛ زرّا ‹ › للتدقيق، وعجلة الفأرة أيضاً.',
-        'اسحب شريط القوة ثم اتركه لتضرب، أو اضغط «اضرب».',
+        'وجّه العصا بإصبعك من الأمام، أو أمسك العصا نفسها وأدرها، ثم اسحب للخلف واترك لتضرب (وادفع للأمام لتعود إلى التوجيه). ويمكنك أيضاً سحب شريط القوة ثم تركه، أو الضغط على «اضرب».',
         'لوحة الدوران: اضرب البيضاء أعلى لتتبع الكرة، أو أسفل لترجع، أو جانباً لتغيّر ارتدادها عن الحافة.',
         'الكسرة: تبدأ من خلف الخط، ويجب أن تُدخل كرة أو تصل أربع كرات إلى الحواف.',
         'الطاولة مفتوحة بعد الكسرة؛ أول كرة تُدخلها بلا خطأ تحدّد مجموعتك.',
@@ -239,7 +239,7 @@ export function initGameUi(x) {
   const { core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, S, startCall, startGroupCall } = x;   // x.inCall: a call is going on
   const T = () => TX[getLang()] || TX.ar;
   const $ = s => document.querySelector(s);
-  const ui = { min: false, sel: -1, promo: null, mor: null, lvl: false, key: '', odd: null, tick: null, cardOff: '', fxKey: '', emo: false, rec: null, voices: [] };
+  const ui = { min: false, sel: -1, promo: null, mor: null, lvl: false, key: '', odd: null, tick: null, cardOff: '', fxKey: '', emo: false, rec: null, voices: [], rot: false, more: false, missed: 0, peek: null, pane: null };
 
   // an invitation rings with its own tune (not a call's, not a message's) until it is answered, or gone
   const ringing = () => { const s = games.s; return !!s && (s.step === 'invited' || s.step === 'ginvited'); };
@@ -263,7 +263,6 @@ export function initGameUi(x) {
   setInterval(stallTick, 1000);
   // this device out of the app: the other one is told (it may then take the round after a while)
   document.addEventListener('visibilitychange', () => games.away(document.hidden));
-  window.__sharikSeen = on => games.away(!on);
   games.on('aim', a => { if (ui.pool) ui.pool.ghost(a); });          // Android: the app itself out of sight or back
   games.on('invite', s => {
     ui.min = false;
@@ -282,7 +281,7 @@ export function initGameUi(x) {
     const f = T().ended[s.reason];
     const who = s.kind === 'group' ? s.host : s.peer;
     if (f && s.kind !== 'local') toast(typeof f === 'function' ? f(name(who)) : f);
-    ui.min = false; ui.promo = null; ui.sel = -1; ui.mor = null; ui.lvl = false; ui.emo = false; ui.voices = []; if (ui.pool && native && native.orient) native.orient('auto'); ui.pool = null;
+    ui.min = false; ui.promo = null; ui.sel = -1; ui.mor = null; ui.lvl = false; ui.emo = false; ui.voices = []; ui.more = false; ui.missed = 0; ui.peek = null; ui.rot = false; ui.pool = null;
     if (ui.rec) stopVoice(false);
   });
   games.on('gone', ({ id }) => toast(T().gone(name(id))));
@@ -425,9 +424,106 @@ export function initGameUi(x) {
   // game sounds (the shots, the end-of-round tune): this device's choice, kept; the invitation's ring is separate
   const gameMuted = () => localStorage.getItem('sharik.gameSound') === 'off';
 
-  function render() {
-    const el = $('#game'); if (!el) return;
+  // ---------------------------------------------------------------- the phone on its side
+  // The board takes the whole height; what goes with it stands in a narrow column at the end side, and the chat can be
+  // opened at the start side (right in Arabic, left in English) and hidden again. Nothing lies over the board but what
+  // passes by (a message that came in, the end of a round).
+  const wide = () => window.innerWidth >= 560 && window.innerHeight <= 560 && window.innerWidth > window.innerHeight
+    && !(native && native.orient && window.screen.width < window.screen.height);      // an upright tablet with its keyboard open is not on its side
+  const onSide = s => !!s && s.step === 'playing' && !ui.min && wide();
+  // billiards wants the width: its chat starts hidden; a square board leaves room for it. Each choice is kept.
+  const chatKey = s => 'sharik.gameChat.' + (s.g === 'pool' ? 'pool' : 'board');
+  const chatOpen = s => !!chatOf(s) && (localStorage.getItem(chatKey(s)) || (s.g === 'pool' ? 'off' : 'on')) === 'on';
+  function setChat(s, on) { localStorage.setItem(chatKey(s), on ? 'on' : 'off'); ui.more = false; ui.missed = 0; ui.peek = null; render(); }
+  function rotate(on) { ui.rot = on; ui.more = false; render(); }
+  /** The screen's direction and the phone's own bars follow the game: given back when it is made small or ends. */
+  function screenFor(s) {
+    const side = onSide(s), want = !!s && s.step === 'playing' && !ui.min && ui.rot;
+    document.body.classList.toggle('gside', side);
+    document.body.classList.toggle('gchat', side && chatOpen(s));
+    if (native && native.orient && want !== !!ui.rotOn) { ui.rotOn = want; native.orient(want ? 'landscape' : 'auto'); }
+    if (native && native.fullScreen && side !== !!ui.fullOn) { ui.fullOn = side; native.fullScreen(side); }
+    chatPane(side && chatOpen(s) ? s : null);
+  }
+  let sized = '';
+  window.addEventListener('resize', () => { const k = String(wide()); if (k !== sized) { sized = k; if (games.s) render(); } });
+
+  /** The chat beside the game: an element of its own, outside the redrawn window, so what is being typed is never lost. */
+  function chatPane(s) {
+    const chat = s && chatOf(s), old = ui.pane;
+    if (old && (old.chat !== chat || old.lang !== getLang())) { old.el.remove(); ui.pane = null; }
+    if (!s) return;
+    if (!ui.pane) {
+      const T_ = T(), p = ui.pane = { chat, lang: getLang(), seen: new Map() };
+      p.list = h('div', { class: 'gcmsgs', id: 'gcmsgs' }, h('p', { class: 'hint', text: T_.chatEmpty }));
+      p.emo = h('div', { class: 'gemos', role: 'group', 'aria-label': T_.emote, hidden: true }, EMOTES.map((e, i) => h('button', { type: 'button', onclick: () => { games.emote(i); p.emo.hidden = true; } }, e)));
+      p.input = h('input', { type: 'text', id: 'gcinput', maxlength: '4000', placeholder: T_.chatSay, 'aria-label': T_.chatSay, autocomplete: 'off', enterkeyhint: 'send', dir: 'auto' });
+      const say = () => { const v = p.input.value.trim(); if (!v) return; p.input.value = ''; core.sendText(chat, v); paintPane(); };
+      p.input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); say(); } e.stopPropagation(); });
+      p.input.addEventListener('input', () => paintPane());
+      p.act = h('button', { class: 'iconbtn primary', id: 'gcsend', type: 'button' });
+      // the keyboard stays open after a message is sent
+      p.act.addEventListener('pointerdown', e => e.preventDefault());
+      p.act.addEventListener('click', () => { if (ui.rec) stopVoice(true); else if (p.input.value.trim()) say(); else startVoice(chat); });
+      p.call = h('button', { class: 'iconbtn', id: 'gccall', type: 'button', title: T_.call, 'aria-label': T_.call, onclick: () => games.s && games.s.kind === 'peer' ? startCall(chat, false) : startGroupCall(chat) }, icon('phone'));
+      const grp = core.groups.get(chat);
+      p.el = h('aside', { class: 'gchatpane', id: 'gchatpane', 'aria-label': T_.chat },
+        h('header', {}, avatar(chat, 'sm'), h('b', { text: grp ? grp.name : name(chat) }), p.call,
+          h('button', { class: 'iconbtn', id: 'gchathide', type: 'button', title: T_.chatHide, 'aria-label': T_.chatHide, onclick: () => games.s && setChat(games.s, false) }, icon('close'))),
+        p.list, p.emo,
+        h('div', { class: 'gcsay' }, h('button', { class: 'iconbtn', type: 'button', title: T_.emote, 'aria-label': T_.emote, onclick: () => { p.emo.hidden = !p.emo.hidden; } }, icon('smile')), p.input, p.act));
+      document.body.append(p.el);
+      S.messages.chat(chat, 40).then(l => { if (ui.pane !== p) return; for (const m of l) paneMsg(m); p.list.scrollTop = p.list.scrollHeight; if (x.markRead) x.markRead(chat); });
+    }
+    paintPane();
+  }
+  function paintPane() {
+    const p = ui.pane; if (!p) return;
+    const T_ = T(), k = ui.rec ? 'send' : p.input.value.trim() ? 'send' : 'mic', label = ui.rec ? T_.voiceStop : k === 'send' ? T_.send : T_.voice;
+    p.act.replaceChildren(icon(k)); p.act.title = label; p.act.setAttribute('aria-label', label); p.act.classList.toggle('rec', !!ui.rec);
+    p.input.disabled = !!ui.rec; p.input.placeholder = ui.rec ? T_.recording : T_.chatSay;
+    p.call.hidden = !!(x.inCall && x.inCall());
+  }
+  const shown = m => ['text', 'image', 'voice', 'file', 'call'].includes(m.kind);
+  function paneMsg(m) {
+    const p = ui.pane; if (!p || !shown(m) || m.chat !== p.chat) return;
+    const mine = m.from === core.myId, had = p.seen.get(m.id);
+    const el = h('div', { class: 'msg ' + (mine ? 'out' : 'in') }, !mine && core.groups.has(m.chat) ? h('small', { class: 'gcfrom', text: name(m.from) }) : null, x.bubble(m, mine));
+    const low = p.list.scrollHeight - p.list.scrollTop - p.list.clientHeight < 90;
+    if (had) had.replaceWith(el); else { if (!p.seen.size) clear(p.list); p.list.append(el); }
+    p.seen.set(m.id, el);
+    if (low || (mine && !had)) p.list.scrollTop = p.list.scrollHeight;
+  }
+  core.on('deleted', m => { const p = ui.pane, el = p && m && p.seen.get(m.id); if (el) { el.remove(); p.seen.delete(m.id); } });
+  core.on('message', (m, fresh) => {
     const s = games.s;
+    if (!onSide(s) || chatOf(s) !== m.chat) return;
+    if (ui.pane) { paneMsg(m); if (m.from !== core.myId && x.markRead && document.hasFocus() && !document.hidden) x.markRead(m.chat); return; }
+    // the chat is hidden: how many are waiting, and the words for a few seconds
+    if (!fresh || m.from === core.myId || !shown(m) || m.kind === 'call') return;
+    ui.missed++;
+    const key = ui.peek = { id: m.id, from: m.from, text: m.kind === 'text' ? m.text.slice(0, 140) : m.kind === 'voice' ? '🎤' : m.kind === 'image' ? '🖼️' : '📎 ' + ((m.file && m.file.name) || '') };
+    setTimeout(() => { if (ui.peek === key) { ui.peek = null; if (games.s) render(); } }, 5000);
+    render();
+  });
+  /** On its side: the buttons that stand in the header and under the board otherwise, named, in one small list. */
+  function moreMenu(s, seat) {
+    const T_ = T(), chat = chatOf(s), row = (id, ic, text, fn, cls = '') => h('button', { type: 'button', id, class: cls, onclick: () => { ui.more = false; fn(); } }, ic, h('span', { text }));
+    return h('div', { class: 'gmenu', id: 'gmenu', role: 'menu' },
+      s.kind === 'local' && s.ai ? row('gamelevel', icon('robot'), T_.vsLevel(T_.levels[s.ai]), () => { ui.lvl = true; render(); }) : null,
+      chat && !(x.inCall && x.inCall()) ? row('gcall', icon('phone'), T_.call, () => { render(); if (s.kind === 'peer') startCall(chat, false); else startGroupCall(chat); }) : null,
+      chat ? row('gemo', icon('smile'), T_.emote, () => { ui.emo = true; render(); }) : null,
+      row('gamemute', icon(gameMuted() ? 'volumeOff' : 'volume'), gameMuted() ? T_.soundOn : T_.soundOff, () => { localStorage.setItem('sharik.gameSound', gameMuted() ? 'on' : 'off'); render(); }),
+      row('gameinfo', icon('info'), T_.info, () => { render(); infoSheet(s.g); }),
+      ui.rot ? row('gameturn', h('i', { class: 'grot', text: '⟲' }), T_.turnBack, () => rotate(false)) : null,
+      row('gamemin', icon('minus'), T_.minimize, () => { ui.min = true; render(); }),
+      !s.st.over && (seat >= 0 || s.kind === 'local') ? row('gameresign', icon('flag'), T_.resign, async () => { render(); if (await ask(T_.confirmResign, { ok: T_.resign, danger: true }) && games.s === s) games.resign(); }, 'danger') : null);
+  }
+
+  function render() { draw(); screenFor(games.s); }
+  function draw() {
+    const el = $('#game'); if (!el) return;
+    const s = games.s, side = onSide(s);
     clearInterval(ui.tick); ui.tick = null;
     if (!s) { clear(el); return; }
     const key = s.gid + '/' + s.round + '/' + (s.st ? s.st.n : '-');
@@ -441,7 +537,15 @@ export function initGameUi(x) {
       return;
     }
     const local = s.kind === 'local' && s.ai && s.step === 'playing';
-    const head = h('header', {}, gameIcon(s.g), h('b', { text: T_.names[s.g] + optLabel(s) }), BETA.has(s.g) ? h('em', { class: 'gtag beta', text: T_.beta }) : null,
+    const quit = h('button', { class: 'iconbtn', id: 'gameclose', title: T_.leave, 'aria-label': T_.leave, onclick: async () => {
+      if (s.step === 'invited' || s.step === 'ginvited') games.decline();
+      else if (s.step !== 'playing' || await ask(T_.confirmLeave, { ok: T_.leave, danger: true })) { if (games.s === s) games.leave(); }
+    } }, icon('close'));
+    const head = side ? h('header', {},
+      chatOf(s) ? h('button', { class: 'iconbtn gchatbtn' + (chatOpen(s) ? ' on' : ''), id: 'gchatbtn', type: 'button', title: chatOpen(s) ? T_.chatHide : T_.chat, 'aria-label': T_.chat, 'aria-expanded': String(chatOpen(s)), onclick: () => setChat(s, !chatOpen(s)) }, icon('comments'), ui.missed ? h('i', { class: 'gbadge', text: String(Math.min(99, ui.missed)) }) : null) : gameIcon(s.g),
+      h('span', { class: 'gap' }),
+      h('button', { class: 'iconbtn' + (ui.more ? ' on' : ''), id: 'gamemore', type: 'button', title: T_.more, 'aria-label': T_.more, 'aria-expanded': String(ui.more), onclick: () => { ui.more = !ui.more; render(); } }, icon('dots')), quit)
+    : h('header', {}, gameIcon(s.g), h('b', { text: T_.names[s.g] + optLabel(s) }), BETA.has(s.g) ? h('em', { class: 'gtag beta', text: T_.beta }) : null,
       // playing the computer: its level, always in sight, and a tap away from changing it
       local ? h('button', { class: 'glevel' + (ui.lvl ? ' on' : ''), id: 'gamelevel', type: 'button', title: T_.changeLevel, 'aria-label': T_.vsLevel(T_.levels[s.ai]), 'aria-expanded': String(ui.lvl), onclick: () => { ui.lvl = !ui.lvl; render(); } }, icon('robot'), h('span', { text: T_.levels[s.ai] })) : null,
       s.step === 'playing' ? h('span', { class: 'rd', text: T_.round(s.round) }) : null,
@@ -449,10 +553,7 @@ export function initGameUi(x) {
         onclick: () => { localStorage.setItem('sharik.gameSound', gameMuted() ? 'on' : 'off'); render(); } }, icon(gameMuted() ? 'volumeOff' : 'volume')),
       h('button', { class: 'iconbtn', id: 'gameinfo', title: T_.info, 'aria-label': T_.info, onclick: () => infoSheet(s.g) }, icon('info')),
       s.step === 'playing' ? h('button', { class: 'iconbtn', id: 'gamemin', title: T_.minimize, 'aria-label': T_.minimize, onclick: () => { ui.min = true; render(); } }, icon('minus')) : null,
-      h('button', { class: 'iconbtn', id: 'gameclose', title: T_.leave, 'aria-label': T_.leave, onclick: async () => {
-        if (s.step === 'invited' || s.step === 'ginvited') games.decline();
-        else if (s.step !== 'playing' || await ask(T_.confirmLeave, { ok: T_.leave, danger: true })) { if (games.s === s) games.leave(); }
-      } }, icon('close')));
+      quit);
     const body = h('div', { class: 'gbody' });
     const foot = h('footer', {});
     let card = null;
@@ -482,13 +583,14 @@ export function initGameUi(x) {
       body.append(players(s), h('div', { class: 'gstall', id: 'gstall', role: 'status', hidden: true }), h('div', { class: 'gstatus' + (s.st.over ? ' end' : games.myTurn() ? ' mine' : ''), id: 'gamestatus', text: statusText(s) }));
       if (s.kind === 'group' && seat < 0 && !s.st.over) body.append(h('p', { class: 'gnote', text: T_.watching }));
       // never a null child: Element.append() would show it as the text "null" (as it did under the board)
-      put(body, board(s), commBar(s));
+      put(body, board(s), side ? sideTalk(s) : commBar(s));
       // billiards: the winning (or losing) shot rolls first; the result shows once the balls have stopped
       const hold = s.g === 'pool' && s.st.over && ui.pool && ui.pool.busy();
       if (hold) {
         const stEl = body.querySelector('#gamestatus'); if (stEl) { stEl.className = 'gstatus'; stEl.textContent = '…'; }
         if (ui.poolHold !== s.gid + '/' + s.round) { ui.poolHold = s.gid + '/' + s.round; ui.pool.onIdle(() => { if (games.s === s) render(); }); }
-      } else if (!s.st.over) { if (seat >= 0 || s.kind === 'local') foot.append(h('button', { class: 'btn danger', id: 'gameresign', onclick: async () => { if (await ask(T_.confirmResign, { ok: T_.resign, danger: true }) && games.s === s) games.resign(); } }, icon('flag'), T_.resign)); }
+      } else if (!s.st.over) { if (!side && (seat >= 0 || s.kind === 'local')) foot.append(h('button', { class: 'btn danger', id: 'gameresign', onclick: async () => { if (await ask(T_.confirmResign, { ok: T_.resign, danger: true }) && games.s === s) games.resign(); } }, icon('flag'), T_.resign));
+        if (!side && native && native.orient && s.g !== 'pool') foot.append(h('button', { class: 'btn', id: 'gameturn', type: 'button', onclick: () => rotate(!ui.rot) }, h('i', { class: 'grot', text: '⟲' }), ui.rot ? T_.turnBack : T_.turn)); }
       else {
         if (s.wantThem && !s.wantMe) body.append(h('p', { class: 'gnote', text: T_.theyWant(name(s.peer)) }));
         foot.append(h('button', { class: 'btn', id: 'gameleave', onclick: () => games.leave() }, icon('leave'), T_.leave), againButton(s, 'gameagain'));
@@ -498,7 +600,8 @@ export function initGameUi(x) {
       }
     }
     const fx = s.step === 'playing' && s.st.over && card ? outcome(s) : '';
-    show(el, h('div', { class: 'gamewin' + (s.g === 'pool' ? ' wide' : '') + (fx ? ' fx-' + fx : ''), role: 'dialog', 'aria-label': T_.names[s.g] }, head, body, foot, card));
+    const over = s.step === 'playing' && s.st.over;
+    show(el, h('div', { class: 'gamewin' + (s.g === 'pool' ? ' wide' : '') + (side ? ' side g-' + s.g + '-win' : '') + (side && over ? ' over' : '') + (fx ? ' fx-' + fx : ''), role: 'dialog', 'aria-label': T_.names[s.g] }, head, body, foot, card, side && ui.more ? moreMenu(s, games.mySeat(s)) : null));
     if (s.step === 'playing' && s.g === 'odd') oddClock(s);
   }
 
@@ -655,6 +758,17 @@ export function initGameUi(x) {
     if (ui.emo) out.push(h('div', { class: 'gemos', role: 'group', 'aria-label': T_.emote }, EMOTES.map((e, i) => h('button', { type: 'button', 'data-e': i, onclick: () => { games.emote(i); ui.emo = false; render(); } }, e))));
     for (const m of ui.voices) out.push(h('button', { class: 'gvoicein' + (m.playing ? ' on' : ''), onclick: () => playVoice(m) }, icon(m.playing ? 'pause' : 'play'), h('span', { text: T_.voiceFrom(name(m.from)) })));
     return h('div', { class: 'gcommwrap' }, out);
+  }
+  /** On its side, with the chat hidden: what just came in, voice messages to hear, the reactions to pick from. */
+  function sideTalk(s) {
+    if (s.kind === 'local') return null;
+    const T_ = T(), out = [];
+    if (ui.emo) out.push(h('div', { class: 'gemos', role: 'group', 'aria-label': T_.emote }, EMOTES.map((e, i) => h('button', { type: 'button', 'data-e': i, onclick: () => { games.emote(i); ui.emo = false; render(); } }, e))));
+    if (!chatOpen(s)) {
+      for (const m of ui.voices) out.push(h('button', { class: 'gvoicein' + (m.playing ? ' on' : ''), onclick: () => playVoice(m) }, icon(m.playing ? 'pause' : 'play'), h('span', { text: T_.voiceFrom(name(m.from)) })));
+      if (ui.peek) out.push(h('button', { class: 'gpeek', id: 'gpeek', type: 'button', onclick: () => setChat(s, true) }, h('b', { text: name(ui.peek.from) }), h('span', { dir: 'auto', text: ui.peek.text })));
+    }
+    return out.length ? h('div', { class: 'gsidetalk' }, out) : null;
   }
   async function startVoice(chat) {
     let stream;
@@ -1054,7 +1168,7 @@ export function initGameUi(x) {
   function poolBoard(s) {
     if (!ui.pool) ui.pool = poolView({ h, lang: getLang, play: mv => games.play(mv), canPlay: () => games.myTurn(), mySeat: () => games.mySeat(games.s),
       nameOf: seat => { const t = games.s; if (!t) return ''; if (t.kind === 'local') return seat === 0 ? (t.ai ? T().you : name(core.myId)) : t.ai ? T().computer : T().guest; return name(games.seatId(t, seat)); },
-      sound: () => !gameMuted(), cueSeat: () => { const t = games.s; return t ? t.seats.indexOf(0) : -1; }, sendAim: o => games.aim(o), rotate: native && native.orient ? on => native.orient(on ? 'landscape' : 'auto') : null });
+      debug: core.info.debug, sound: () => !gameMuted(), cueSeat: () => { const t = games.s; return t ? t.seats.indexOf(0) : -1; }, sendAim: o => games.aim(o), rotate: native && native.orient ? () => rotate(!ui.rot) : null });
     ui.pool.update(s);
     return h('div', { class: 'gboard g-pool', id: 'gameboard' }, ui.pool.el);
   }
@@ -1107,6 +1221,7 @@ export function initGameUi(x) {
     if (!s || ui.min) return false;
     if (ui.promo) { ui.promo = null; render(); return true; }
     if (ui.mor) { ui.mor = null; render(); return true; }
+    if (ui.more) { ui.more = false; render(); return true; }
     if (ui.lvl) { ui.lvl = false; render(); return true; }
     if (ui.emo) { ui.emo = false; render(); return true; }
     if (s.step === 'playing' && s.st.over && ui.cardOff !== s.gid + '/' + s.round) { ui.cardOff = s.gid + '/' + s.round; render(); return true; }

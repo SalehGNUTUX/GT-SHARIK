@@ -45,7 +45,17 @@ input, textarea { font: inherit; color: inherit; }
 .me { display: flex; align-items: center; gap: .6rem; padding: .7rem .8rem; }
 .me .who { flex: 1; min-width: 0; }
 .me .who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me .who { text-align: start; border-radius: 10px; }
 .me .who span { font-size: .78rem; color: var(--ok); display: flex; align-items: center; gap: .3rem; }
+.me .who span.warn { color: var(--gold); } .me .who span.bad { color: var(--danger); }
+.me .who span em { font-style: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+.bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 1em; flex: none; direction: ltr; }
+.bars u { width: 3px; border-radius: 1px; background: currentColor; opacity: .28; height: 35%; }
+.bars u:nth-child(2) { height: 55%; } .bars u:nth-child(3) { height: 78%; } .bars u:nth-child(4) { height: 100%; }
+.bars.b1 u:nth-child(-n+1), .bars.b2 u:nth-child(-n+2), .bars.b3 u:nth-child(-n+3), .bars.b4 u { opacity: 1; }
+.netrow { display: flex; align-items: center; gap: .6rem; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+.netrow b { flex: none; } .netrow span { flex: 1; min-width: 0; text-align: end; overflow-wrap: anywhere; }
+.netrow.ok .bars, .netrow.ok span { color: var(--ok); } .netrow.bad span { color: var(--danger); } .netrow.warn span { color: var(--gold); }
 .iconbtn { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); flex: none; }
 .iconbtn:hover { background: var(--hover); color: var(--accent); }
 .iconbtn .ic { width: 20px; height: 20px; }
@@ -583,6 +593,26 @@ svg .pb, .gicon .pb { fill: var(--pb); } svg .stroke.pb { fill: none; stroke: va
 .callpill .cpopen b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
 .callpill .cpopen span { font-variant-numeric: tabular-nums; opacity: .85; }
 .callpill .iconbtn { color: #fff; } .callpill .iconbtn.end { background: var(--danger); } .callpill .iconbtn.off { background: rgba(255,255,255,.2); }
+/* the app's lock: nothing behind it can be seen; a call's own screen (90) stays above it, the password for answering above that */
+.lockscreen { position: fixed; inset: 0; z-index: 88; display: grid; place-items: center; padding: 1.2rem; background: var(--bg); }
+.lockscreen.front { z-index: 99; }
+.lockbox { width: min(320px, 100%); display: flex; flex-direction: column; align-items: center; gap: .8rem; text-align: center; }
+.lockbox img { width: 92px; height: 92px; border-radius: 22px; } .lockbox > b { font-size: 1.15rem; }
+.lockbox input, .lockform input { width: 100%; padding: .7rem .9rem; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.lockbox input { text-align: center; } .lockbox .lockmsg { min-height: 1.4em; color: var(--danger); font-size: .88rem; }
+.lockform { display: flex; flex-direction: column; gap: .6rem; margin-top: .6rem; }
+#lockset .seg { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+body.locked > *:not(#lock):not(#call) { visibility: hidden !important; opacity: 0 !important; }
+
+/* a video call's buttons and name go after a few seconds (ui.js autoHideCtl); a tap brings them back */
+.callscreen .callctl, .callscreen .who.small { transition: opacity .3s, visibility .3s; }
+.callscreen.bare .callctl, .callscreen.bare .who { opacity: 0; visibility: hidden; pointer-events: none; }
+.callscreen .tile.pip.bl, .callscreen .tile.pip.br { bottom: calc(var(--ctlh, 7.5rem) + max(1.5rem, env(safe-area-inset-bottom)) + .75rem); }
+.callscreen.bare .tile.pip.bl, .callscreen.bare .tile.pip.br { bottom: max(1rem, env(safe-area-inset-bottom)); }
+.callscreen.bare.group { padding: 0; }
+.callscreen .mutedmark { position: absolute; z-index: 4; top: max(1rem, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); padding: .5rem; border-radius: 50%; background: rgba(0,0,0,.45); opacity: 0; transition: opacity .3s; pointer-events: none; display: grid; }
+.callscreen.bare .mutedmark { opacity: 1; }
+.callscreen.bare { cursor: none; }
 body.frontlight .callscreen { box-shadow: inset 0 0 0 9vmin #fff; }
 body.frontlight .callscreen .tile.big, body.frontlight .callscreen .gcgrid { margin: 9vmin; }
 .callscreen.group { align-items: stretch; justify-content: flex-start; padding: 4.2rem 0 9rem; }
@@ -885,24 +915,6 @@ body.callsmall .gamepill { bottom: 5.2rem; }
 /* the game's name stays readable on a narrow phone: the buttons go to a second line when needed */
 .gamewin > header { flex-wrap: wrap; row-gap: .2rem; }
 .gamewin > header > b { flex: 1 1 8.5em; min-width: 8.5em; }
-/* a phone held sideways: the table on the left, the controls in a column on the right */
-@media (orientation: landscape) and (max-height: 560px) {
-  .gamewin.wide > header { padding-top: .3rem; padding-bottom: .2rem; }
-  .gamewin.wide > footer { padding: .25rem .6rem; }
-  .gamewin.wide .gbody { padding: .2rem .5rem; }
-  .poolwrap { display: grid; grid-template-columns: 1fr minmax(150px, 200px); grid-template-rows: auto auto 1fr; grid-template-areas: "table info" "table note" "table ctl"; gap: .35rem .6rem; }
-  .poolinfo { grid-area: info; flex-direction: column; }
-  .pooltable { grid-area: table; height: calc(100dvh - 125px); min-height: 0; }
-  .poolinfo { gap: .25rem; }
-  .pchip { padding: .15rem .45rem; }
-  .pchip .pdots { display: none; }
-  .poolnote { grid-area: note; font-size: .74rem; min-height: 0; -webkit-line-clamp: 4; }
-  .poolctl { grid-area: ctl; display: flex; max-width: none; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; align-content: flex-start; gap: .3rem; }
-  .poolpower { min-width: 0; width: 100%; flex: 1 1 100%; height: 34px; }
-  .poolctl .iconbtn, .poolspin { width: 36px; height: 36px; }
-  .poolshoot { min-width: 0; padding: .3rem .7rem; }
-  .gamewin.wide .gstatus, .gamewin.wide .gplayers, .gamewin.wide .gchips { display: none; }
-}
 /* the shot clock: a ring that empties, the seconds left inside */
 .pclock { --f: 1; --c: var(--gold); position: relative; display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none; margin-inline-start: auto; border-radius: 50%;
   background: conic-gradient(var(--c) calc(var(--f) * 360deg), color-mix(in srgb, var(--c) 15%, transparent) 0); font-style: normal; }
@@ -933,3 +945,75 @@ body.callsmall .gamepill { bottom: 5.2rem; }
 .btpair { margin-top: .8rem; padding: .7rem .8rem; border-radius: 14px; background: var(--panel2); border: 1px solid var(--line); }
 .btpair .btrow { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
 .btpair .btrow .btn { flex: 1 1 10em; }
+
+/* ---- a game with the phone on its side (game-ui.js, "the phone on its side"): the board takes the whole height; the
+   column at the end side holds the rest; the chat, when open, stands at the start side */
+body { --chatw: 0px; }
+body.gchat { --chatw: clamp(210px, 31vw, 330px); }
+.gamewin.side { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --head: 42px; --rail: clamp(150px, 21vw, 220px);
+  --room: calc(100vw - var(--chatw) - var(--sl) - var(--sr)); width: 100vw; height: 100dvh; max-width: none; border: 0; border-radius: 0; animation: none;
+  padding-left: var(--sl); padding-right: var(--sr); background: var(--bg); }
+/* billiards: the column is exactly what the table leaves free */
+.gamewin.side.wide { --rail: clamp(150px, calc(var(--room) - (100dvh - 8px) * 1.775 - 18px), 240px); }
+[dir="rtl"] .gamewin.side { padding-right: calc(var(--sr) + var(--chatw)); } [dir="ltr"] .gamewin.side { padding-left: calc(var(--sl) + var(--chatw)); }
+.gamewin.side > header, .gamewin.side > footer { position: absolute; width: var(--rail); z-index: 2; flex-wrap: nowrap; }
+[dir="rtl"] .gamewin.side > header, [dir="rtl"] .gamewin.side > footer { left: var(--sl); } [dir="ltr"] .gamewin.side > header, [dir="ltr"] .gamewin.side > footer { right: var(--sr); }
+.gamewin.side > header { top: 0; height: var(--head); padding: 4px 6px 0; gap: .25rem; } .gamewin.side > header .gap { flex: 1; }
+.gamewin.side > header .iconbtn { width: 36px; height: 36px; flex: none; } .gamewin.side > header .iconbtn.on { color: var(--accent); }
+.gamewin.side > footer { display: none; } .gamewin.side.over > footer { display: flex; flex-direction: column-reverse; align-items: stretch; bottom: 0; padding: 6px; border: 0; gap: .35rem; } .gamewin.side.over > footer .btn { width: 100%; min-width: 0; padding: .45rem .6rem; font-size: .85rem; justify-content: center; }
+.gamewin.side .gbody { display: grid; grid-template-columns: minmax(0, 1fr) var(--rail); grid-template-rows: var(--head) auto auto auto minmax(0, 1fr); column-gap: 8px; row-gap: 5px; padding: 4px 6px 4px 4px; overflow: hidden; align-items: start; justify-items: stretch; }
+[dir="rtl"] .gamewin.side .gbody { padding: 4px 4px 4px 6px; }
+.gamewin.side .gbody > * { grid-column: 2; min-width: 0; }
+.gamewin.side .gboard { grid-column: 1; grid-row: 1 / -1; place-self: center; --bw: min(calc(100dvh - 10px), calc(var(--room) - var(--rail) - 22px)); max-width: 100%; }
+.gamewin.side .gplayers, .gamewin.side .gchips { grid-row: 2; } .gamewin.side .gstatus { grid-row: 3; font-size: .84rem; line-height: 1.35; min-height: 0; } .gamewin.side .gnote { grid-row: 4; margin: 0; font-size: .78rem; text-align: center; }
+.gamewin.side .gplayers { flex-direction: column; align-items: stretch; gap: 4px; } .gamewin.side .gvs { display: none; }
+.gamewin.side .gpl { flex: none; padding: .22rem .5rem; } .gamewin.side .gpl .gscore { font-size: 1.2rem; }
+.gamewin.side .gchips { gap: 4px; max-height: 46dvh; overflow-y: auto; } .gamewin.side .gchip { max-width: 100%; width: 100%; padding: .15rem .45rem; }
+/* boards with something above or below them, or wider than high */
+.gamewin.side .g-mor { --bw: min(calc(100dvh - 60px), calc(var(--room) - var(--rail) - 22px)); }
+.gamewin.side .g-man { --bw: min(calc((100dvh - 20px) * 2.2), calc(var(--room) - var(--rail) - 22px)); }
+.gamewin.side .g-c4 { --bw: min(calc((100dvh - 10px) * var(--w) / var(--h)), calc(var(--room) - var(--rail) - 22px)); }
+/* what passes by: over the board, at its foot, never under a finger for long */
+.gamewin.side .gsidetalk { grid-column: 1; grid-row: 1 / -1; align-self: end; justify-self: center; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: .3rem; max-width: min(92%, 460px); margin-bottom: 6px; }
+.gamewin.side .gsidetalk .gemos { background: var(--panel); box-shadow: var(--shadow); }
+.gpeek { display: flex; align-items: baseline; gap: .5rem; max-width: 100%; padding: .4rem .9rem; border-radius: 99px; background: rgba(2, 8, 23, .88); color: #fff; border: 1px solid rgba(255,255,255,.22); box-shadow: var(--shadow); font-size: .88rem; animation: fade .2s; }
+.gpeek b { flex: none; color: #7dd3fc; } .gpeek span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.gamewin.side .gstall { grid-column: 1; grid-row: 1 / -1; align-self: start; justify-self: center; z-index: 3; width: auto; margin-top: 6px; box-shadow: var(--shadow); }
+.gamewin.side .glevels { grid-column: 1; grid-row: 1 / -1; place-self: center; z-index: 4; width: min(92%, 420px); box-shadow: var(--shadow); }
+.gbadge { position: absolute; top: -2px; inset-inline-end: -2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 99px; background: var(--danger); color: #fff; font: 700 .68rem/17px inherit; font-style: normal; text-align: center; }
+.gchatbtn { position: relative; }
+.grot { font-style: normal; font-size: 1.15rem; line-height: 1; }
+.gmenu { position: absolute; z-index: 6; top: calc(var(--head) + 2px); width: max-content; min-width: 180px; max-height: calc(100dvh - var(--head) - 8px); overflow-y: auto; padding: 5px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); display: grid; }
+[dir="rtl"] .gmenu { left: calc(var(--sl) + 6px); } [dir="ltr"] .gmenu { right: calc(var(--sr) + 6px); }
+.gmenu button { display: flex; align-items: center; gap: .6rem; padding: .42rem .7rem; border-radius: 10px; color: var(--text); text-align: start; font-size: .9rem; } .gmenu button:hover, .gmenu button:focus-visible { background: var(--panel2); }
+.gmenu button.danger { color: var(--danger); } .gmenu .ic, .gmenu .grot { width: 18px; height: 18px; flex: none; display: inline-grid; place-items: center; }
+.gamewin.side .rcard-wrap { top: 0; } [dir="rtl"] .gamewin.side .rcard-wrap { right: calc(var(--sr) + var(--chatw)); } [dir="ltr"] .gamewin.side .rcard-wrap { left: calc(var(--sl) + var(--chatw)); }
+.gamewin.side .rcard { padding: .7rem 1.1rem; gap: .25rem; width: min(400px, 92%); max-height: 96dvh; overflow-y: auto; } .gamewin.side .rcard .rbig { font-size: 2.2rem; }
+/* billiards on its side: the table | the two players, the hint, the controls */
+.gamewin.side.wide .gplayers, .gamewin.side.wide .gchips, .gamewin.side.wide .gstatus, .gamewin.side.wide .gnote { display: none; }
+.gamewin.side .gboard.g-pool { grid-column: 1 / -1; place-self: stretch; width: auto; height: 100%; min-height: 0; overflow: hidden; }
+.gamewin.side .poolwrap { display: grid; height: 100%; min-height: 0; grid-template-columns: minmax(0, 1fr) var(--rail); grid-template-rows: var(--head) auto auto minmax(0, 1fr); grid-template-areas: "table ." "table info" "table note" "table ctl"; column-gap: 8px; row-gap: 5px; }
+[dir="rtl"] .gamewin.side .poolwrap { direction: rtl; }       /* the boards are left to right; the column's side follows the language */
+.gamewin.side .pooltable { grid-area: table; width: 100%; height: 100%; min-height: 0; max-height: none; }
+.gamewin.side .poolinfo { grid-area: info; flex-direction: column; gap: 4px; } .gamewin.side .pchip { flex: none; flex-wrap: nowrap; padding: .18rem .5rem; min-height: 32px; } .gamewin.side .pchip b { flex: 1; min-width: 0; font-size: .8rem; }
+.gamewin.side .pchip small { font-size: .68rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; } .gamewin.side .pchip .pdots { display: none; } .gamewin.side .pclock { width: 27px; height: 27px; } .gamewin.side .pclock span { font-size: .72rem; }
+.gamewin.side .poolnote { grid-area: note; min-height: 0; font-size: .72rem; -webkit-line-clamp: 3; }
+.gamewin.side .poolctl { grid-area: ctl; align-self: end; max-width: none; margin: 0; gap: 6px; grid-template-columns: auto 1fr auto; grid-template-areas: "aim aim spin" "power power power" "tips shoot shoot"; }
+.gamewin.side .poolctl .poolrot { display: none; } .gamewin.side .poolctl .iconbtn { width: 38px; height: 38px; } .gamewin.side .poolctl .poolaim { justify-self: start; } .gamewin.side .poolspin { width: 42px; height: 42px; }
+.gamewin.side .poolpower { width: 100%; height: 36px; } .gamewin.side .poolshoot { max-width: none; min-width: 0; padding: .45rem .5rem; } .gamewin.side.over .poolctl { display: none; }
+
+.gchatpane { position: fixed; z-index: 46; top: 0; bottom: 0; inset-inline-start: 0; width: calc(var(--chatw) + var(--ci)); --ci: env(safe-area-inset-left, 0px); display: flex; flex-direction: column; background: var(--panel); border-inline-end: 1px solid var(--line); color: var(--text); }
+[dir="rtl"] .gchatpane { --ci: env(safe-area-inset-right, 0px); } .gchatpane { padding-inline-start: var(--ci); }
+.gchatpane > header { display: flex; align-items: center; gap: .4rem; padding: 4px 8px; border-bottom: 1px solid var(--line); flex: none; } .gchatpane > header b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
+.gchatpane .iconbtn { width: 34px; height: 34px; flex: none; }
+.gcmsgs { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: .3rem; padding: .5rem; } .gcmsgs > .msg:first-child { margin-top: auto; } .gcmsgs .hint { margin: auto; }
+.gcmsgs .msg { max-width: 92%; font-size: .9rem; } .gcmsgs .gcfrom { color: var(--accent); font-size: .72rem; padding-inline: .4rem; } .gcmsgs .voice { min-width: 0; } .gcmsgs .voice .wave { min-width: 0; overflow: hidden; } .gcmsgs img.photo { max-height: 45dvh; }
+.gcsay { display: flex; align-items: center; gap: .3rem; padding: 5px 6px; border-top: 1px solid var(--line); flex: none; }
+.gcsay input { flex: 1; min-width: 0; height: 36px; padding: 0 .8rem; border-radius: 99px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; font-size: .9rem; } .gcsay .iconbtn.rec { background: var(--danger); color: #fff; }
+.gchatpane .gemos { margin: 4px 6px; } .gchatpane .gemos[hidden] { display: none; } .gchatpane .gemos button { font-size: 1.3rem; }
+/* the keyboard is open: what is left of the height goes to the chat alone */
+@media (max-height: 230px) { body.gchat .gchatpane:focus-within { width: 100vw; } .gchatpane:focus-within > header { display: none; } }
+body.callsmall .gamewin.side > header { padding-top: 4px; } body.gside .callpill { top: auto; bottom: 6px; transform: none; left: auto; inset-inline-end: 6px; }
+.pwf { position: relative; width: 100%; } .pwf input { padding-inline-end: 2.9rem !important; } .pwf .pweye { position: absolute; inset-inline-end: 4px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; color: var(--muted); }
+.lockbox .pwf input { padding-inline-start: 2.9rem; }
+.lockscreen { overflow-y: auto; } @media (max-height: 420px) { .lockbox { gap: .4rem; } .lockbox img { width: 52px; height: 52px; border-radius: 12px; } }

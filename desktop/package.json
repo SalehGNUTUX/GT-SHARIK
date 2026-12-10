@@ -1,7 +1,7 @@
 {
   "name": "gt-sharik",
   "productName": "GT-SHARIK",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "شارك — GT-SHARIK: family messenger and file sharing on the local network",
   "homepage": "https://salehgnutux.github.io/GT-SHARIK/",
   "author": {
@@ -58,10 +58,16 @@
     },
     "directories": {
       "output": "dist"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
     }
   },
   "devDependencies": {
-    "electron": "^45.6.0",
+    "electron": "^45.7.0",
     "electron-builder": "^26.18.0"
   },
   "desktopName": "gt-sharik.desktop",

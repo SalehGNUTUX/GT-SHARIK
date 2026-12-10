@@ -4,6 +4,8 @@
 const dgram = require('dgram');
 const net = require('net');
 const os = require('os');
+const fs = require('fs');
+const tls = require('tls');
 
 const GROUP = '239.255.77.77';
 const PORT = 53530;
@@ -15,6 +17,31 @@ const MAX_PACKET = 1500;
 // Tailscale, ZeroTier, Yggdrasil, WireGuard and the like. Their addresses are accepted only on such an interface:
 // 100.64.0.0/10 is also what many mobile networks give their customers, who must never reach this device.
 const TUNNEL_IF = /^(tailscale|zt|ygg|tun|utun|wg|nebula|netbird|wt)/i;
+
+// made by programs on this computer (containers, virtual machines): not a network anyone else is on
+const VIRTUAL_IF = /^(docker|br-|veth|virbr|vmnet|vboxnet|lxc|lxd|podman|cni|flannel|waydroid|tap)/i;
+
+function rssiOf(name) {
+  try {
+    const l = fs.readFileSync('/proc/net/wireless', 'utf8').split('\n').find(x => x.trim().startsWith(name + ':'));
+    const v = l ? parseFloat(l.trim().split(/\s+/)[3]) : NaN;
+    return v < 0 && v > -120 ? v : null;
+  } catch (e) { return null; }
+}
+
+/** The time (ms) github.com takes to take a connection, or null; its certificate is checked, so a Wi-Fi's login page is not "internet". */
+function greet() {
+  return new Promise(resolve => {
+    let t0 = Date.now(), rtt = null, done = false;
+    const end = v => { if (done) return; done = true; clearTimeout(timer); s.destroy(); resolve(v); };
+    const s = tls.connect({ host: 'github.com', port: 443, servername: 'github.com' });
+    const timer = setTimeout(() => end(null), 6000);
+    s.on('lookup', () => { t0 = Date.now(); });       // the name lookup is not counted
+    s.on('connect', () => { rtt = Date.now() - t0; });
+    s.on('secureConnect', () => end(rtt));
+    s.on('error', () => end(null));
+  });
+}
 
 class Net {
   /** iroh: options for contact over the internet ({ keyFile, testDir }), the global edition only. */
@@ -166,6 +193,34 @@ class Net {
   }
 
   addresses() { return this._ifaces(); }
+
+  /**
+   * What this device is connected to: { lan: 'wifi' | 'cable' | null, rssi (dBm) or null, ip, cell, net, rtt }.
+   * net: true / false / null (not asked). The internet is looked at only when probe is set: an empty TLS greeting to
+   * github.com, the same host the update check asks; nothing is sent about the user. rtt: how long it answered in (ms).
+   */
+  async state(probe) {
+    if (process.env.SHARIK_TEST_NET) {                // tests: never the internet; what they say in a file, if any
+      try { return JSON.parse(fs.readFileSync(process.env.SHARIK_NET_STATE, 'utf8')); } catch (e) { probe = false; }
+    }
+    const s = { lan: null, rssi: null, ip: null, cell: false, cellLevel: null, net: null, rtt: null };
+    for (const [name, list] of Object.entries(os.networkInterfaces())) {
+      const a = (list || []).find(x => x.family === 'IPv4' && !x.internal);
+      if (!a || TUNNEL_IF.test(name) || VIRTUAL_IF.test(name)) continue;
+      if (/^(wwan|wwp|ppp)/.test(name)) { s.cell = true; continue; }
+      if (!isPrivate(a.address)) continue;
+      const wifi = fs.existsSync(`/sys/class/net/${name}/wireless`) || fs.existsSync(`/sys/class/net/${name}/phy80211`);
+      if (s.lan === 'cable' || (s.lan && wifi)) continue;       // the cable first, when there are both
+      s.lan = wifi ? 'wifi' : 'cable'; s.ip = a.address;
+      s.rssi = wifi ? rssiOf(name) : null;
+    }
+    if (probe) {
+      s.rtt = await greet();
+      if (s.rtt !== null) s.rtt = Math.min(s.rtt, (await greet()) ?? s.rtt);
+      s.net = s.rtt !== null;
+    }
+    return s;
+  }
 
   _allowedIn(remote, local) { return isPrivate(remote) || (this.overlay && isOverlay(remote) && onTunnel(local)); }
 

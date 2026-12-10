@@ -56,7 +56,7 @@ const callStep = d => d.page.evaluate(() => { const c = window.__sharik.calls.ca
     check('A sees B gone', await waitFor(async () => !(await online(A)), 30000));
     await A.page.locator('.head .iconbtn:not(.backbtn)').nth(0).click();                       // voice call
     check('the call waits instead of refusing', await waitFor(async () => (await callStep(A)) === 'waking', 5000));
-    check('the screen says it waits for the device', await waitFor(() => A.page.locator('#call', { hasText: 'بانتظار استيقاظ' }).count().then(n => n > 0), 4000));
+    check('the screen says it waits for the device', await waitFor(() => A.page.locator('#call', { hasText: 'بانتظار جهازه' }).count().then(n => n > 0), 4000));
     await A.page.screenshot({ path: path.join(OUT, 'wake-A-waiting.png') });
     B = await launch('b', path.join(base, 'b'));                                                // the device "wakes"
     await B.page.waitForSelector('#list', { timeout: 20000 });

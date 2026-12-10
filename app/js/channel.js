@@ -12,28 +12,30 @@ import * as C from './crypto.js';
 
 export const VERSION = 1;
 const MAX_FRAME = 1024 * 1024 + 64;
+const MAX_WAITING = 32 * 1024 * 1024;      // bytes kept for a link that is not being read yet: a stranger cannot fill the memory
 export const T_JSON = 1, T_CHUNK = 2;
 
 export class ProtocolError extends Error {}
 
 /** Turns a byte stream into length-prefixed frames; `next()` waits for the next one. */
 class Frames {
-  constructor() { this.buf = new Uint8Array(0); this.waiters = []; this.queue = []; this.closed = false; this.onFrame = null; }
+  constructor() { this.buf = new Uint8Array(0); this.waiters = []; this.queue = []; this.waiting = 0; this.closed = false; this.onFrame = null; }
   push(data) {
+    if (this.closed) return;
     this.buf = this.buf.length ? C.concat(this.buf, data) : data;
     while (this.buf.length >= 4) {
       const len = new DataView(this.buf.buffer, this.buf.byteOffset, 4).getUint32(0);
-      if (len > MAX_FRAME) { this.close(new ProtocolError('frame too large')); return; }
+      if (len > MAX_FRAME) { this.refuse('frame too large'); return; }
       if (this.buf.length < 4 + len) break;
       const f = this.buf.slice(4, 4 + len);
       this.buf = this.buf.subarray(4 + len);
       if (this.onFrame) this.onFrame(f);
       else if (this.waiters.length) this.waiters.shift().res(f);
-      else this.queue.push(f);
+      else { this.waiting += f.length + 64; if (this.waiting > MAX_WAITING) { this.queue = []; this.refuse('too much waiting'); return; } this.queue.push(f); }
     }
   }
   next(timeoutMs = 15000) {
-    if (this.queue.length) return Promise.resolve(this.queue.shift());
+    if (this.queue.length) { const f = this.queue.shift(); this.waiting -= f.length + 64; return Promise.resolve(f); }
     if (this.closed) return Promise.reject(this.err || new ProtocolError('closed'));
     return new Promise((res, rej) => {
       const w = { res: f => { clearTimeout(t); res(f); }, rej: e => { clearTimeout(t); rej(e); } };
@@ -41,6 +43,8 @@ class Frames {
       this.waiters.push(w);
     });
   }
+  /** The other side does not keep to the rules: nothing more is kept from it, and the link itself is closed. */
+  refuse(why) { this.buf = new Uint8Array(0); this.close(new ProtocolError(why)); if (this.onRefuse) this.onRefuse(); }
   close(err) { this.closed = true; this.err = err; this.waiters.splice(0).forEach(w => w.rej(err || new ProtocolError('closed'))); }
 }
 
@@ -56,6 +60,7 @@ export class Socket {
   constructor(native, id, remote) {
     this.native = native; this.id = id; this.remote = remote;
     this.frames = new Frames();
+    this.frames.onRefuse = () => this.close();
     this.closed = false;
     this.onClose = null;
   }
