@@ -44,6 +44,12 @@ async function onboard(d, nm) {
 
     console.log('\n1. turning it on');
     check('off until the person turns it on', !(await L()).on && !(await A.page.$('#locknow')));
+    for (const st of ['ok', 'none', 'weak', 'no']) {      // a phone: the fingerprint is spoken of before the lock is on, with the reason when it cannot be used
+      await ev(A, st => { window.__sharik.native.bio = { state: async () => st, enable: async () => 'ok', ask: async () => 'cancel', forget() {} }; }, st);
+      await sec(); await sleep(100); const said = await A.page.textContent('#lockbiorow'); await A.page.click('.dialog header .iconbtn:last-of-type');
+      check('before the lock is on, the fingerprint is spoken of: ' + st, said.length > 20, said);
+    }
+    await ev(A, () => { window.__sharik.native.bio = null; });
     await sec(); await A.page.click('#lockset-on');
     await A.page.fill('#locknew', 'abc');
     const eye = '.pwf:has(#locknew) .pweye'; await A.page.click(eye);
@@ -77,14 +83,44 @@ async function onboard(d, nm) {
     check('changed: the new one works, the old one does not', await ev(A, async () => [await window.__sharik.lock.check('سرّي-2468'), await window.__sharik.lock.check('جديدة-1357')].join()) === 'wrong,ok');
     // a fingerprint (the phone's part imitated)
     await ev(A, async () => { const n = window.__sharik.native; window.__bio = 'cancel'; window.__asked = 0; n.bio = { state: async () => 'ok', enable: async () => 'ok', ask: async () => { window.__asked++; return window.__bio; }, forget() { window.__forgot = true; } }; });
-    await A.page.click('#lockchange'); await A.page.click('#lockset .btn:not(.primary):last-of-type'); await A.page.waitForSelector('#lockbioon'); await A.page.click('#lockbioon');
+    await A.page.click('#lockchange'); await A.page.click('#lockback'); await A.page.waitForSelector('#lockbioon');
+    check('turning the fingerprint on is advised, in plain sight', await A.page.isVisible('#lockbioadd')); await A.page.screenshot({ path: path.join(OUT, 'lock-advice.png') });
+    await A.page.click('#lockbioadd');
     check('the fingerprint is offered where there is one, off at first, and can be turned on', await waitFor(() => ev(A, () => window.__sharik.lock.rec.bio === true && document.querySelector('#lockbioon').checked)));
     await A.page.click('.dialog header .iconbtn:last-of-type'); await ev(A, () => window.__sharik.lockNow()); await sleep(300);
     check('locked: the fingerprint is asked by itself; refused: still locked, the password remains', await ev(A, () => window.__asked === 1) && (await L()).locked && await A.page.isVisible('#lockpw'));
     await ev(A, () => { window.__bio = 'ok'; }); await A.page.click('#lockbio'); check('accepted: opened', await waitFor(async () => !(await L()).locked));
+    // forgotten: the fingerprint, then a new password
+    await ev(A, () => { window.__bio = 'cancel'; window.__sharik.lockNow(); }); await sleep(400);
+    await A.page.click('#lockforgot'); await sleep(300);
+    check('forgotten, the fingerprint refused: no new password, still locked', (await L()).locked && !(await A.page.$('#lockpw1')) && await A.page.isVisible('#lockpw'));
+    await ev(A, () => { window.__bio = 'ok'; }); await A.page.click('#lockforgot'); await A.page.waitForSelector('#lockpw1');
+    check('the fingerprint given: a new password is asked, the app still behind the lock', (await L()).locked && await ev(A, () => document.querySelector('#root').inert && document.querySelector('#lock').dataset.kind === 'reset'));
+    await A.page.screenshot({ path: path.join(OUT, 'lock-reset.png') });
+    await ev(A, () => window.__sharikBack()); check('Back gives that up: the lock again', (await L()).locked && !(await A.page.$('#lockpw1')) && await A.page.isVisible('#lockpw'));
+    await A.page.click('#lockforgot'); await A.page.waitForSelector('#lockpw1');
+    await A.page.fill('#lockpw1', 'منسية-9753'); await A.page.fill('#lockpw2', 'منسية-9754'); await A.page.click('#locknewgo'); await sleep(200);
+    check('twice the same, or it is not taken', (await L()).locked && await ev(A, () => window.__sharik.lock.check('جديدة-1357')) === 'ok');
+    await A.page.click('#lockcancel'); await A.page.click('#lockforgot'); await A.page.waitForSelector('#lockpw1');
+    await ev(A, () => { const D = Date.now; window.__D = D; Date.now = () => D() + 130000; }); await A.page.fill('#lockpw1', 'منسية-9753'); await A.page.fill('#lockpw2', 'منسية-9753');
+    await ev(A, () => document.querySelector('#locknewgo')?.click()); await sleep(1200); await ev(A, () => { Date.now = window.__D; });
+    check('left for more than two minutes: the fingerprint is needed again', (await L()).locked && !(await A.page.$('#lockpw1')) && await ev(A, () => window.__sharik.lock.check('جديدة-1357')) === 'ok');
+    await ev(A, async () => { const r = window.__sharik.lock.rec; r.n = 6; r.at = Date.now(); r.until = r.at + 60000; });
+    await A.page.click('#lockforgot'); await A.page.waitForSelector('#lockpw1'); await A.page.fill('#lockpw1', 'منسية-9753'); await A.page.fill('#lockpw2', 'منسية-9753'); await A.page.click('#locknewgo');
+    check('set: opened, the new one works, the forgotten one does not, the fingerprint stays on', await waitFor(async () => !(await L()).locked) && await ev(A, async () => [await window.__sharik.lock.check('جديدة-1357'), await window.__sharik.lock.check('منسية-9753'), window.__sharik.lock.rec.bio].join()) === 'wrong,ok,true');
+    // the same from "change" in the settings
+    await A.page.click('.bar .chip:last-of-type'); await A.page.waitForSelector('[data-sec=privacy]'); await A.page.click('[data-sec=privacy]'); await A.page.click('#lockchange'); await A.page.click('#lockforgot2');
+    check('in the settings too: the fingerprint in place of the old password', await waitFor(async () => !(await A.page.$('#lockold')) && !!(await A.page.$('#locknew'))));
+    await A.page.fill('#locknew', 'جديدة-1357'); await A.page.fill('#lockagain', 'جديدة-1357'); await A.page.click('#locksave');
+    check('and changed', await waitFor(() => ev(A, async () => await window.__sharik.lock.check('جديدة-1357') === 'ok')));
+    await A.page.click('.dialog header .iconbtn:last-of-type');
     await ev(A, () => { window.__bio = 'changed'; window.__sharik.lockNow(); }); await sleep(400);
-    check('fingerprints changed on the phone: only the password opens', (await L()).locked && await ev(A, () => window.__sharik.lock.rec.bio === false && !document.querySelector('#lockbio')));
-    await open('جديدة-1357'); await ev(A, async () => { await window.__sharik.lock.set('سرّي-2468'); window.__sharik.native.bio = null; });
+    check('fingerprints changed on the phone: only the password opens', (await L()).locked && await ev(A, () => window.__sharik.lock.rec.bio === false && !document.querySelector('#lockbio') && !document.querySelector('#lockforgot')));
+    await open('جديدة-1357');
+    check('opened by the password with the fingerprint off: it is advised', !!(await A.page.waitForSelector('#biogo', { timeout: 5000 }).catch(() => null))); await A.page.screenshot({ path: path.join(OUT, 'lock-tip.png') });
+    await A.page.click('#biolater'); await ev(A, () => window.__sharik.lockNow()); await open('جديدة-1357'); await sleep(500);
+    check('once, not every time', !(await L()).locked && !(await A.page.$('#biogo')));
+    await ev(A, async () => { await window.__sharik.lock.set('سرّي-2468'); window.__sharik.native.bio = null; });
     await waitFor(async () => !(await L()).locked);
     await A.page.waitForSelector('.head');
     await A.page.click('#locknow'); await A.page.waitForSelector('#lock');
@@ -147,6 +183,44 @@ async function onboard(d, nm) {
     await A.page.click('.bar .chip:last-of-type'); await open('سرّي-2468'); await A.page.click('[data-sec=privacy]'); await A.page.waitForSelector('#lockset'); await A.page.click('#lockset-off'); await A.page.fill('#lockold', 'غلط'); await A.page.click('#lockoffgo'); await sleep(1200);
     check('not without the password', (await L()).on);
     await A.page.fill('#lockold', 'سرّي-2468'); await A.page.click('#lockoffgo'); check('with it: off', await waitFor(async () => !(await L()).on, 5000));
+
+    console.log('\n6. a pattern in place of the password');
+    // the mouse joins the dots of the pad; '0'..'8', row by row
+    const draw = async (id, seq) => {
+      await A.page.waitForSelector(id + ':not(.off)', { timeout: 8000 }); await A.page.locator(id).scrollIntoViewIfNeeded();
+      const b = await A.page.locator(id + ' svg').boundingBox(), at = i => [b.x + b.width * (1 + 2 * (i % 3)) / 6, b.y + b.height * (1 + 2 * Math.floor(i / 3)) / 6];
+      await A.page.mouse.move(...at(Number(seq[0]))); await A.page.mouse.down(); for (const c of seq.slice(1)) await A.page.mouse.move(...at(Number(c)), { steps: 8 });
+      if (draw.shot) { await A.page.screenshot({ path: path.join(OUT, draw.shot) }); draw.shot = ''; }
+      await A.page.mouse.up(); await sleep(150);
+    };
+    const is = v => ev(A, v => window.__sharik.lock.check(v), v);
+    await A.page.click('#lockset-on'); await A.page.click('#locknewkind-pattern');
+    await draw('#lockpatnew', '012'); check('three dots are too few', !(await L()).on && (await A.page.textContent('#lockset .lockmsg')).length > 3);
+    await draw('#lockpatnew', '01258'); await draw('#lockpatnew', '01254'); check('two different ones: refused, from the start again', !(await L()).on && (await A.page.textContent('#lockset .lockmsg')).length > 3);
+    draw.shot = 'pattern-set.png'; await draw('#lockpatnew', '01258'); await draw('#lockpatnew', '01258');
+    check('the same twice: on', await waitFor(async () => (await L()).on) && await ev(A, () => window.__sharik.lock.rec.kind === 'pattern'));
+    check('the pattern itself is not kept', !(await ev(A, async () => JSON.stringify(await window.__sharik.S.kv.get('lock')))).includes('01258'));
+    await A.page.click('.dialog header .iconbtn:last-of-type'); await ev(A, () => window.__sharik.lockNow());
+    check('locked: the pad, no password field', !!(await A.page.$('#lock .pattern')) && !(await A.page.$('#lock input')));
+    await draw('#lockpw', '01'); check('a slip of the finger is not counted as a try', (await L()).n === 0);
+    draw.shot = 'pattern-lock.png'; await draw('#lockpw', '0367'); check('a wrong one does not open', await waitFor(async () => (await L()).n === 1) && (await L()).locked);
+    await draw('#lockpw', '01258'); check('the right one opens', await waitFor(async () => !(await L()).locked));
+    await ev(A, () => window.__sharik.lockNow()); await sleep(200); await A.page.focus('#lockpw'); for (const k of '12369') await A.page.keyboard.press(k); await A.page.keyboard.press('Enter');
+    check('and with the keys 1 to 9', await waitFor(async () => !(await L()).locked));
+    await A.page.click('.bar .chip:last-of-type'); check('the settings ask for the pattern', await A.page.isVisible('#lock[data-kind=gate] .pattern')); await draw('#lockpw', '01258');
+    await A.page.click('[data-sec=privacy]'); await A.page.click('#lockchange'); await draw('#lockold', '0367'); await sleep(900); check('changing it needs the old one', !!(await A.page.$('#lockold')) && !(await A.page.$('#lockpatnew')));
+    await draw('#lockold', '01258'); await A.page.waitForSelector('#lockpatnew'); await draw('#lockpatnew', '0268'); await draw('#lockpatnew', '0268');      // 0→2 passes over 1, 2→6 over 4, 6→8 over 7
+    check('changed; a dot passed over is taken too', await waitFor(async () => await is('0124678') === 'ok'));
+    await ev(A, async () => { const n = window.__sharik.native; window.__bio = 'ok'; n.bio = { state: async () => 'ok', enable: async () => 'ok', ask: async () => window.__bio, forget() { window.__forgot = 2; } }; await window.__sharik.lock.option('bio', true); window.__bio = 'cancel'; window.__sharik.lockNow(); }); await sleep(300);
+    await ev(A, () => { window.__bio = 'ok'; }); await A.page.click('#lockforgot'); await A.page.waitForSelector('#lockpat1'); await A.page.screenshot({ path: path.join(OUT, 'pattern-reset.png') });
+    await draw('#lockpat1', '0147'); await draw('#lockpat1', '0147');
+    check('forgotten: the fingerprint, then a new pattern', await waitFor(async () => !(await L()).locked) && await is('0124678') === 'wrong' && await is('0147') === 'ok');
+    await ev(A, () => { window.__bio = 'cancel'; window.__sharik.lockNow(); }); await sleep(300); await ev(A, () => { window.__bio = 'ok'; }); await A.page.click('#lockforgot'); await A.page.click('#lockkind-pw');
+    await A.page.fill('#lockpw1', 'كلمة-8642'); await A.page.fill('#lockpw2', 'كلمة-8642'); await A.page.click('#locknewgo');
+    check('or a password in its place', await waitFor(async () => !(await L()).locked) && await ev(A, () => window.__sharik.lock.rec.kind === 'pw') && await is('كلمة-8642') === 'ok');
+    await ev(A, async () => { await window.__sharik.lock.set('0147', 'pattern'); window.__sharik.native.bio = null; window.__sharik.lock.option('after', 5); window.__sharik.lockNow(); });
+    for (let i = 0; i < 5; i++) { await draw('#lockpw', '0367'); await waitFor(async () => (await L()).n === i + 1); await sleep(700); }
+    check('five wrong ones: it must wait, the pad does not take a drawing', (await ev(A, () => window.__sharik.lock.wait())) > 30 && await A.page.isVisible('#lockpw.off') && await is('0147') === 'wait');
   } catch (e) { console.log('ERR', e.stack); fails++; }
   finally { for (const d of [A, B]) await d.app.evaluate(({ app }) => app.exit(0)).catch(() => {}); await sleep(300); try { fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 }); } catch (e) {} }
   console.log(fails ? `\n${fails} FAILED` : '\nALL OK'); process.exit(fails ? 1 : 0);

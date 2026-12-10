@@ -5,7 +5,10 @@
 const base = require('./package.json').build;
 module.exports = {
   ...base,
-  extraMetadata: { sharikEdition: 'global' },
+  extraMetadata: { sharikEdition: 'global', description: 'شارك — GT-SHARIK, Global edition: family messenger and file sharing on the local network and over the internet' },
+  linux: { ...base.linux, synopsis: 'شارك — family messenger, at home and over the internet',
+    desktop: { entry: { ...base.linux.desktop.entry, Comment: 'Sharik (GT-SHARIK): messages, calls and files, at home and over the internet',
+      'Comment[ar]': 'شارك (GT-SHARIK): رسائل ومكالمات وملفات، في البيت وعبر الإنترنت' } } },
   files: [...base.files.filter(f => !f.includes('@number0')), 'iroh.js',
     '!node_modules/@number0/iroh/{src,test,build.rs,Cargo.toml,*.ts,tsconfig.json,typedoc.json}',
     '!node_modules/@number0/iroh-*-musl/**'],

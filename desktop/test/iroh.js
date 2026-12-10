@@ -92,6 +92,9 @@ const SET = '#me > button:first-child';
     // the buttons of a video call hide by themselves: the mouse brings them back
     const stir = async d => { await d.page.mouse.move(200, 200); await d.page.mouse.move(260, 240); await d.page.waitForSelector('#callcam', { state: 'visible', timeout: 5000 }); };
     const settings = async (d, key) => { await d.page.click(SET); await d.page.click(`.tile[data-sec="${key}"]`); };
+    await settings(A, 'about'); const about = await A.page.textContent('#modals');
+    check('the About page speaks of the global edition, not of “no internet”', about.includes('النسخة الشاملة') && about.includes('عن بعد عبر الإنترنت') && !about.includes('ولا إنترنت'), about);
+    await A.page.screenshot({ path: path.join(OUT, 'about-global.png') }); await A.page.evaluate(() => window.__sharikBack() && window.__sharikBack());
     await settings(A, 'remote'); await A.page.waitForSelector('#iron');
     check('off at first: no key shown', !(await A.page.$('#irkey')) && !(await S(A, () => window.__sharik.core.iroh)));
     await A.page.click('#iron'); await A.page.waitForSelector('#irkey');

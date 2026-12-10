@@ -61,12 +61,12 @@ function setAutostart(on) {
   const q = s => '"' + String(s).replace(/(["`$\\])/g, '\\$1') + '"';
   const exec = process.env.APPIMAGE ? q(process.env.APPIMAGE) : app.isPackaged ? q(process.execPath) : q(process.execPath) + ' ' + q(app.getAppPath());
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, ['[Desktop Entry]', 'Type=Application', 'Name=Sharik — GT-SHARIK', 'Name[ar]=شارك', 'Comment=Family messenger for the home network',
+  fs.writeFileSync(f, ['[Desktop Entry]', 'Type=Application', 'Name=Sharik — GT-SHARIK', 'Name[ar]=شارك', 'Comment=Family messenger: messages, calls and files',
     `Exec=${exec} --hidden`, 'Icon=gt-sharik', 'Terminal=false', 'X-GNOME-Autostart-enabled=true', ''].join('\n'), { mode: 0o644 });
 }
 
 // ------------------------------------------------------------------ tray: Sharik keeps running when its window is closed
-const TRAY_TEXT = { ar: { open: 'فتح شارك', quit: 'إنهاء', tip: 'شارك — يعمل على شبكة البيت' }, en: { open: 'Open Sharik', quit: 'Quit', tip: 'Sharik — running on the home network' } };
+const TRAY_TEXT = { ar: { open: 'فتح شارك', quit: 'إنهاء', tip: 'شارك — يعمل في الخلفية' }, en: { open: 'Open Sharik', quit: 'Quit', tip: 'Sharik — running in the background' } };
 function showWindow() { if (!win) createWindow(); if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 // the tray icon: a click opens the window, or puts it away when it is already in front
 function toggleWindow() {
@@ -85,9 +85,30 @@ const SESSION_ASKS = [
   ['user', 'org.xfce.SessionManager', '/org/xfce/SessionManager', 'org.xfce.Session.Manager', 'GetState', /\b(u|uint32) [34]\b/],
   ['system', 'org.freedesktop.login1', '/org/freedesktop/login1', 'org.freedesktop.login1.Manager', 'PreparingForShutdown', /\btrue\b/, 'property'],
 ];
+const run = (cmd, args, ms = 1500) => new Promise(resolve => execFile(cmd, args, { timeout: ms, env: { ...process.env, LC_ALL: 'C' } }, (err, out) => resolve({ missing: !!err && err.code === 'ENOENT', out: err ? '' : String(out) })));
+/**
+ * Is there anything on this desktop to show notifications? Electron waits for its answer with the whole app standing
+ * still, so on a desktop without one (a bare Sway, i3…) every message froze Sharik. Asked from outside instead: is it
+ * there, or can it be started (and then it is started first). Not known (no tool to ask with): taken as there.
+ */
+const NOTIFY = 'org.freedesktop.Notifications', BUS = ['org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus'];
+let notifySeen = { at: 0, ok: null };
+async function canNotify() {
+  if (process.platform !== 'linux') return true;
+  if (notifySeen.ok && Date.now() - notifySeen.at < (notifySeen.ok.known ? 60000 : 0)) return notifySeen.ok.yes;
+  const ask = async (member, sig, args, ms) => {
+    let r = await run('busctl', ['--user', '--timeout=' + Math.ceil(ms / 1000), 'call', ...BUS, member, sig, ...args], ms + 500);
+    if (r.missing) r = await run('dbus-send', ['--session', '--print-reply', '--reply-timeout=' + ms, '--dest=' + BUS[0], BUS[1], BUS[2] + '.' + member, ...args.map((a, i) => (sig[i] === 's' ? 'string:' : 'uint32:') + a)], ms + 500);
+    return r;
+  };
+  const there = async () => { const r = await ask('NameHasOwner', 's', [NOTIFY], 1000); return r.missing || !r.out ? null : /\btrue\b/.test(r.out); };
+  let yes = await there();
+  if (yes === false) { await ask('StartServiceByName', 'su', [NOTIFY, '0'], 5000); yes = await there(); }
+  notifySeen = { at: Date.now(), ok: { known: yes !== null, yes: yes !== false } };
+  return yes !== false;
+}
 function sessionEnding() {
   if (process.platform !== 'linux') return Promise.resolve(false);
-  const run = (cmd, args) => new Promise(resolve => execFile(cmd, args, { timeout: 1500, env: { ...process.env, LC_ALL: 'C' } }, (err, out) => resolve({ missing: !!err && err.code === 'ENOENT', out: err ? '' : String(out) })));
   const asks = SESSION_ASKS.map(async ([bus, dest, obj, iface, member, yes, prop]) => {
     let r = await run('busctl', ['--' + bus, '--auto-start=no', '--timeout=1', ...(prop ? ['get-property'] : ['call']), dest, obj, iface, member]);
     if (r.missing) {                                       // no systemd (Devuan, Void, Alpine…): D-Bus's own tool
@@ -226,11 +247,12 @@ function setupIpc() {
     if (!win) return;
     if (!win.isFocused()) {
       win.flashFrame(true);
-      if (Notification.isSupported()) {
+      canNotify().then(yes => {
+        if (!yes || !win || win.isDestroyed() || win.isFocused() || !Notification.isSupported()) return;
         const n = new Notification({ title: String(title).slice(0, 80), body: String(body).slice(0, 200), icon: ICON, silent: false });
-        n.on('click', () => { win.show(); win.focus(); });
+        n.on('click', () => { if (win) { win.show(); win.focus(); } });
         n.show();
-      }
+      });
     }
   });
   const updater = new Updater(app, EDITION);

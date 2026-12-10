@@ -10,6 +10,7 @@ import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, sh
 import { icon } from './icons.js';
 import { NetState, describe } from './net-state.js';
 import { AppLock, MIN as LOCK_MIN, AFTER as LOCK_AFTER } from './lock.js';
+import { patternPad, isPattern, DOTS } from './pattern.js';
 import * as sounds from './sounds.js';
 import { avatarUrl, builtin, AVATAR_COUNT, photoFromFile } from './avatars.js';
 
@@ -199,11 +200,11 @@ function onboarding() {
   } }, t('start'));
   clear($('#root')).append(h('div', { class: 'onboard' }, h('div', { class: 'card' },
     h('img', { class: 'logo', src: 'logo.png', alt: '' }),
-    h('h1', { text: t('welcomeTitle') }), h('p', { text: t('welcomeText') }),
+    h('h1', { text: t('welcomeTitle') }), h('p', { text: te('welcomeText') }),
     h('label', { class: 'field' }, h('span', { text: t('yourName') }), name),
     h('div', { class: 'field' }, h('span', { text: t('pickAvatar') }), grid),
     h('div', { class: 'section' }, go),
-    h('p', { class: 'lockline' }, icon('lock'), t('privacyText')),
+    h('p', { class: 'lockline' }, icon('lock'), te('privacyText')),
   )));
   name.addEventListener('keydown', e => { if (e.key === 'Enter') go.click(); });
   name.focus();
@@ -279,6 +280,11 @@ function renderMe() {
   paintNet();
 }
 
+/** A text that differs for a pattern. */
+const tl = k => lock.pattern ? k + 'P' : k;
+/** A text that differs by edition: the global one also reaches over the internet. */
+const te = k => t(core.info.edition === 'global' ? k + 'G' : k);
+
 // ------------------------------------------------------------------ the app's lock (lock.js)
 const markRead = id => { if (!lock.locked) core.markRead(id); };       // nobody read what is behind the lock
 /** fn now, or once the password is given. call: answering a call, which the person may allow without it. */
@@ -288,7 +294,8 @@ function unlocked(fn, call) {
 }
 /** fn once the person has shown again who they are: the settings are not for whoever finds the app open. */
 function confirmMe(fn) { if (!lock.on) { fn(); return; } ui.gate = fn; drawLock(); }
-function lockCancel() { ui.lockAsk = null; ui.gate = null; drawLock(); }
+function resetEnd() { ui.reset = 0; drawLock(true); }
+function lockCancel() { if (ui.reset) { resetEnd(); return; } ui.lockAsk = null; ui.gate = null; drawLock(); }
 /** A password field that can be looked at before it is used. */
 function pwField(id, label, auto = 'new-password') {
   const inp = h('input', { type: 'password', id, maxlength: 200, autocomplete: auto, placeholder: label, 'aria-label': label });
@@ -300,71 +307,155 @@ function pwField(id, label, auto = 'new-password') {
 }
 function lockNow() {
   if (!lock.on || lock.locked) return;
-  lock.locked = true; ui.leftAt = 0; ui.lockAsk = null; ui.gate = null; ui.setPass = false;
+  lock.locked = true; ui.leftAt = 0; ui.lockAsk = null; ui.gate = null; ui.reset = 0; ui.setPass = false;
   // a call made small would be out of reach behind the lock: it takes the screen again, to be heard and ended
   if (ui.callMin) { ui.callMin = false; if (calls.call) calls._state(); else if (gcalls.call) renderGroupCall(gcalls._last); }
   drawLock();
 }
 /** The lock's screen: over everything but a call's own screen (a call can always be declined or ended). */
-function drawLock() {
-  const old = $('#lock'), on = lock.locked || !!ui.gate, kind = lock.locked ? 'lock' : 'gate', ask = !!(ui.lockAsk || ui.gate);
+function drawLock(quiet) {
+  const old = $('#lock'), on = lock.locked || !!ui.gate, kind = ui.reset ? 'reset' : lock.locked ? 'lock' : 'gate', ask = !!(ui.lockAsk || ui.gate);
   document.body.classList.toggle('locked', on);
   for (const s of ['#root', '#modals', '#game', '#gchatpane']) { const e = $(s); if (e) e.inert = on; }
   if (!on) { if (old) old.remove(); return; }
+  if (kind === 'reset') { if (!old || old.dataset.kind !== kind) { if (old) old.remove(); document.body.append(resetScreen()); } return; }
   if (old && old.dataset.kind === kind) { old.classList.toggle('front', ask); $('#lockcancel').classList.toggle('hidden', !ask); $('#lockpw').focus(); if (ui.lockAsk) bioAsk(); return; }
   if (old) old.remove();
-  const f = pwField('lockpw', t('lockPw'), 'off'), pw = f.inp;
   const msg = h('p', { class: 'lockmsg', id: 'lockmsg', role: 'alert' });
-  const go = h('button', { class: 'btn primary wide', id: 'lockgo', type: 'submit' }, icon('lock'), t('lockOpen'));
+  const submit = async v => {
+    if (ui.lockBusy || !v) return;
+    ui.lockBusy = true; tick();
+    const r = await lock.check(v).catch(() => 'wrong');
+    ui.lockBusy = false;
+    if (r !== 'ok') { tick(); if (r === 'wrong') msg.textContent = t(tl('lockWrong')); if (pad) { pad.clear(); pad.focus(); } else pw.focus(); return; }
+    lockOpened(true);
+  };
+  // a pattern too short to be one is a slip of the finger, not a try
+  const pad = lock.pattern ? patternPad(h, 'lockpw', t('lockPat'), v => { if (v.length < DOTS) { pad.clear(); msg.textContent = t('lockPatShort', DOTS); return; } submit(v); }) : null;
+  const f = pad ? null : pwField('lockpw', t('lockPw'), 'off'), pw = pad ? pad.el : f.inp;
+  const go = pad ? null : h('button', { class: 'btn primary wide', id: 'lockgo', type: 'submit' }, icon('lock'), t('lockOpen'));
   const tick = () => {
-    if (!go.isConnected) { clearInterval(timer); return; }
-    const w = ui.lockBusy ? 0 : lock.wait(); go.disabled = w > 0 || !!ui.lockBusy;
+    if (!msg.isConnected) { clearInterval(timer); return; }
+    const w = ui.lockBusy ? 0 : lock.wait(), no = w > 0 || !!ui.lockBusy; if (pad) pad.disable(no); else go.disabled = no;
     if (w > 0) msg.textContent = t('lockWait', duration(w)); else if (msg.dataset.wait) msg.textContent = '';
     msg.dataset.wait = w > 0 ? '1' : '';
   };
   const timer = setInterval(tick, 500);
-  const box = h('form', { class: 'lockbox', onsubmit: async e => {
-    e.preventDefault();
-    if (ui.lockBusy || !pw.value) return;
-    ui.lockBusy = true; tick();
-    const v = pw.value; pw.value = ''; f.hide();
-    const r = await lock.check(v).catch(() => 'wrong');
-    ui.lockBusy = false;
-    if (r !== 'ok') { tick(); if (r === 'wrong') msg.textContent = t('lockWrong'); pw.focus(); return; }
-    lockOpened();
-  } }, h('img', { src: 'logo.png', alt: '' }), h('b', { text: t(kind === 'gate' ? 'lockGate' : 'lockTitle') }), f.box, msg, go,
-    lock.rec.bio && native.bio ? h('button', { class: 'btn wide', id: 'lockbio', type: 'button', onclick: () => bioAsk() }, t('lockBioUse')) : null,
+  const box = h('form', { class: 'lockbox', onsubmit: e => { e.preventDefault(); if (pad || ui.lockBusy) return; const v = pw.value; pw.value = ''; f.hide(); submit(v); } },
+    h('img', { src: 'logo.png', alt: '' }), h('b', { text: t(kind === 'gate' ? tl('lockGate') : 'lockTitle') }), pad ? pad.el : f.box, msg, go,
+    lock.rec.bio && native.bio ? h('button', { class: 'btn wide', id: 'lockbio', type: 'button', onclick: () => bioAsk() }, icon('finger'), t('lockBioUse')) : null,
+    lock.rec.bio && native.bio ? h('button', { class: 'lockforgot', id: 'lockforgot', type: 'button', onclick: () => bioAsk(true) }, t(tl('lockForgot'))) : null,
     h('button', { class: 'btn wide ghost' + (ask ? '' : ' hidden'), id: 'lockcancel', type: 'button', onclick: lockCancel }, t('cancel')));
-  document.body.append(h('div', { class: 'lockscreen' + (ask ? ' front' : ''), id: 'lock', 'data-kind': kind, role: 'dialog', 'aria-modal': 'true', 'aria-label': t(kind === 'gate' ? 'lockGate' : 'lockTitle') }, box));
-  tick(); if (!(lock.rec.bio && native.bio)) pw.focus();
-  bioAsk();
+  document.body.append(h('div', { class: 'lockscreen' + (ask ? ' front' : ''), id: 'lock', 'data-kind': kind, role: 'dialog', 'aria-modal': 'true', 'aria-label': t(kind === 'gate' ? tl('lockGate') : 'lockTitle') }, box));
+  tick(); if (quiet || !(lock.rec.bio && native.bio)) pw.focus();
+  if (!quiet) bioAsk();
 }
+/**
+ * A new password or a new pattern, given twice. old: the password there is now is asked in the same form.
+ * save(value, kind) once both are the same; what it answers, if anything, is said in the form.
+ */
+function newSecret(ids, kind, old, save) {
+  const box = h('div', { class: 'newsecret' }), msg = h('p', { class: 'lockmsg', role: 'alert' });
+  const say = x => { msg.textContent = x || ''; };
+  const draw = k => {
+    say('');
+    const pick = (v, ic, label) => h('button', { class: 'btn' + (k === v ? ' primary' : ''), type: 'button', id: ids.kind + '-' + v, 'aria-pressed': String(k === v), onclick: () => { if (k !== v) draw(v); } }, icon(ic), t(label));
+    clear(box).append(h('div', { class: 'seg lockkind' }, pick('pw', 'lock', 'lockPw'), pick('pattern', 'pattern', 'lockPat')));
+    const fo = old && pwField(ids.old, t('lockOld'));
+    const checkOld = async () => { const r = await lock.check(fo.inp.value); if (r === 'ok') return true; fo.inp.value = ''; say(t(r === 'wait' ? 'lockWaitShort' : 'lockWrong')); return false; };
+    if (k === 'pw') {
+      const a = pwField(ids.a, t(lock.on ? 'lockNew' : 'lockPw')), b = pwField(ids.b, t('lockAgain'));
+      box.append(h('form', { class: 'lockform', onsubmit: async e => {
+        e.preventDefault(); if (ui.lockBusy) return;
+        const v = a.inp.value;
+        if (v.length < LOCK_MIN) { say(t('lockShort', LOCK_MIN)); return; }
+        if (v !== b.inp.value) { say(t('lockDiffer')); return; }
+        ui.lockBusy = true;
+        try { if (fo && !(await checkOld())) return; say(await save(v, 'pw')); } finally { ui.lockBusy = false; }
+      } }, fo && fo.box, a.box, b.box, msg, h('button', { class: 'btn primary', id: ids.go, type: 'submit' }, icon('lock'), t('save'))));
+      setTimeout(() => (fo || a).inp.focus(), 0); return;
+    }
+    if (fo) {       // the password first, then the drawing
+      box.append(h('form', { class: 'lockform', onsubmit: async e => {
+        e.preventDefault(); if (ui.lockBusy) return; ui.lockBusy = true;
+        try { if (await checkOld()) { old = false; draw('pattern'); } } finally { ui.lockBusy = false; }
+      } }, fo.box, msg, h('button', { class: 'btn primary', id: ids.go, type: 'submit' }, t('next'))));
+      setTimeout(() => fo.inp.focus(), 0); return;
+    }
+    let first = '';
+    const step = h('p', { class: 'lockstep', text: t('lockPatNew', DOTS) });
+    const pad = patternPad(h, ids.pad, t('lockPat'), async v => {
+      if (ui.lockBusy) return;
+      if (!first) {
+        if (!isPattern(v)) { pad.clear(); say(t('lockPatShort', DOTS)); return; }
+        first = v; pad.clear(); say(''); step.textContent = t('lockPatAgain'); return;
+      }
+      if (v !== first) { first = ''; pad.clear(); say(t('lockPatDiffer')); step.textContent = t('lockPatNew', DOTS); return; }
+      ui.lockBusy = true;
+      try { say(await save(v, 'pattern')); } finally { ui.lockBusy = false; }
+    });
+    box.append(step, pad.el, msg); setTimeout(pad.focus, 0);
+  };
+  draw(kind); return box;
+}
+/** Forgotten, and the fingerprint given instead: a new password or pattern. It is not kept open for whoever comes next. */
+function resetScreen() {
+  return h('div', { class: 'lockscreen front', id: 'lock', 'data-kind': 'reset', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('lockResetTitle') }, h('div', { class: 'lockbox' },
+    h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('lockResetTitle') }),
+    newSecret({ kind: 'lockkind', a: 'lockpw1', b: 'lockpw2', go: 'locknewgo', pad: 'lockpat1' }, lock.pattern ? 'pattern' : 'pw', false, async (v, kind) => {
+      if (!resetOpen()) return '';
+      await lock.set(v, kind);
+      ui.reset = 0; toast(t('lockChanged')); lockOpened(); return '';
+    }),
+    h('button', { class: 'btn wide ghost', id: 'lockcancel', type: 'button', onclick: lockCancel }, t('cancel'))));
+}
+/** The new password may be given for two minutes after the fingerprint. */
+function resetOpen() { if (ui.reset && Math.abs(Date.now() - ui.reset) < 120000) return true; if (ui.reset) resetEnd(); return false; }
 /** Whoever is here has shown who they are: what they were about to do goes on. */
-function lockOpened() {
-  const fn = lock.locked ? ui.lockAsk : ui.gate;
+/** byHand: the password or the pattern was given, so a phone with a fingerprint may be told of the easier way. */
+function lockOpened(byHand) {
+  const fn = lock.locked ? ui.lockAsk : ui.gate, tip = byHand && lock.locked && !fn;
   lock.locked = false; ui.used = Date.now(); ui.leftAt = 0; ui.lockAsk = null; ui.gate = null;
   drawLock();
   if (fn) fn();
   if (ui.chat && document.hasFocus()) markRead(ui.chat);
+  if (tip) bioTip();
+}
+/** Turns the fingerprint on: → true when it is. */
+async function bioEnable() {
+  const r = await native.bio.enable(t('brand'), t('lockBioTitle'), t('cancel')).catch(() => 'no');
+  if (r === 'ok' && lock.on) { await lock.option('bio', true); toast(t('lockBioOn')); return true; }
+  if (r !== 'cancel') toast(t('lockBioNo'));
+  return false;
+}
+/** Said once: with the fingerprint Sharik opens faster, and a forgotten password or pattern can be replaced. */
+async function bioTip() {
+  if (!native.bio || lock.rec.bio || lock.rec.tip || (await native.bio.state().catch(() => 'no')) !== 'ok') return;
+  if (!lock.on || lock.locked || ui.dialog || calls.call || gcalls.call || document.hidden) return;
+  await lock.option('tip', true);
+  dialog('biotip', t('lockBio'), h('p', { text: t('lockBioTip') }), [h('button', { class: 'btn', id: 'biolater', onclick: closeDialog }, t('lockBioLater')),
+    h('button', { class: 'btn primary', id: 'biogo', onclick: async () => { closeDialog(); if (lock.on && !lock.locked) await bioEnable(); } }, icon('finger'), t('lockBioAdd'))]);
 }
 /** The phone's own fingerprint question, where the person turned it on; the password always remains. */
-async function bioAsk() {
-  if (!lock.rec || !lock.rec.bio || !native.bio || ui.bioBusy || document.hidden || !$('#lock')) return;
+async function bioAsk(forgot) {
+  if (!lock.rec || !lock.rec.bio || !native.bio || ui.bioBusy || document.hidden || ui.reset || !$('#lock')) return;
   ui.bioBusy = true;
-  const r = await native.bio.ask(t('brand'), t(lock.locked ? 'lockTitle' : 'lockGate'), t('lockBioPw')).catch(() => 'no');
+  const r = await native.bio.ask(t('brand'), t(forgot === true ? 'lockForgotBio' : lock.locked ? 'lockTitle' : tl('lockGate')), t(forgot === true ? 'cancel' : tl('lockBioPw'))).catch(() => 'no');
   ui.bioBusy = false;
   if (!$('#lock')) return;
+  if (r === 'ok' && forgot === true) { ui.reset = Date.now(); drawLock(); return; }
   if (r === 'ok') { await lock.passed(); lockOpened(); return; }
   // a fingerprint added to the phone since: the password has to be given once more, and the choice made again
-  if (r === 'changed') { await lock.option('bio', false); const b = $('#lockbio'); if (b) b.remove(); $('#lockmsg').textContent = t('lockBioChanged'); }
+  if (r === 'changed') { await lock.option('bio', false); for (const q of ['#lockbio', '#lockforgot']) { const b = $(q); if (b) b.remove(); } $('#lockmsg').textContent = t(tl('lockBioChanged')); }
   $('#lockpw').focus();
 }
 /** Locked at the start, and again after the chosen time out of the app (or five minutes untouched in front of it). */
 function initLock() {
   const secret = () => { if (native.secret) native.secret(lock.on); };       // the picture of the app among the recent ones
   secret(); ui.lockSecret = secret; ui.used = Date.now();
-  const out = () => { if (!lock.on || lock.locked) return; if (lock.rec.after === 0) lockNow(); else if (!ui.leftAt) ui.leftAt = Date.now(); };
+  const out = () => { if (ui.reset) resetEnd(); if (!lock.on || lock.locked) return; if (lock.rec.after === 0) lockNow(); else if (!ui.leftAt) ui.leftAt = Date.now(); };
   const due = () => {
+    if (ui.reset) resetOpen();
     if (!lock.on || lock.locked) return;
     const now = Date.now(), after = lock.rec.after * 60000;
     if (ui.leftAt && (now - ui.leftAt >= after || now < ui.leftAt)) { lockNow(); return; }
@@ -388,48 +479,67 @@ function initLock() {
 }
 function lockSection() {
   const box = h('div', { class: 'section', id: 'lockset' });
-  const said = r => toast(t(r === 'wait' ? 'lockWaitShort' : 'lockWrong'));
+  const said = r => toast(t(r === 'wait' ? 'lockWaitShort' : tl('lockWrong')));
+  const back = () => h('button', { class: 'btn', id: 'lockback', type: 'button', onclick: () => draw() }, t('cancel'));
+  // forgotten: the fingerprint in place of what there is now
+  const forgot = () => !(lock.rec.bio && native.bio) ? null : h('button', { class: 'lockforgot', id: 'lockforgot2', type: 'button', onclick: async () => {
+    const r = await native.bio.ask(t('brand'), t('lockForgotBio'), t('cancel')).catch(() => 'no');
+    if (!box.isConnected || lock.locked) return;
+    if (r === 'ok') { draw('new'); return; }
+    if (r === 'changed') { await lock.option('bio', false); toast(t(tl('lockBioChanged'))); draw('change'); }
+  } }, t(tl('lockForgot')));
+  /** The pattern there is now, then fn. */
+  const oldPattern = fn => {
+    const pad = patternPad(h, 'lockold', t('lockOldP'), async v => {
+      if (ui.lockBusy) return;
+      if (v.length < DOTS) { pad.clear(); return; }
+      ui.lockBusy = true; const r = await lock.check(v).finally(() => { ui.lockBusy = false; }); pad.clear();
+      if (r !== 'ok') { said(r); return; }
+      fn();
+    });
+    setTimeout(pad.focus, 0);
+    return [h('p', { class: 'lockstep', text: t('lockOldP') }), pad.el];
+  };
+  const turnOff = async () => { await lock.off(); if (native.bio) native.bio.forget(); ui.lockSecret(); refreshBar(); draw(); };
   const draw = (mode = '') => {
     clear(box).append(h('b', { text: t('lockTitleSet') }), h('p', { class: 'hint', text: t('lockHint') }));
-    if (mode === 'set' || mode === 'change') {
-      const fo = mode === 'change' ? pwField('lockold', t('lockOld')) : null, fa = pwField('locknew', t(mode === 'change' ? 'lockNew' : 'lockPw')), fb = pwField('lockagain', t('lockAgain')), old = fo && fo.inp, a = fa.inp, b = fb.inp;
-      box.append(h('form', { class: 'lockform', onsubmit: async e => {
-        e.preventDefault();
-        if (a.value.length < LOCK_MIN) { toast(t('lockShort', LOCK_MIN)); return; }
-        if (a.value !== b.value) { toast(t('lockDiffer')); return; }
-        if (old) { const r = await lock.check(old.value); if (r !== 'ok') { old.value = ''; said(r); return; } }
-        await lock.set(a.value); ui.lockSecret(); ui.used = Date.now();
-        toast(t('lockSaved')); refreshBar(); draw();
-      } }, fo && fo.box, fa.box, fb.box, h('p', { class: 'hint', text: t('lockForget') }), h('button', { class: 'btn primary', id: 'locksave', type: 'submit' }, icon('lock'), t('save')), h('button', { class: 'btn', type: 'button', onclick: () => draw() }, t('cancel'))));
-      (old || a).focus(); return;
+    if (mode === 'change' && lock.pattern) { box.append(...oldPattern(() => draw('new')), forgot() || '', back()); return; }
+    if (mode === 'set' || mode === 'change' || mode === 'new') {
+      const first = !lock.on;
+      box.append(newSecret({ kind: 'locknewkind', old: 'lockold', a: 'locknew', b: 'lockagain', go: 'locksave', pad: 'lockpatnew' }, lock.pattern ? 'pattern' : 'pw', mode === 'change', async (v, kind) => {
+        await lock.set(v, kind); ui.lockSecret(); ui.used = Date.now();
+        toast(t(first ? 'lockSaved' : 'lockChanged')); refreshBar(); draw(); return '';
+      }), (mode === 'change' && forgot()) || '', h('p', { class: 'hint', text: t(native.bio ? 'lockForgetBio' : 'lockForget') }), back());
+      return;
     }
     if (mode === 'off') {
+      if (lock.pattern) { box.append(...oldPattern(turnOff), back()); return; }
       const fo = pwField('lockold', t('lockOld')), old = fo.inp;
       box.append(h('form', { class: 'lockform', onsubmit: async e => {
         e.preventDefault();
         const r = await lock.check(old.value); old.value = '';
         if (r !== 'ok') { said(r); return; }
-        await lock.off(); if (native.bio) native.bio.forget(); ui.lockSecret(); refreshBar(); draw();
-      } }, fo.box, h('button', { class: 'btn danger', id: 'lockoffgo', type: 'submit' }, t('lockOff')), h('button', { class: 'btn', type: 'button', onclick: () => draw() }, t('cancel'))));
+        await turnOff();
+      } }, fo.box, h('button', { class: 'btn danger', id: 'lockoffgo', type: 'submit' }, t('lockOff')), back()));
       old.focus(); return;
     }
-    if (!lock.on) { box.append(h('button', { class: 'btn primary wide', id: 'lockset-on', onclick: () => draw('set') }, icon('lock'), t('lockOn'))); return; }
-    // the fingerprint instead of typing: only on a phone that has one set up
+    // the fingerprint: always said on a phone, with the reason when it cannot be used
     const bio = h('div', { id: 'lockbiorow' });
-    if (native.bio) native.bio.state().then(st => {
-      if (st === 'no') return;
-      const sw = h('input', { type: 'checkbox', id: 'lockbioon', checked: lock.rec && lock.rec.bio, disabled: st !== 'ok', onchange: async e => {
-        if (!e.target.checked) { await lock.option('bio', false); native.bio.forget(); return; }
+    if (native.bio) native.bio.state().catch(() => 'no').then(st => {
+      const why = { none: 'lockBioNone', weak: 'lockBioWeak', no: 'lockBioNever' }[st];
+      if (!lock.on) { bio.append(h('p', { class: 'hint' }, icon('finger'), t(why || 'lockBioBefore'))); return; }
+      const sw = h('input', { type: 'checkbox', id: 'lockbioon', checked: lock.rec.bio, disabled: st !== 'ok' && !lock.rec.bio, onchange: async e => {
+        if (!e.target.checked) { await lock.option('bio', false); native.bio.forget(); draw(); return; }
         e.target.checked = false; e.target.disabled = true;
-        const r = await native.bio.enable(t('brand'), t('lockBioTitle'), t('cancel')).catch(() => 'no');
-        e.target.disabled = false;
-        if (r === 'ok') { await lock.option('bio', true); e.target.checked = true; } else if (r !== 'cancel') toast(t('lockBioNo'));
+        await bioEnable(); draw();
       } });
-      bio.append(h('label', { class: 'pick wide' }, sw, h('span', {}, h('b', { text: t('lockBio') }), h('small', { text: t(st === 'ok' ? 'lockBioHint' : 'lockBioNone') }))));
-    }).catch(() => {});
-    box.append(h('div', { class: 'field' }, h('span', { text: t('lockAfter') }), h('div', { class: 'seg', id: 'lockafter' }, LOCK_AFTER.map(n => h('button', { class: 'btn' + (lock.rec.after === n ? ' primary' : ''), type: 'button', 'data-after': String(n), 'aria-pressed': String(lock.rec.after === n), onclick: async () => { await lock.option('after', n); draw(); } }, t('lockAfterN', n))))),
+      if (st === 'ok' && !lock.rec.bio) bio.append(h('div', { class: 'lockadvice' }, h('p', {}, icon('finger'), h('span', { text: t('lockBioTip') })), h('button', { class: 'btn primary wide', id: 'lockbioadd', type: 'button', onclick: async e => { e.currentTarget.disabled = true; await bioEnable(); draw(); } }, t('lockBioAdd'))));
+      bio.append(h('label', { class: 'pick wide' }, sw, h('span', {}, h('b', { text: t('lockBio') }), h('small', { text: t(why || 'lockBioHint') }))));
+    });
+    if (!lock.on) { box.append(h('button', { class: 'btn primary wide', id: 'lockset-on', onclick: () => draw('set') }, icon('lock'), t('lockOn')), bio); return; }
+    box.append(bio, h('div', { class: 'field' }, h('span', { text: t('lockAfter') }), h('div', { class: 'seg', id: 'lockafter' }, LOCK_AFTER.map(n => h('button', { class: 'btn' + (lock.rec.after === n ? ' primary' : ''), type: 'button', 'data-after': String(n), 'aria-pressed': String(lock.rec.after === n), onclick: async () => { await lock.option('after', n); draw(); } }, t('lockAfterN', n))))),
       h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', id: 'lockcalls', checked: lock.rec.calls, onchange: e => lock.option('calls', e.target.checked) }), h('span', {}, h('b', { text: t('lockCalls') }), h('small', { text: t('lockCallsHint') }))),
-      bio, h('div', { class: 'seg' }, h('button', { class: 'btn', id: 'lockchange', onclick: () => draw('change') }, t('lockChange')), h('button', { class: 'btn danger', id: 'lockset-off', onclick: () => draw('off') }, t('lockOff'))));
+      h('div', { class: 'seg' }, h('button', { class: 'btn', id: 'lockchange', onclick: () => draw('change') }, t('lockChange')), h('button', { class: 'btn danger', id: 'lockset-off', onclick: () => draw('off') }, t('lockOff'))));
   };
   draw();
   return box;
@@ -523,7 +633,7 @@ async function updateTitle(items) {
 // ------------------------------------------------------------------ chat view
 function renderWelcome() {
   clear($('#main')).append(h('div', { class: 'welcome' },
-    h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('pickChat') }), h('p', { text: t('pickChatHint') }),
+    h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('pickChat') }), h('p', { text: te('pickChatHint') }),
     h('span', { class: 'lockline' }, icon('lock'), t(core.iroh ? 'e2eNet' : core.overlay ? 'e2eVpn' : 'e2e'))));
 }
 
@@ -546,7 +656,7 @@ function openChat(id) {
 
 // the phone's Back key: close a menu, dialog, photo or the open chat first (true = handled)
 window.__sharikBack = () => {
-  if (lock.locked) { if (ui.lockAsk) { lockCancel(); return true; } return false; }       // nothing behind the lock moves
+  if (lock.locked) { if (ui.lockAsk || ui.reset) { lockCancel(); return true; } return false; }       // nothing behind the lock moves
   if (ui.gate) { lockCancel(); return true; }
   if (closeTopLayer()) return true;
   if ($('#menu')) { closeMenu(); return true; }
@@ -1777,7 +1887,7 @@ const SECTION_BODY = {
     return [[
       h('div', { class: 'section' }, h('b', { text: t('myFingerprint') }), h('div', { class: 'fp', text: fp(core.myId) })),
       lockSection(),
-      h('p', { class: 'hint' }, icon('shield'), t('privacyText')),
+      h('p', { class: 'hint' }, icon('shield'), te('privacyText')),
     ]];
   },
 
@@ -1951,8 +2061,8 @@ const SECTION_BODY = {
   about() {
     return [[
       h('div', { class: 'about' }, h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('brand') + ' — GT-SHARIK' }), h('span', { text: 'v' + core.info.version + ' · ' + t(core.info.edition === 'global' ? 'editionGlobal' : 'editionLocal') })),
-      h('p', { class: 'hint' }, icon('shield'), t('privacyText')),
-      h('p', { class: 'hint', text: t('aboutText') }),
+      h('p', { class: 'hint' }, icon('shield'), te('privacyText')),
+      h('p', { class: 'hint', text: te('aboutText') }),
       h('div', { class: 'aboutlinks' },
         h('a', { class: 'btn', id: 'aboutsite', href: SITE, target: '_blank', rel: 'noopener noreferrer' }, icon('globe'), t('aboutSite')),
         h('a', { class: 'btn', id: 'aboutrepo', href: REPO, target: '_blank', rel: 'noopener noreferrer' }, icon('link'), t('aboutRepo'))),

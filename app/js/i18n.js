@@ -5,22 +5,22 @@ export const STR = {
     tipLang: 'تغيير اللغة', tipTheme: 'الوضع الداكن / الفاتح', tipSettings: 'الإعدادات والملف الشخصي',
     tipAdd: 'إضافة جهاز من الشبكة', tipGroup: 'مجموعة جديدة', search: 'ابحث في المحادثات',
     // first run
-    welcomeTitle: 'أهلاً بك في شارك', welcomeText: 'مراسلة عائلية آمنة على شبكة بيتك فقط: رسائل وملفات ومكالمات، بلا إنترنت وبلا حسابات.',
+    welcomeTitle: 'أهلاً بك في شارك', welcomeTextG: 'مراسلة عائلية آمنة: رسائل وملفات ومكالمات على شبكة بيتك، وعن بعد عبر الإنترنت إن فعّلته، بلا حسابات.', welcomeText: 'مراسلة عائلية آمنة على شبكة بيتك فقط: رسائل وملفات ومكالمات، بلا إنترنت وبلا حسابات.',
     yourName: 'اسمك', namePh: 'مثلاً: أمي، أحمد، حاسوب المكتب', pickAvatar: 'اختر صورتك', uploadPhoto: 'صورة من جهازك', start: 'ابدأ',
     // lists
     chats: 'المحادثات', noChats: 'لا محادثات بعد', noChatsHint: 'أضف أفراد عائلتك من الشبكة لتبدأ المراسلة.',
     addFirst: 'إضافة جهاز', nearbyBanner: n => n === 1 ? 'جهاز واحد قريب يمكنك إضافته' : `${n} أجهزة قريبة يمكنك إضافتها`,
     lockTitle: 'شارك مقفل', lockTitleSet: 'قفل التطبيق', lockPw: 'كلمة المرور', lockOpen: 'فتح', lockNow: 'اقفل الآن', lockWrong: 'كلمة المرور غير صحيحة', lockWait: s => `محاولات كثيرة. حاول بعد ${s}`, lockWaitShort: 'محاولات كثيرة، انتظر قليلاً',
-    lockHint: 'كلمة مرور تُطلب كلما فُتح «شارك» وعند كل دخول للإعدادات، فلا يرى أحد محادثاتك ولا يستعمله عنك. تصلك الرسائل والمكالمات وهو مقفل، والإشعار يذكر المرسل دون نص الرسالة.', lockOn: 'تفعيل القفل', lockGate: 'كلمة المرور لفتح الإعدادات', pwShow: 'إظهار كلمة المرور', pwHide: 'إخفاء كلمة المرور', lockBio: 'الفتح ببصمة الإصبع', lockBioHint: 'بدل كتابة كلمة المرور. تبقى كلمة المرور صالحة دائماً.', lockBioNone: 'أضف بصمة في إعدادات الهاتف أولاً.', lockBioTitle: 'ضع إصبعك لتفعيل الفتح بالبصمة', lockBioUse: 'استعمل البصمة', lockBioPw: 'كلمة المرور', lockBioNo: 'لم تُفعَّل البصمة', lockBioChanged: 'تغيّرت بصمات الهاتف. اكتب كلمة المرور، ثم فعّل البصمة من الإعدادات إن أردت.', lockOff: 'إيقاف القفل', lockChange: 'تغيير كلمة المرور',
-    lockOld: 'كلمة المرور الحالية', lockNew: 'كلمة المرور الجديدة', lockAgain: 'أعد كتابتها', lockShort: n => `${n} أحرف أو أرقام على الأقل`, lockDiffer: 'الكلمتان غير متطابقتين', lockSaved: 'القفل مفعّل', lockForget: 'احفظها جيداً: لا تُسترجع. إن نسيتها فلا حل إلا محو بيانات التطبيق من هذا الجهاز.',
-    lockAfter: 'يُقفل بعد مغادرته', lockAfterN: n => n === 0 ? 'فوراً' : n === 1 ? 'دقيقة' : n === 5 ? '5 دقائق' : '15 دقيقة', lockCalls: 'الرد على المكالمات دون كلمة المرور', lockCallsHint: 'تبقى المحادثات مقفلة أثناء المكالمة. الرفض متاح دائماً.',
+    lockHint: 'كلمة مرور أو نقش يُطلب كلما فُتح «شارك» وعند كل دخول للإعدادات، فلا يرى أحد محادثاتك ولا يستعمله عنك. تصلك الرسائل والمكالمات وهو مقفل، والإشعار يذكر المرسل دون نص الرسالة.', lockOn: 'تفعيل القفل', lockGate: 'كلمة المرور لفتح الإعدادات', lockGateP: 'ارسم النقش لفتح الإعدادات', next: 'متابعة', lockPat: 'نقش', lockPatNew: n => `ارسم نقشاً يصل ${n} نقاط على الأقل`, lockPatAgain: 'ارسمه مرة أخرى للتأكيد', lockPatShort: n => `صِل ${n} نقاط على الأقل`, lockPatDiffer: 'النقشان غير متطابقين، ابدأ من جديد', lockWrongP: 'النقش غير صحيح', lockForgotP: 'نسيت النقش؟', lockBioPwP: 'النقش', lockOldP: 'ارسم نقشك الحالي', lockBioChangedP: 'تغيّرت بصمات الهاتف. ارسم النقش، ثم فعّل البصمة من الإعدادات إن أردت.', lockBioOn: 'البصمة مفعّلة', lockBioAdd: 'تفعيل البصمة', lockBioLater: 'ليس الآن', lockBioTip: 'ننصحك بتفعيل البصمة: تفتح بها «شارك» أسرع، وتعيّن بها كلمة مرور أو نقشاً جديداً إن نسيته.', lockBioBefore: 'بعد تفعيل القفل يمكنك الفتح ببصمة الإصبع أيضاً.', lockBioWeak: 'مستشعر هذا الهاتف ليس من الفئة الآمنة التي يشترطها أندرويد لحماية التطبيقات.', lockBioNever: 'لا يتيح هذا الهاتف بصمة آمنة للتطبيقات (تحتاج مستشعراً آمناً وأندرويد 9 فأحدث).', lockForgot: 'نسيت كلمة المرور؟', lockForgotBio: 'أكّد ببصمتك لتعيين كلمة مرور أو نقش جديد', lockResetTitle: 'كلمة مرور أو نقش جديد', lockChanged: 'تم تغيير القفل', pwShow: 'إظهار كلمة المرور', pwHide: 'إخفاء كلمة المرور', lockBio: 'الفتح ببصمة الإصبع', lockBioHint: 'بدل كلمة المرور أو النقش، وتعيّن بها جديداً إن نسيته. ويبقى ما اخترته صالحاً دائماً.', lockBioNone: 'أضف بصمة في إعدادات الهاتف أولاً.', lockBioTitle: 'ضع إصبعك لتفعيل الفتح بالبصمة', lockBioUse: 'استعمل البصمة', lockBioPw: 'كلمة المرور', lockBioNo: 'لم تُفعَّل البصمة', lockBioChanged: 'تغيّرت بصمات الهاتف. اكتب كلمة المرور، ثم فعّل البصمة من الإعدادات إن أردت.', lockOff: 'إيقاف القفل', lockChange: 'تغيير كلمة المرور أو النقش',
+    lockOld: 'كلمة المرور الحالية', lockNew: 'كلمة المرور الجديدة', lockAgain: 'أعد كتابتها', lockShort: n => `${n} أحرف أو أرقام على الأقل`, lockDiffer: 'الكلمتان غير متطابقتين', lockSaved: 'القفل مفعّل', lockForgetBio: 'احفظ ما تختاره جيداً، ثم فعّل البصمة: بها تعيّن غيره إن نسيته، وبدونها لا حل إلا محو بيانات التطبيق من هذا الجهاز.', lockForget: 'احفظ ما تختاره جيداً: لا يُسترجع. إن نسيته فلا حل إلا محو بيانات التطبيق من هذا الجهاز.',
+    lockAfter: 'يُقفل بعد مغادرته', lockAfterN: n => n === 0 ? 'فوراً' : n === 1 ? 'دقيقة' : n === 5 ? '5 دقائق' : '15 دقيقة', lockCalls: 'الرد على المكالمات دون فتح القفل', lockCallsHint: 'تبقى المحادثات مقفلة أثناء المكالمة. الرفض متاح دائماً.',
     netTitle: 'حالة الاتصال', netKinds: { wifi: 'واي فاي', cable: 'شبكة سلكية', hotspot: 'نقطة اتصال', cell: 'بيانات الجوال', net: 'إنترنت', bt: 'بلوتوث', none: 'لا شبكة', wait: 'يفحص الشبكة…' }, netOff: n => `${n} بلا إنترنت`,
     netLevels: ['معدوم', 'ضعيف', 'متوسط', 'جيد', 'ممتاز'], netNetRow: 'الإنترنت', netIp: 'عنوان الجهاز', netWorks: 'يعمل', netNoNet: 'لا يعمل', netUnknown: 'لم يُفحص', netMs: n => `${n} م.ث`,
     netWhy: { cellLocal: 'هذه النسخة تعمل على شبكة البيت. للتواصل عبر الإنترنت ثبّت النسخة الشاملة.', cellOff: 'للتواصل عبر بيانات الجوال فعّل «التواصل عن بعد» من الإعدادات.', none: 'رسائلك محفوظة وتُرسل عند عودة الاتصال.' },
     netPrivacy: 'القياس: اتصال فارغ بموقع GitHub والتطبيق ظاهر فقط، دون أي معلومة عنك.',
     online: 'متصل', onlineBt: 'متصل عبر البلوتوث', onlineVpn: 'متصل عبر الشبكة الافتراضية', offline: 'غير متصل', lastSeen: t => `آخر ظهور ${t}`, typing: 'يكتب…', typingIn: n => `${n} يكتب…`,
     you: 'أنت', members: n => `${n} أعضاء`,
-    pickChat: 'اختر محادثة لتبدأ', pickChatHint: 'كل شيء يبقى بين أجهزتك على شبكة البيت، مشفّراً من طرف إلى طرف.',
+    pickChat: 'اختر محادثة لتبدأ', pickChatHintG: 'كل شيء يبقى بين أجهزتك، على شبكة البيت أو عن بعد، مشفّراً من طرف إلى طرف.', pickChatHint: 'كل شيء يبقى بين أجهزتك على شبكة البيت، مشفّراً من طرف إلى طرف.',
     e2e: 'الرسائل والمكالمات مشفّرة من طرف إلى طرف ولا تغادر شبكتك.',
     e2eVpn: 'الرسائل والمكالمات مشفّرة من طرف إلى طرف، ولا تمر إلا بشبكة بيتك أو شبكتكم الافتراضية.',
     addedNote: 'أُضيف هذا الجهاز بعد تطابق الرمز على الجهازين.',
@@ -144,8 +144,8 @@ export const STR = {
     shareSend: 'مشاركة', shareCopy: 'نسخ النص',
     settings: 'الإعدادات', profile: 'الملف الشخصي', appearance: 'المظهر', language: 'اللغة', theme: 'الوضع',
     myFingerprint: 'بصمة جهازك', downloads: 'الملفات المستلمة', openFolder: 'فتح المجلد', about: 'حول',
-    aboutText: 'شارك — GT-SHARIK: برنامج حر (GPL-3.0) للمراسلة ومشاركة الملفات على الشبكة المحلية.',
-    privacyText: 'لا خوادم ولا حسابات ولا إنترنت: كل جهاز يتصل بالآخر مباشرة على شبكة البيت، والتشفير من طرف إلى طرف.',
+    aboutTextG: 'شارك — GT-SHARIK، النسخة الشاملة: برنامج حر (GPL-3.0) للمراسلة والمكالمات ومشاركة الملفات على الشبكة المحلية وعن بعد عبر الإنترنت.', aboutText: 'شارك — GT-SHARIK: برنامج حر (GPL-3.0) للمراسلة ومشاركة الملفات على الشبكة المحلية.',
+    privacyTextG: 'لا حسابات ولا خادم لـ«شارك»: تتصل الأجهزة ببعضها مباشرة على شبكة البيت، وعبر الإنترنت إن فعّلت التواصل عن بعد. إن تعذّر الاتصال المباشر مرّت البيانات عبر خادم وسيط عام لا يستطيع قراءتها. التشفير من طرف إلى طرف دائماً.', privacyText: 'لا خوادم ولا حسابات ولا إنترنت: كل جهاز يتصل بالآخر مباشرة على شبكة البيت، والتشفير من طرف إلى طرف.',
     nameRequired: 'اكتب اسماً', close: 'إغلاق', saved: 'حُفظ',
     // files
     noSpace: 'لا توجد مساحة كافية', fileTooBig: 'الملف كبير جداً', receiving: 'يستقبل…', sending: 'يرسل…', cancelled: 'أُلغي',
@@ -158,7 +158,7 @@ export const STR = {
     updInstallFailed: 'فشل التحديث', updRestart: 'ثُبّت التحديث، يُعاد تشغيل شارك…', updAndroidConfirm: 'أكّد التثبيت في نافذة أندرويد.',
     updPermission: 'اسمح لـ«شارك» بتثبيت التطبيقات في الإعدادات التي فُتحت، ثم اضغط «تنزيل وتثبيت» مجدداً.',
     upgTitle: 'الترقية إلى النسخة الشاملة', upgGo: 'الترقية إلى النسخة الشاملة',
-    upgText: 'النسخة الشاملة هي «شارك» نفسه مع إمكانية التواصل عن بعد عبر الإنترنت بمفتاح الجهاز (رسائل وملفات ومكالمات صوتية ومرئية مشفّرة، دون خادم). تبقى محادثاتك وجهاتك وإعداداتك كما هي، والتواصل عبر الإنترنت لا يعمل إلا إذا شغّلته بنفسك.',
+    upgText: 'النسخة الشاملة هي «شارك» نفسه مع إمكانية التواصل عن بعد عبر الإنترنت بمفتاح الجهاز (رسائل وملفات ومكالمات صوتية ومرئية مشفّرة، دون حسابات). تبقى محادثاتك وجهاتك وإعداداتك كما هي، والتواصل عبر الإنترنت لا يعمل إلا إذا شغّلته بنفسك.',
     upgNone: 'لم نجد النسخة الشاملة لهذا الجهاز في الإصدارات المستقرة.', upgInstall: 'تنزيل وترقية',
     upgKeep: 'لن يُحذف شيء: محادثاتك وجهاتك ومفاتيحك تبقى. تُتحقق البصمة والتوقيع كأي تحديث.',
     updManual: 'نزّل الإصدار الجديد من صفحة الإصدارات على GitHub.', updCurrent: v => `الإصدار الحالي: ${v}`,
@@ -197,21 +197,21 @@ export const STR = {
     brand: 'Sharik', lang: 'العربية', themeDark: 'Dark', themeLight: 'Light',
     tipLang: 'Change language', tipTheme: 'Dark / light mode', tipSettings: 'Settings and profile',
     tipAdd: 'Add a device on the network', tipGroup: 'New group', search: 'Search chats',
-    welcomeTitle: 'Welcome to Sharik', welcomeText: 'Safe family messaging on your home network only: messages, files and calls, with no internet and no accounts.',
+    welcomeTitle: 'Welcome to Sharik', welcomeTextG: 'Safe family messaging: messages, files and calls on your home network, and from afar over the internet if you turn it on, with no accounts.', welcomeText: 'Safe family messaging on your home network only: messages, files and calls, with no internet and no accounts.',
     yourName: 'Your name', namePh: 'e.g. Mom, Ahmed, Office PC', pickAvatar: 'Choose your picture', uploadPhoto: 'Photo from this device', start: 'Start',
     chats: 'Chats', noChats: 'No chats yet', noChatsHint: 'Add your family\'s devices from the network to start.',
     addFirst: 'Add a device', nearbyBanner: n => n === 1 ? '1 nearby device you can add' : `${n} nearby devices you can add`,
     lockTitle: 'Sharik is locked', lockTitleSet: 'App lock', lockPw: 'Password', lockOpen: 'Open', lockNow: 'Lock now', lockWrong: 'Wrong password', lockWait: s => `Too many tries. Try again in ${s}`, lockWaitShort: 'Too many tries: wait a little',
-    lockHint: 'A password asked whenever Sharik is opened and at every entry to the settings, so nobody sees your chats or uses it in your name. Messages and calls still arrive while it is locked; an alert says who wrote, not what.', lockOn: 'Turn the lock on', lockGate: 'Password to open the settings', pwShow: 'Show the password', pwHide: 'Hide the password', lockBio: 'Open with a fingerprint', lockBioHint: 'Instead of typing the password, which always keeps working.', lockBioNone: 'Add a fingerprint in the phone’s settings first.', lockBioTitle: 'Touch the sensor to turn the fingerprint on', lockBioUse: 'Use the fingerprint', lockBioPw: 'Password', lockBioNo: 'The fingerprint was not turned on', lockBioChanged: 'The phone’s fingerprints have changed. Type the password, then turn the fingerprint on again in the settings if you like.', lockOff: 'Turn the lock off', lockChange: 'Change the password',
-    lockOld: 'Current password', lockNew: 'New password', lockAgain: 'Type it again', lockShort: n => `At least ${n} letters or digits`, lockDiffer: 'The two are not the same', lockSaved: 'The lock is on', lockForget: 'Keep it safe: it cannot be recovered. If you forget it, the only way is to erase the app’s data on this device.',
-    lockAfter: 'Locks after leaving it', lockAfterN: n => n === 0 ? 'At once' : n === 1 ? '1 minute' : `${n} minutes`, lockCalls: 'Answer calls without the password', lockCallsHint: 'The chats stay locked during the call. Declining is always possible.',
+    lockHint: 'A password or a pattern asked whenever Sharik is opened and at every entry to the settings, so nobody sees your chats or uses it in your name. Messages and calls still arrive while it is locked; an alert says who wrote, not what.', lockOn: 'Turn the lock on', lockGate: 'Password to open the settings', lockGateP: 'Draw the pattern to open the settings', next: 'Continue', lockPat: 'Pattern', lockPatNew: n => `Draw a pattern joining at least ${n} dots`, lockPatAgain: 'Draw it again to confirm', lockPatShort: n => `Join at least ${n} dots`, lockPatDiffer: 'The two patterns differ: start again', lockWrongP: 'Wrong pattern', lockForgotP: 'Forgot the pattern?', lockBioPwP: 'Pattern', lockOldP: 'Draw your current pattern', lockBioChangedP: 'The phone’s fingerprints have changed. Draw the pattern, then turn the fingerprint on again in the settings if you like.', lockBioOn: 'The fingerprint is on', lockBioAdd: 'Turn the fingerprint on', lockBioLater: 'Not now', lockBioTip: 'We advise turning the fingerprint on: Sharik opens faster, and you can set a new password or pattern with it if you forget yours.', lockBioBefore: 'Once the lock is on, you can also open with a fingerprint.', lockBioWeak: 'This phone’s sensor is not of the secure class Android requires for protecting apps.', lockBioNever: 'This phone offers apps no secure fingerprint (it needs a secure sensor and Android 9 or newer).', lockForgot: 'Forgot the password?', lockForgotBio: 'Confirm with your fingerprint to set a new password or pattern', lockResetTitle: 'New password or pattern', lockChanged: 'The lock was changed', pwShow: 'Show the password', pwHide: 'Hide the password', lockBio: 'Open with a fingerprint', lockBioHint: 'Instead of the password or the pattern, and to set a new one if you forget it. What you chose always keeps working.', lockBioNone: 'Add a fingerprint in the phone’s settings first.', lockBioTitle: 'Touch the sensor to turn the fingerprint on', lockBioUse: 'Use the fingerprint', lockBioPw: 'Password', lockBioNo: 'The fingerprint was not turned on', lockBioChanged: 'The phone’s fingerprints have changed. Type the password, then turn the fingerprint on again in the settings if you like.', lockOff: 'Turn the lock off', lockChange: 'Change the password or pattern',
+    lockOld: 'Current password', lockNew: 'New password', lockAgain: 'Type it again', lockShort: n => `At least ${n} letters or digits`, lockDiffer: 'The two are not the same', lockSaved: 'The lock is on', lockForgetBio: 'Keep it safe, then turn the fingerprint on: with it you can set a new one if you forget; without it, the only way is to erase the app’s data on this device.', lockForget: 'Keep it safe: it cannot be recovered. If you forget it, the only way is to erase the app’s data on this device.',
+    lockAfter: 'Locks after leaving it', lockAfterN: n => n === 0 ? 'At once' : n === 1 ? '1 minute' : `${n} minutes`, lockCalls: 'Answer calls without opening the lock', lockCallsHint: 'The chats stay locked during the call. Declining is always possible.',
     netTitle: 'Connection', netKinds: { wifi: 'Wi-Fi', cable: 'Wired', hotspot: 'Hotspot', cell: 'Mobile data', net: 'Internet', bt: 'Bluetooth', none: 'No network', wait: 'Checking the network…' }, netOff: n => `${n}, no internet`,
     netLevels: ['none', 'weak', 'fair', 'good', 'excellent'], netNetRow: 'Internet', netIp: 'Device address', netWorks: 'works', netNoNet: 'not working', netUnknown: 'not checked', netMs: n => `${n} ms`,
     netWhy: { cellLocal: 'This edition works on the home network. For contact over the internet, install the global edition.', cellOff: 'To be in contact over mobile data, turn on “Remote contact” in Settings.', none: 'Your messages are kept and go out when the connection is back.' },
     netPrivacy: 'Measured by an empty connection to GitHub, only while the app is on screen, with nothing about you.',
     online: 'online', onlineBt: 'online over Bluetooth', onlineVpn: 'online over the virtual network', offline: 'offline', lastSeen: t => `last seen ${t}`, typing: 'typing…', typingIn: n => `${n} is typing…`,
     you: 'You', members: n => `${n} members`,
-    pickChat: 'Pick a chat to start', pickChatHint: 'Everything stays between your devices on the home network, end-to-end encrypted.',
+    pickChat: 'Pick a chat to start', pickChatHintG: 'Everything stays between your devices, at home or from afar, end-to-end encrypted.', pickChatHint: 'Everything stays between your devices on the home network, end-to-end encrypted.',
     e2e: 'Messages and calls are end-to-end encrypted and never leave your network.',
     e2eVpn: 'Messages and calls are end-to-end encrypted, and go only through your home network or your virtual network.',
     addedNote: 'This device was added after the code matched on both devices.',
@@ -329,8 +329,8 @@ export const STR = {
     shareSend: 'Share', shareCopy: 'Copy text',
     settings: 'Settings', profile: 'Profile', appearance: 'Appearance', language: 'Language', theme: 'Theme',
     myFingerprint: 'Your device fingerprint', downloads: 'Received files', openFolder: 'Open folder', about: 'About',
-    aboutText: 'شارك — GT-SHARIK: free software (GPL-3.0) for messaging and file sharing on the local network.',
-    privacyText: 'No servers, no accounts, no internet: each device talks to the other directly on the home network, end-to-end encrypted.',
+    aboutTextG: 'شارك — GT-SHARIK, the Global edition: free software (GPL-3.0) for messaging, calls and file sharing on the local network and from afar over the internet.', aboutText: 'شارك — GT-SHARIK: free software (GPL-3.0) for messaging and file sharing on the local network.',
+    privacyTextG: 'No accounts, and no Sharik server: devices talk to each other directly on the home network, and over the internet if you turn on remote contact. When a direct link is not possible, the data passes through a public relay that cannot read it. Always end-to-end encrypted.', privacyText: 'No servers, no accounts, no internet: each device talks to the other directly on the home network, end-to-end encrypted.',
     nameRequired: 'Type a name', close: 'Close', saved: 'Saved',
     noSpace: 'Not enough free space', fileTooBig: 'The file is too large', receiving: 'Receiving…', sending: 'Sending…', cancelled: 'Cancelled',
     notifMsg: name => `Message from ${name}`, notifCall: name => `${name} is calling you`,
@@ -342,7 +342,7 @@ export const STR = {
     updInstallFailed: 'Update failed', updRestart: 'Update installed, Sharik is restarting…', updAndroidConfirm: 'Confirm the installation in Android\'s window.',
     updPermission: 'Allow Sharik to install apps in the settings that just opened, then press “Download and install” again.',
     upgTitle: 'Move up to the Global edition', upgGo: 'Move up to the Global edition',
-    upgText: 'The Global edition is the same Sharik with contact from afar over the internet by the device key (encrypted messages, files, voice and video calls, no server). Your chats, contacts and settings stay as they are, and the internet is used only once you turn it on yourself.',
+    upgText: 'The Global edition is the same Sharik with contact from afar over the internet by the device key (encrypted messages, files, voice and video calls, no accounts). Your chats, contacts and settings stay as they are, and the internet is used only once you turn it on yourself.',
     upgNone: 'No Global edition for this device was found among the stable releases.', upgInstall: 'Download and move up',
     upgKeep: 'Nothing is deleted: your chats, contacts and keys stay. The fingerprint and signature are checked as for any update.',
     updManual: 'Download the new version from the releases page on GitHub.', updCurrent: v => `Current version: ${v}`,
@@ -418,7 +418,7 @@ export const SHARE_TEXT = {
 📞 مكالمات صوت وفيديو، فردية وجماعية.
 🎮 ألعاب: البلياردو، والشطرنج، والدامة، والخربقة، والمنقلة، وقلب الأقراص، وخمسة في صف، وأربعة على التوالي، ودائرة وعلامة، ومربعات النقاط، والبطاقات المتطابقة، وجِد المختلف… تلعبها مع أهلك كلٌّ من جهازه، أو مع الحاسوب بمستويات صعوبة، أو اثنين على الجهاز نفسه.
 📶 يعمل على شبكة البيت (Wi-Fi) وعبر البلوتوث، بلا إنترنت ولا حسابات ولا خوادم.
-🌍 النسخة الشاملة تضيف التواصل مع الأقارب البعيدين عبر الإنترنت بمفتاح الجهاز، مباشرة ودون أي خادم.
+🌍 النسخة الشاملة تضيف التواصل مع الأقارب البعيدين عبر الإنترنت بمفتاح الجهاز، دون حسابات.
 🔒 كل شيء مشفّر من طرف إلى طرف، فلا يطّلع على محادثاتك أحد غيرك.
 
 تطبيق حرّ ومفتوح المصدر، لأندرويد ولينكس.
@@ -433,7 +433,7 @@ ${'{G}'}الموقع: ${SITE}
 📞 Voice and video calls, one to one and in groups.
 🎮 Games: billiards, chess, checkers, nine men’s morris, mancala, reversi, five in a row, four in a row, tic-tac-toe, dots and boxes, matching cards, odd one out… play with your family each on their own device, against the computer at several levels, or two on the same device.
 📶 Works on your home network (Wi-Fi) and over Bluetooth, with no internet, no accounts and no servers.
-🌍 The Global edition adds contact with faraway relatives over the internet by the device key, directly, with no server at all.
+🌍 The Global edition adds contact with faraway relatives over the internet by the device key, with no accounts.
 🔒 Everything is end-to-end encrypted: nobody but you can read your chats.
 
 Free and open-source, for Android and Linux.

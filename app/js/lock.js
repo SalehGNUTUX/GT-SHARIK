@@ -1,8 +1,9 @@
-// The app's lock: a password asked when Sharik is opened (off until the person turns it on, on this device only).
+// The app's lock: a password or a pattern (pattern.js) asked when Sharik is opened (off until the person turns it on, on this device only).
 // What is kept is a salted PBKDF2 hash, never the password. Sharik itself goes on behind the lock, so messages and calls
 // still arrive. It keeps people who hold the device away from the app; it does not encrypt what is on the disk.
 import * as C from './crypto.js';
 import * as S from './store.js';
+import { isPattern } from './pattern.js';
 
 export const MIN = 4;
 export const AFTER = [0, 1, 5, 15];                  // minutes out of the app before it asks again
@@ -19,14 +20,15 @@ export class AppLock {
   get on() { return !!this.rec; }
   async _save() { await S.kv.set('lock', this.rec); }
 
-  /** A new password (the caller has checked the old one, when there was one). */
-  async set(password) {
-    if (String(password).length < MIN) throw new Error('short');
+  get pattern() { return !!this.rec && this.rec.kind === 'pattern'; }
+  /** A new password or pattern (the caller has checked the old one, when there was one). */
+  async set(password, kind = 'pw') {
+    if (kind === 'pattern' ? !isPattern(password) : String(password).length < MIN) throw new Error('short');
     const salt = C.random(16), h = await hash(password, salt, C.PBKDF2_ITER);
-    this.rec = { after: 1, calls: false, bio: false, ...(this.rec || {}), salt: C.b64(salt), hash: C.b64(h), iter: C.PBKDF2_ITER, n: 0, until: 0, at: 0 };
+    this.rec = { after: 1, calls: false, bio: false, ...(this.rec || {}), kind: kind === 'pattern' ? 'pattern' : 'pw', salt: C.b64(salt), hash: C.b64(h), iter: C.PBKDF2_ITER, n: 0, until: 0, at: 0 };
     await this._save();
   }
-  async option(k, v) { if (!this.rec || !(k === 'calls' || k === 'bio' ? typeof v === 'boolean' : k === 'after' && AFTER.includes(v))) return; this.rec[k] = v; await this._save(); }
+  async option(k, v) { if (!this.rec || !(k === 'calls' || k === 'bio' || k === 'tip' ? typeof v === 'boolean' : k === 'after' && AFTER.includes(v))) return; this.rec[k] = v; await this._save(); }
   async off() { this.rec = null; this.locked = false; await S.kv.del('lock'); }
 
   /** Opened by the fingerprint: the wrong passwords before it no longer count. */

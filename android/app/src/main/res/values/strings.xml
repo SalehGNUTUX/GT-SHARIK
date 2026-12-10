@@ -3,7 +3,7 @@
     <string name="ch_running">Running in the background</string>
     <string name="ch_messages">Messages</string>
     <string name="ch_calls">Calls</string>
-    <string name="running_title">Sharik is on your home network</string>
+    <string name="running_title">Sharik is running in the background</string>
     <string name="running_text">Messages and calls from your family will arrive.</string>
     <string name="quit">Quit</string>
     <string name="webview_too_old">Please update “Android System WebView” from your app store, then open Sharik again.</string>

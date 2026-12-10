@@ -3,7 +3,7 @@
     <string name="ch_running">العمل في الخلفية</string>
     <string name="ch_messages">الرسائل</string>
     <string name="ch_calls">المكالمات</string>
-    <string name="running_title">شارك يعمل على شبكة البيت</string>
+    <string name="running_title">شارك يعمل في الخلفية</string>
     <string name="running_text">ستصلك رسائل العائلة ومكالماتها.</string>
     <string name="quit">إيقاف</string>
     <string name="webview_too_old">حدّث «Android System WebView» من متجر التطبيقات، ثم افتح شارك من جديد.</string>

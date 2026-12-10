@@ -1,5 +1,15 @@
 # سجل التغييرات / Changelog
 
+## 2026-12-10 — 1.9.1: القفل بالنقش، والبصمة تعيّن قفلاً جديداً لمن نسيه
+
+- **القفل بالنقش:** بديل لكلمة المرور على الهاتف والحاسوب. صِل 4 نقاط على الأقل، مرتين للتأكيد. يمكن التبديل بينه وبين كلمة المرور في أي وقت.
+- **خيار البصمة صار ظاهراً:** كان في 1.9.0 لا يظهر إلا بعد تفعيل القفل، ويختفي دون توضيح إن لم يقبلها الهاتف. يُذكر الآن دائماً مع السبب، وينصحك «شارك» بتفعيلها بعد تعيين القفل ومرة واحدة عند الفتح.
+- **نسيت كلمة المرور أو النقش؟** من فعّل الفتح بالبصمة على أندرويد يؤكد ببصمته ويعيّن غيره، من شاشة القفل أو من الإعدادات. لا يُقبل ذلك ببصمة أُضيفت إلى الهاتف بعد التفعيل، وتنتهي المهلة بعد دقيقتين أو بمغادرة التطبيق.
+- **النسخة الشاملة:** نصوص «حول» والخصوصية والترحيب كانت تصف النسخة المحلية («بلا إنترنت»). صارت تصف الشاملة كما هي، ومنها أن البيانات قد تمر مشفّرة عبر خادم وسيط إن تعذّر الاتصال المباشر.
+- **لينكس:** لم يعد «شارك» يتجمد عند وصول رسالة على سطح مكتب بلا خدمة إشعارات.
+
+**English:** A pattern can be used in place of the lock password, on phones and computers. The fingerprint option (Android) is now always shown, with the reason when the phone cannot offer it, and Sharik advises turning it on. Forgot the password or the pattern? With the fingerprint on, confirm with it and set a new one, from the lock screen or from Settings. The Global edition's About, privacy and welcome texts now describe that edition, including the public relay. Linux: no more freeze when a message arrives on a desktop without a notification service.
+
 ## 2026-12-10 — 1.9.0: قفل التطبيق بكلمة مرور، وحالة الاتصال الحقيقية، والبقاء متصلاً في الخلفية
 
 - **قفل التطبيق:** في الإعدادات ← الخصوصية والأمان، كلمة مرور تُطلب كلما فُتح «شارك» وعند كل دخول للإعدادات. القفل غير مفعّل حتى تفعّله أنت.

@@ -1017,3 +1017,14 @@ body.callsmall .gamewin.side > header { padding-top: 4px; } body.gside .callpill
 .pwf { position: relative; width: 100%; } .pwf input { padding-inline-end: 2.9rem !important; } .pwf .pweye { position: absolute; inset-inline-end: 4px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; color: var(--muted); }
 .lockbox .pwf input { padding-inline-start: 2.9rem; }
 .lockscreen { overflow-y: auto; } @media (max-height: 420px) { .lockbox { gap: .4rem; } .lockbox img { width: 52px; height: 52px; border-radius: 12px; } }
+.lockforgot { background: none; border: 0; color: var(--accent); font: inherit; font-size: .88rem; padding: .35rem .6rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; align-self: center; }
+/* the lock's pattern: always left to right, whatever the language */
+.pattern { direction: ltr; width: min(270px, 78vw, 62vh); aspect-ratio: 1; margin: 0 auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; border-radius: 18px; outline: none; }
+.pattern:focus-visible { box-shadow: 0 0 0 2px var(--accent); } .pattern.off { opacity: .4; cursor: default; }
+.pattern svg { width: 100%; height: 100%; display: block; }
+.pattern polyline { fill: none; stroke: var(--accent); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; opacity: .65; }
+.pattern .halo { fill: transparent; } .pattern .dot { fill: var(--muted); } .pattern .on .halo { fill: var(--accent); opacity: .2; } .pattern .on .dot { fill: var(--accent); }
+.newsecret { width: 100%; display: flex; flex-direction: column; gap: .6rem; margin: .5rem 0; } .newsecret .lockkind { display: flex; gap: .4rem; margin: 0; } .newsecret .lockkind .btn { flex: 1; }
+.lockstep { margin: .3rem 0; text-align: center; font-weight: 600; } .newsecret .lockmsg { min-height: 1.4em; margin: 0; color: var(--danger); font-size: .88rem; text-align: center; }
+.lockadvice { margin: .6rem 0; padding: .8rem; border-radius: 14px; border: 1px solid var(--accent); } .lockadvice p { display: flex; gap: .6rem; margin: 0 0 .6rem; } .lockadvice .ic { flex: none; }
+@media (max-height: 420px) { .pattern { width: min(200px, 52vh); } }
