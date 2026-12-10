@@ -658,15 +658,20 @@ function openChat(id) {
 window.__sharikBack = () => {
   if (lock.locked) { if (ui.lockAsk || ui.reset) { lockCancel(); return true; } return false; }       // nothing behind the lock moves
   if (ui.gate) { lockCancel(); return true; }
+  // a call fills the screen: it becomes the small bar; one still ringing stays, and nothing hidden behind it moves
+  if ($('#call .callscreen')) { const m = $('#callmin, #gcallmin'); if (m) m.click(); return !$('#call .callscreen'); }
   if (closeTopLayer()) return true;
   if ($('#menu')) { closeMenu(); return true; }
   if (ui.sel) { exitSelect(); return true; }
-  if (ui.dialog === 'settings' && ui.setSec) { settingsDialog(); return true; }
+  if (ui.dialog && ui.dlgBack) { ui.dlgBack(); return true; }        // a step inside another window: to that window
   if (ui.dialog) { if (ui.dialog === 'pair') core.cancelPairing(); closeDialog(); return true; }
   if (gui && gui.back()) return true;
-  if (ui.chat && window.innerWidth <= 760) { closeChat(); return true; }
-  return false;
+  if (ui.emoOpen && $('.emowrap *')) { $('#emobtn').click(); return true; }
+  if (ui.chat) { closeChat(); return true; }
+  if (ui.filter) { ui.filter = ''; const s = $('.search input'); if (s) s.value = ''; renderList(); return true; }
+  return false;                                                     // the main page: the shell asks for a second press
 };
+window.__sharikExitText = () => t('backAgain');
 
 function closeChat() { ui.sel = null; ui.reply = null; ui.chat = null; $('#app').classList.remove('chatting'); renderWelcome(); renderList(); }
 
@@ -1405,9 +1410,25 @@ function viewer(m, src) {
 }
 
 // ------------------------------------------------------------------ dialogs
+/** Another device's key: a field as wide as the window that grows to show the whole key, with its buttons under it. */
+function keyField(id, go) {
+  const box = h('textarea', { id, class: 'keyin', dir: 'ltr', rows: 1, placeholder: t('irPeer'), maxlength: 200, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+  const fit = () => { box.style.height = 'auto'; if (box.value) box.style.height = box.scrollHeight + 2 + 'px'; };
+  box.addEventListener('input', fit);
+  box.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go.click(); } });
+  // paste: the key from the clipboard, read only on this press (the native side hands back the key alone)
+  const clip = native.clipKey || (native.share && native.share.clipKey);
+  const paste = clip ? h('button', { class: 'btn', id: id + 'paste', type: 'button', title: t('irPaste'), onclick: async () => {
+    const k = await clip().catch(() => '');
+    if (k) { box.value = k.match(/.{1,8}/g).join(' '); fit(); } else toast(t('irPasteNone'));
+  } }, icon('paste'), t('irPaste')) : null;
+  return [box, h('div', { class: 'vpnrow keyacts' }, paste, go)];
+}
+const keyOf = id => { const m = $('#' + id).value.toLowerCase().replace(/\s+/g, '').match(/[0-9a-f]{64}/); return m && m[0] !== core.iroh ? m[0] : null; };
+
 function dialog(name, title, content, footer, back) {
   const pass = ui.setPass; closeDialog(); ui.setPass = pass;       // a step further inside the settings, not a new entry
-  ui.dialog = name;
+  ui.dialog = name; ui.dlgBack = back || null;
   const d = h('div', { class: 'overlay', id: 'overlay', onclick: e => { if (e.target === e.currentTarget && name !== 'pair') closeDialog(); } },
     h('div', { class: 'dialog' + (name === 'settings' ? ' tall' : ''), role: 'dialog', 'aria-modal': 'true' },
       h('header', {}, back ? h('button', { class: 'iconbtn', id: 'dlgback', title: t('back'), 'aria-label': t('back'), onclick: back }, icon('back')) : null, h('b', { text: title }), h('button', { class: 'iconbtn', title: t('close'), onclick: () => { if (name === 'pair') core.cancelPairing(); closeDialog(); } }, icon('close'))),
@@ -1416,7 +1437,7 @@ function dialog(name, title, content, footer, back) {
   $('#modals').append(d);
   return d;
 }
-function closeDialog() { clear($('#modals')); ui.dialog = null; ui.setPass = false; ui.setSec = null; sounds.stop('preview-call'); sounds.stop('preview-msg'); }
+function closeDialog() { clear($('#modals')); ui.dialog = null; ui.dlgBack = null; ui.setPass = false; ui.setSec = null; sounds.stop('preview-call'); sounds.stop('preview-msg'); }
 
 function addDialog() {
   dialog('add', t('addTitle'), [h('p', { class: 'muted', text: t('addHint') }), h('div', { id: 'devs', class: 'devlist' }), h('div', { class: 'scan' }, h('i', { class: 'spinner' }), t('searching')),
@@ -1538,7 +1559,7 @@ function linkOpenDialog() {
     catch (err) { toast(err.message === 'full' ? t('linkFull') : t('linkFailed')); }
     pw.value = pw2.value = '';
     settingsDialog('devices');
-  } }, icon('link'), t('linkStart'))]);
+  } }, icon('link'), t('linkStart'))], () => settingsDialog('devices'));
 }
 /** A new device: linked to the person on another of their devices, found nearby or by its key. */
 function linkJoinDialog() {
@@ -1556,17 +1577,13 @@ function linkJoinDialog() {
   if (!near.length) list.append(h('p', { class: 'hint', text: t('noneNearby') }));
   let byKey = null;
   if (core.iroh) {
-    const key = h('input', { type: 'text', id: 'linkkey', dir: 'ltr', placeholder: t('irPeer'), maxlength: 200, autocomplete: 'off', spellcheck: 'false' });
-    const clip = native.clipKey || (native.share && native.share.clipKey);
-    byKey = h('div', { class: 'section' }, h('b', { text: t('linkByKey') }), h('div', { class: 'vpnrow' }, key,
-      clip ? h('button', { class: 'btn', type: 'button', onclick: async () => { const k = await clip().catch(() => ''); if (k) key.value = k.match(/.{1,8}/g).join(' '); else toast(t('irPasteNone')); } }, icon('paste'), t('irPaste')) : null,
-      h('button', { class: 'btn primary', id: 'linkkeygo', onclick: () => {
-        const m = key.value.toLowerCase().replace(/\s+/g, '').match(/[0-9a-f]{64}/);
-        if (!m || m[0] === core.iroh) { toast(t('vpnBad')); return; }
-        go(() => core.link.join({ key: m[0] }), m[0].slice(0, 8) + '…');
-      } }, icon('link'), t('linkThis'))));
+    byKey = h('div', { class: 'section' }, h('b', { text: t('linkByKey') }), keyField('linkkey', h('button', { class: 'btn primary', id: 'linkkeygo', onclick: () => {
+      const k = keyOf('linkkey');
+      if (!k) { toast(t('vpnBad')); return; }
+      go(() => core.link.join({ key: k }), k.slice(0, 8) + '…');
+    } }, icon('link'), t('linkThis'))));
   } else if (core.info.edition === 'global') byKey = h('p', { class: 'hint', text: t('linkKeyHint') });
-  dialog('linkjoin2', t('linkJoin'), [h('p', { class: 'hint', text: t('linkJoinText') }), h('b', { text: t('linkNearby') }), list, byKey]);
+  dialog('linkjoin2', t('linkJoin'), [h('p', { class: 'hint', text: t('linkJoinText') }), h('b', { text: t('linkNearby') }), list, byKey], null, () => settingsDialog('devices'));
 }
 function takeOverDialog() {
   const pw = h('input', { type: 'password', id: 'takepw', maxlength: 200, autocomplete: 'current-password' });
@@ -1582,7 +1599,7 @@ function takeOverDialog() {
     if (r === 'ok') { settingsDialog('devices'); return; }
     e.currentTarget.disabled = false;
     toast(r === 'wait' ? t('linkPwWait') : t('linkPwWrong'));
-  } }, icon('shield'), t('linkTakeGo'))]);
+  } }, icon('shield'), t('linkTakeGo'))], () => settingsDialog('devices'));
   pw.focus();
 }
 
@@ -1944,19 +1961,12 @@ const SECTION_BODY = {
             if (!(await ask(t('irRenewAsk'), { ok: t('irRenew'), danger: true }))) return;
             await core.renewIroh(); drawIr();
           } }, icon('refresh'), t('irRenew')))));
-      const peer = h('input', { type: 'text', id: 'irpeer', dir: 'ltr', placeholder: t('irPeer'), maxlength: 200, autocomplete: 'off', spellcheck: 'false' });
       const go = h('button', { class: 'btn primary', id: 'iradd', onclick: () => {
-        const m = peer.value.toLowerCase().replace(/\s+/g, '').match(/[0-9a-f]{64}/);
-        if (!m || m[0] === core.iroh) { toast(t('vpnBad')); return; }
-        adding(m[0].slice(0, 8) + '…', () => core.pairByKey(m[0]), x => x.ir === m[0]);
+        const k = keyOf('irpeer');
+        if (!k) { toast(t('vpnBad')); return; }
+        adding(k.slice(0, 8) + '…', () => core.pairByKey(k), x => x.ir === k);
       } }, icon('personAdd'), t('vpnAdd'));
-      // paste: the key from the clipboard, read only on this press (the native side hands back the key alone)
-      const clip = native.clipKey || (native.share && native.share.clipKey);
-      const paste = clip ? h('button', { class: 'btn', id: 'irpaste', type: 'button', title: t('irPaste'), onclick: async () => {
-        const k = await clip().catch(() => '');
-        if (k) { peer.value = k.match(/.{1,8}/g).join(' '); peer.focus(); } else toast(t('irPasteNone'));
-      } }, icon('paste'), t('irPaste')) : null;
-      ibox.append(h('div', { class: 'section' }, h('b', { text: t('irAddTitle') }), h('div', { class: 'vpnrow' }, peer, paste, go), h('p', { class: 'hint', text: t('irAddHint') })),
+      ibox.append(h('div', { class: 'section' }, h('b', { text: t('irAddTitle') }), keyField('irpeer', go), h('p', { class: 'hint', text: t('irAddHint') })),
         h('p', { class: 'hint' }, icon('shield'), t('irPrivacy')));
     };
     // a virtual network

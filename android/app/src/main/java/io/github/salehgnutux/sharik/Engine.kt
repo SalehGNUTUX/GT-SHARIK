@@ -296,10 +296,11 @@ object Engine {
         (web?.parent as? ViewGroup)?.removeView(web)
     }
 
-    /** The phone's Back key: the page closes a dialog or the open chat first; otherwise the app goes to the background. */
-    fun back(done: (Boolean) -> Unit) {
-        val w = web ?: return done(false)
-        w.evaluateJavascript("(window.__sharikBack ? window.__sharikBack() : false)") { r -> done(r == "true") }
+    /** The Back key, one step back in the page. null = done there; else nothing is left to go back from, and this is what to say before leaving. */
+    fun back(done: (String?) -> Unit) {
+        val w = web ?: return done("")
+        w.evaluateJavascript("(window.__sharikBack ? (window.__sharikBack() ? true : String(window.__sharikExitText())) : '')") { r ->
+            done(if (r == "true") null else runCatching { org.json.JSONArray("[$r]").getString(0) }.getOrDefault("")) }
     }
 
     private val KINDS = setOf("call", "msg")

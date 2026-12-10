@@ -115,11 +115,13 @@ const SET = '#me > button:first-child';
     // the paste button: only a device key comes from the clipboard, never the rest of it
     const clip = t => A.app.evaluate(({ clipboard }, t) => { clipboard.readText = () => t; }, t);   // the system clipboard is out of reach in the test's namespace
     await clip('a private note, no key in it'); await A.page.fill('#irpeer', '');
-    await A.page.click('#irpaste');
+    await A.page.click('#irpeerpaste');
     check('paste with no key on the clipboard: said, the field stays empty', !!(await A.page.waitForSelector('.toast', { timeout: 3000 }).catch(() => null)) && (await A.page.inputValue('#irpeer')) === '');
     await clip('here is my key:\n' + bKey.match(/.{1,8}/g).join(' ').toUpperCase() + '\nthanks');
-    await A.page.click('#irpaste');
+    await A.page.click('#irpeerpaste');
     check('paste: the key alone goes into the field', (await A.page.inputValue('#irpeer')).replace(/\s+/g, '') === bKey, await A.page.inputValue('#irpeer'));
+    const box = await S(A, () => { const k = document.querySelector('#irpeer'), r = k.getBoundingClientRect(), p = document.querySelector('#irpeerpaste').getBoundingClientRect(), g = document.querySelector('#iradd').getBoundingClientRect(), d = document.querySelector('#dlg').getBoundingClientRect(); return { wide: r.width / d.width, whole: k.scrollHeight <= k.clientHeight + 1 && k.scrollWidth <= k.clientWidth + 1, under: p.top >= r.bottom && Math.abs(p.top - g.top) < 2 }; });
+    check('the key field takes the whole width and shows the whole key, its buttons under it', box.wide > .8 && box.whole && box.under, JSON.stringify(box));
     await clip('');
     await A.page.click('#iradd');
     await Promise.all([A.page.waitForSelector('#paircode', { timeout: 20000 }), B.page.waitForSelector('#paircode', { timeout: 20000 })]);

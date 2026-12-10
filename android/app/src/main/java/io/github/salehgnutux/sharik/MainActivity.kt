@@ -18,6 +18,8 @@ import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.widget.TextView
+import android.widget.Toast
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -160,7 +162,18 @@ class MainActivity : ComponentActivity() {
         // Android 8–9: received files go to Download/GT-SHARIK only with this permission (else to the app's own folder)
         if (Build.VERSION.SDK_INT < 29 && !granted(Manifest.permission.WRITE_EXTERNAL_STORAGE)) notifLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { Engine.back { handled -> if (!handled) moveTaskToBack(true) } }
+            // on the main page: the first press says so, a second one soon after leaves (messages keep arriving)
+            private var askedAt = 0L
+            private var hint: Toast? = null
+            override fun handleOnBackPressed() = Engine.back { say ->
+                val now = SystemClock.elapsedRealtime()
+                hint?.cancel(); hint = null
+                when {
+                    say == null -> askedAt = 0L
+                    say.isEmpty() || (askedAt != 0L && now - askedAt < 2500) -> { askedAt = 0L; moveTaskToBack(true) }
+                    else -> { askedAt = now; hint = Toast.makeText(this@MainActivity, say, Toast.LENGTH_SHORT).also { it.show() } }
+                }
+            }
         })
         callFrom(intent)
         if (savedInstanceState == null && ShareIn.take(this, intent)) Engine.shareArrived()

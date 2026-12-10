@@ -71,5 +71,23 @@ const overflow = page => page.evaluate(() => {
       await A.page.evaluate(() => window.__sharikBack()); await A.page.waitForTimeout(250);
       await A.page.evaluate(() => window.__sharikBack()); await A.page.waitForTimeout(250);
     }
+    // the Back key: one step at a time up to the main page, then it says so (false) and the phone's shell asks for a second press
+    const back = () => A.page.evaluate(() => window.__sharikBack()), seen = q => A.page.locator(q).first().isVisible();
+    const ok = (n, c) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process.exitCode = 1; };
+    while (await back()) await A.page.waitForTimeout(150);
+    ok('back: on the main page nothing is left, with a text to say', await seen('#list') && !(await back()) && (await A.page.evaluate(() => window.__sharikExitText())).length > 5);
+    await A.page.click('button.chip:last-of-type'); await A.page.click('.tile[data-sec="devices"]'); await A.page.click('#linknew'); await A.page.waitForSelector('#linkgo');
+    ok('back: from a window inside a section to the section', await back() && !(await seen('#linkgo')) && await seen('#linknew'));
+    ok('back: from the section to the settings', await back() && await seen('.tile[data-sec="devices"]'));
+    ok('back: from the settings to the main page', await back() && !(await A.page.$('.dialog')) && !(await back()));
+    await A.page.locator('.row', { hasText: 'TestB-7q' }).first().click(); await A.page.click('#emobtn'); await A.page.waitForSelector('.emowrap *');
+    ok('back: the emoji panel first, then the chat', await back() && !(await A.page.$('.emowrap *')) && !!(await A.page.$('.composer')) && await back() && await seen('#list') && !(await back()));
+    await A.page.locator('.row', { hasText: 'TestB-7q' }).first().click(); await A.page.waitForSelector('.hacts button');
+    await B.page.evaluate(() => { const b = document.querySelector('.hacts button'); b.click(); });
+    await A.page.waitForSelector('#callaccept', { timeout: 20000 });
+    ok('back: a ringing call stays, the chat behind it too', !(await back()) && await seen('#callaccept') && !!(await A.page.$('.composer')));
+    await A.page.click('#callaccept'); await A.page.waitForSelector('#callmin', { timeout: 20000 });
+    ok('back: in a call it becomes the small bar, the chat stays', await back() && !(await A.page.$('.callscreen')) && !!(await A.page.$('.callpill')) && !!(await A.page.$('.composer')));
+    ok('back: then the chat, then the main page', await back() && !(await back()) && !!(await A.page.$('.callpill')));
   } finally { for (const d of [A, B]) await d.app.evaluate(({ app }) => app.exit(0)).catch(() => {}); fs.rmSync(base, { recursive: true, force: true }); }
 })().catch(e => { console.log('ERR', e.message); process.exit(1); });
