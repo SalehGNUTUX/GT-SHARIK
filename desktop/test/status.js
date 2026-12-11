@@ -51,11 +51,11 @@ async function phone(d, w = 360, h = 780) {
     check('no network at all: it says so', await is('none', ''), JSON.stringify(await line()));
     await ph.shot({ path: path.join(OUT, 'st-none.png') });
     const W = { lan: 'wifi', ip: '192.168.1.7' };
-    const states = [['wifi-off', 3, { ...W, rssi: -60, net: false }], ['wifi', 4, { ...W, rssi: -80, net: true, rtt: 60 }], ['wifi', 1, { ...W, ip: '192.168.1.8', rssi: -50, net: true, rtt: 900 }],
+    const states = [['wifi-off', 3, { ...W, rssi: -60, net: false }], ['wifi', 4, { ...W, rssi: -50, net: true, rtt: 60 }], ['wifi', 1, { ...W, ip: '192.168.1.9', rssi: -80, net: true, rtt: 60 }], ['wifi', 1, { ...W, ip: '192.168.1.8', rssi: -50, net: true, rtt: 900 }],
       ['wifi', 2, { ...W, rssi: -72, net: null }], ['cell', 3, { cell: true, cellLevel: 3, net: true }], ['cell-off', '', { cell: true, cellLevel: 3, net: false }], ['cable-off', '', { lan: 'cable', ip: '192.168.1.7', net: false }]];
     for (const [k, l, o] of states) { say(o); const ok = await is(k, l); const x = await line(); check(`${k} with level “${l}”`, ok && x.wide === 360, JSON.stringify(x)); await ph.shot({ path: path.join(OUT, `st-${k}-${l}.png`) });
       if (k === 'cell') { await A.page.click('#netstate'); await sleep(400); check('on mobile data nothing is said of Wi-Fi or a cable', !/واي فاي|سلكية|محلية/.test(await A.page.textContent('.dialog')), await A.page.textContent('#netrows')); await ph.shot({ path: path.join(OUT, 'st-cell-dialog.png') }); await A.page.evaluate(() => window.__sharikBack()); } }
-    say({ ...W, rssi: -60, net: true, rtt: 88 }); await is('wifi', 4);
+    say({ ...W, rssi: -50, net: true, rtt: 88 }); await is('wifi', 4);
     await A.page.click('#netstate'); await A.page.waitForSelector('#netrows .netrow'); await sleep(300);
     check('the window says the network, the internet and the address', (await A.page.$$('#netrows .netrow')).length === 3 && /192\.168\.1\.7/.test(await A.page.textContent('#netrows')));
     await ph.shot({ path: path.join(OUT, 'st-dialog.png') });

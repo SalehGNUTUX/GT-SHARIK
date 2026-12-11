@@ -52,6 +52,11 @@ export function onlyEmojis(text) {
   return out.length ? out : null;
 }
 
+/** One emoji and nothing else (a reaction, which comes from the other device): no letters, no marks piled on it. */
+export function isEmoji(e) {
+  return typeof e === 'string' && e.length > 0 && e.length <= 32 && PICT.test(e) && /^[\p{Extended_Pictographic}\p{Emoji_Component}]+$/u.test(e) && (!seg || [...seg.segment(e)].length === 1);
+}
+
 // which animation suits which emoji
 const ANIM = [
   ['beat', '❤️ 🧡 💛 💚 💙 💜 🤎 🖤 🤍 ❤️‍🔥 💕 💞 💓 💗 💖 💘 💝 💟 ❣️ 🥰 😍 😘 🫶'],

@@ -110,6 +110,15 @@ const DONE = ['sent', 'delivered', 'read'];
     check('and B sees it read', await waitFor(() => hasMsg(B, { text: 'رد باسم', states: ['read'] })));
     await ev(A2, g => window.__sharik.core.sendText(g, 'في المجموعة'), gid);
     check('a group message from A2 reaches B', await waitFor(() => hasMsg(B, { chat: gid, text: 'في المجموعة' })));
+    // reactions (1.10): the person's, whichever device they are made on or arrive at
+    const rxOf = (d, who) => ev(d, async who => { const l = await window.__sharik.S.messages.all(), m = l.find(x => x.text === 'رد باسم'); return (m && m.rx && m.rx[who] || {}).e || ''; }, who);
+    const bPid = await ev(B, () => window.__sharik.core.myId);
+    await ev(A2, async () => { const l = await window.__sharik.S.messages.all(); await window.__sharik.core.react(l.find(x => x.text === 'رد باسم').id, '❤️'); });
+    check('a reaction made on A2 is on A and at B, as A\'s', await waitFor(async () => (await rxOf(A, a)) === '❤️' && (await rxOf(B, a)) === '❤️', 20000));
+    await ev(B, async () => { const l = await window.__sharik.S.messages.all(); await window.__sharik.core.react(l.find(x => x.text === 'رد باسم').id, '👍'); });
+    check('B\'s reaction is on both of A\'s devices', await waitFor(async () => (await rxOf(A, bPid)) === '👍' && (await rxOf(A2, bPid)) === '👍', 20000));
+    await ev(A, async () => { const l = await window.__sharik.S.messages.all(); await window.__sharik.core.react(l.find(x => x.text === 'رد باسم').id, ''); });
+    check('taken back on A: gone everywhere', await waitFor(async () => !(await rxOf(A2, a)) && !(await rxOf(B, a)), 20000));
 
     // ---------------------------------------------------------------- a call rings on both, stays with the one that answers
     await ev(B, a => window.__sharik.calls.start(a, false), a);

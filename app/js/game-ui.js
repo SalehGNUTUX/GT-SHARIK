@@ -9,6 +9,7 @@ import { EMOTES } from './games.js';
 import { LEVELS } from './game-ai.js';
 import { CARDS } from './cards.js';
 import { poolView, FELT, FRAME, CUE } from './pool-ui.js';
+import { gameWindow } from './game-win.js';
 import { FELTS, FRAMES, CLOCKS, CUES } from './pool.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -54,7 +55,7 @@ const TX = {
     ginvites: (n, g, grp) => `«${n}» يدعو أعضاء «${grp}» إلى لعب «${g}»`, lobby: 'غرفة الانتظار', joined: 'انضمّ', noReply: 'لم يردّ بعد', declined: 'اعتذر', start: 'ابدأ اللعب',
     waitHost: n => `انضممت. بانتظار أن يبدأ «${n}» اللعبة…`, needTwo: 'تبدأ اللعبة حين ينضمّ لاعب واحد على الأقل',
     accept: 'العب', join: 'انضمّ', decline: 'لا، شكراً', cancel: 'إلغاء الدعوة', resign: 'استسلام', again: 'جولة أخرى', next: 'الجولة التالية', waitAgain: n => `بانتظار «${n}»…`, waitHostNext: n => `بانتظار «${n}» ليبدأ الجولة التالية`,
-    theyWant: n => `«${n}» يريد جولة أخرى`, leave: 'خروج', minimize: 'تصغير', chat: 'الدردشة', chatHide: 'إخفاء الدردشة', chatSay: 'اكتب رسالة', send: 'إرسال', chatEmpty: 'لا رسائل بعد', more: 'المزيد', turn: 'قلب الشاشة', turnBack: 'إرجاع الشاشة', confirmLeave: 'الخروج من اللعبة؟', confirmResign: 'الاستسلام في هذه الجولة؟',
+    theyWant: n => `«${n}» يريد جولة أخرى`, leave: 'خروج', minimize: 'تصغير', winFull: 'ملء النافذة', winFree: 'نافذة صغيرة تتحرك', chat: 'الدردشة', chatHide: 'إخفاء الدردشة', chatSay: 'اكتب رسالة', send: 'إرسال', chatEmpty: 'لا رسائل بعد', more: 'المزيد', turn: 'قلب الشاشة', turnBack: 'إرجاع الشاشة', confirmLeave: 'الخروج من اللعبة؟', confirmResign: 'الاستسلام في هذه الجولة؟',
     round: r => `الجولة ${r}`, roundsWon: n => `الجولات: ${n}`, points: 'النقاط في هذه الجولة', yourTurn: 'دورك', theirTurn: n => `دور «${n}»`, you: 'أنت',
     won: 'فزت بهذه الجولة!', lost: n => `فاز «${n}» بهذه الجولة`, wonBy: n => `فاز «${n}»!`, draw: 'تعادل', void: 'توقفت الجولة: خرج أحد اللاعبين',
     cardWin: 'فزت!', cardLose: 'خسرت هذه الجولة', cardDraw: 'تعادل', cardLoseHint: 'لا بأس، الجولة القادمة لك!', cardClose: 'إغلاق (تبقى في اللعبة)',
@@ -101,7 +102,7 @@ const TX = {
     ginvites: (n, g, grp) => `“${n}” invites the members of “${grp}” to play “${g}”`, lobby: 'Waiting room', joined: 'joined', noReply: 'no answer yet', declined: 'declined', start: 'Start the game',
     waitHost: n => `You joined. Waiting for “${n}” to start…`, needTwo: 'The game starts once at least one player has joined',
     accept: 'Play', join: 'Join', decline: 'No, thanks', cancel: 'Cancel invitation', resign: 'Resign', again: 'Another round', next: 'Next round', waitAgain: n => `Waiting for “${n}”…`, waitHostNext: n => `Waiting for “${n}” to start the next round`,
-    theyWant: n => `“${n}” wants another round`, leave: 'Leave', minimize: 'Minimize', chat: 'Chat', chatHide: 'Hide the chat', chatSay: 'Type a message', send: 'Send', chatEmpty: 'No messages yet', more: 'More', turn: 'Turn the screen', turnBack: 'Turn the screen back', confirmLeave: 'Leave the game?', confirmResign: 'Resign this round?',
+    theyWant: n => `“${n}” wants another round`, leave: 'Leave', minimize: 'Minimize', winFull: 'Fill the window', winFree: 'A small window to move about', chat: 'Chat', chatHide: 'Hide the chat', chatSay: 'Type a message', send: 'Send', chatEmpty: 'No messages yet', more: 'More', turn: 'Turn the screen', turnBack: 'Turn the screen back', confirmLeave: 'Leave the game?', confirmResign: 'Resign this round?',
     round: r => `Round ${r}`, roundsWon: n => `Rounds: ${n}`, points: 'Points this round', yourTurn: 'Your turn', theirTurn: n => `${n}’s turn`, you: 'You',
     won: 'You won this round!', lost: n => `${n} won this round`, wonBy: n => `${n} wins!`, draw: 'Draw', void: 'The round stopped: a player left',
     cardWin: 'You win!', cardLose: 'You lost this round', cardDraw: 'Draw', cardLoseHint: 'Never mind, the next one is yours!', cardClose: 'Close (you stay in the game)',
@@ -422,6 +423,7 @@ export function initGameUi(x) {
 
   // ---------------------------------------------------------------- the window
   // game sounds (the shots, the end-of-round tune): this device's choice, kept; the invitation's ring is separate
+  const gwin = gameWindow(() => $('#game') || document.createElement('div'));
   const gameMuted = () => localStorage.getItem('sharik.gameSound') === 'off';
 
   // ---------------------------------------------------------------- the phone on its side
@@ -552,8 +554,10 @@ export function initGameUi(x) {
       h('button', { class: 'iconbtn' + (gameMuted() ? ' off' : ''), id: 'gamemute', type: 'button', title: gameMuted() ? T_.soundOn : T_.soundOff, 'aria-label': gameMuted() ? T_.soundOn : T_.soundOff, 'aria-pressed': String(gameMuted()),
         onclick: () => { localStorage.setItem('sharik.gameSound', gameMuted() ? 'on' : 'off'); render(); } }, icon(gameMuted() ? 'volumeOff' : 'volume')),
       h('button', { class: 'iconbtn', id: 'gameinfo', title: T_.info, 'aria-label': T_.info, onclick: () => infoSheet(s.g) }, icon('info')),
+      h('button', { class: 'iconbtn', id: 'gamesize', type: 'button', title: gwin.free(s.g === 'pool') ? T_.winFull : T_.winFree, 'aria-label': gwin.free(s.g === 'pool') ? T_.winFull : T_.winFree, onclick: () => { gwin.toggle(); render(); } }, icon(gwin.free(s.g === 'pool') ? 'expand' : 'window')),
       s.step === 'playing' ? h('button', { class: 'iconbtn', id: 'gamemin', title: T_.minimize, 'aria-label': T_.minimize, onclick: () => { ui.min = true; render(); } }, icon('minus')) : null,
       quit);
+    const free = !side && gwin.free(s.g === 'pool');
     const body = h('div', { class: 'gbody' });
     const foot = h('footer', {});
     let card = null;
@@ -590,7 +594,7 @@ export function initGameUi(x) {
         const stEl = body.querySelector('#gamestatus'); if (stEl) { stEl.className = 'gstatus'; stEl.textContent = '…'; }
         if (ui.poolHold !== s.gid + '/' + s.round) { ui.poolHold = s.gid + '/' + s.round; ui.pool.onIdle(() => { if (games.s === s) render(); }); }
       } else if (!s.st.over) { if (!side && (seat >= 0 || s.kind === 'local')) foot.append(h('button', { class: 'btn danger', id: 'gameresign', onclick: async () => { if (await ask(T_.confirmResign, { ok: T_.resign, danger: true }) && games.s === s) games.resign(); } }, icon('flag'), T_.resign));
-        if (!side && native && native.orient && s.g !== 'pool') foot.append(h('button', { class: 'btn', id: 'gameturn', type: 'button', onclick: () => rotate(!ui.rot) }, h('i', { class: 'grot', text: '⟲' }), ui.rot ? T_.turnBack : T_.turn)); }
+        if (!side && !free && native && native.orient && s.g !== 'pool') foot.append(h('button', { class: 'btn', id: 'gameturn', type: 'button', onclick: () => rotate(!ui.rot) }, h('i', { class: 'grot', text: '⟲' }), ui.rot ? T_.turnBack : T_.turn)); }
       else {
         if (s.wantThem && !s.wantMe) body.append(h('p', { class: 'gnote', text: T_.theyWant(name(s.peer)) }));
         foot.append(h('button', { class: 'btn', id: 'gameleave', onclick: () => games.leave() }, icon('leave'), T_.leave), againButton(s, 'gameagain'));
@@ -601,7 +605,10 @@ export function initGameUi(x) {
     }
     const fx = s.step === 'playing' && s.st.over && card ? outcome(s) : '';
     const over = s.step === 'playing' && s.st.over;
-    show(el, h('div', { class: 'gamewin' + (s.g === 'pool' ? ' wide' : '') + (side ? ' side g-' + s.g + '-win' : '') + (side && over ? ' over' : '') + (fx ? ' fx-' + fx : ''), role: 'dialog', 'aria-label': T_.names[s.g] }, head, body, foot, card, side && ui.more ? moreMenu(s, games.mySeat(s)) : null));
+    const win = h('div', { class: 'gamewin' + (s.g === 'pool' ? ' wide' : '') + (side ? '' : free ? ' free' : ' full') + (side ? ' side g-' + s.g + '-win' : '') + (side && over ? ' over' : '') + (fx ? ' fx-' + fx : ''), role: 'dialog', 'aria-label': T_.names[s.g] }, head, body, foot, card, side && ui.more ? moreMenu(s, games.mySeat(s)) : null,
+      free ? gwin.EDGES.map(z => h('i', { class: 'gz ' + z, 'data-z': z, 'aria-hidden': 'true' })) : null);
+    if (free) gwin.dress(win);
+    show(el, win);
     if (s.step === 'playing' && s.g === 'odd') oddClock(s);
   }
 
@@ -1225,6 +1232,8 @@ export function initGameUi(x) {
     if (ui.lvl) { ui.lvl = false; render(); return true; }
     if (ui.emo) { ui.emo = false; render(); return true; }
     if (s.step === 'playing' && s.st.over && ui.cardOff !== s.gid + '/' + s.round) { ui.cardOff = s.gid + '/' + s.round; render(); return true; }
+    // a small window stands beside the chat: Back is for what is behind it
+    if (s.step === 'playing' && !onSide(s) && gwin.free(s.g === 'pool') && innerWidth <= 600) return false;
     if (s.step === 'playing') { ui.min = true; render(); return true; }
     return false;
   }

@@ -6,8 +6,9 @@ import { Games } from './games.js';
 import { initGameUi } from './game-ui.js';
 import * as S from './store.js';
 import { emojiPanel, onlyEmojis, bigEmojis } from './emoji.js';
+import { Walls, WALLS } from './walls.js';
 import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, shareText, SITE, REPO } from './i18n.js';
-import { icon } from './icons.js';
+import { icon, netIcon } from './icons.js';
 import { NetState, describe } from './net-state.js';
 import { AppLock, MIN as LOCK_MIN, AFTER as LOCK_AFTER } from './lock.js';
 import { patternPad, isPattern, DOTS } from './pattern.js';
@@ -75,7 +76,7 @@ const put = (el, ...kids) => { for (const k of kids.flat()) if (k != null && k !
 // a copy: the desktop's bridge is frozen, and the tests stand in for a phone's parts on this one
 const native = window.sharikNative ? Object.assign({}, window.sharikNative) : null;
 let core, calls, gcalls, games, gui;
-const lock = new AppLock();
+const lock = new AppLock(), walls = new Walls();
 const ui = { chat: null, filter: '', typing: new Map(), urls: new Map(), rec: null, dialog: null };
 
 // ------------------------------------------------------------------ start
@@ -87,6 +88,7 @@ async function boot() {
   if (native.lang) native.lang(getLang());
   core = new Core(native);
   await core.init();
+  await walls.load(id => core.contacts.has(id) || core.groups.has(id));
   await lock.load();
   calls = new Calls(core);
   gcalls = new GroupCalls(core);
@@ -109,6 +111,7 @@ function wire() {
   core.on('nearby', () => { renderList(); if (ui.dialog === 'add') renderAddList(); });
   core.on('presence', id => { renderList(); paintNet(); if (ui.chat === id) { renderHead(); renderComposer(); } });
   core.on('message', (m, notify) => onMessage(m, notify));
+  core.on('reacted', (m, from, e) => onReacted(m, from, e));
   core.on('deleted', m => {
     const el = document.getElementById('m-' + m.id); if (el) el.remove();
     for (const v of document.querySelectorAll('.viewer')) if (v.dataset.mid === m.id) v.remove();
@@ -177,6 +180,8 @@ function wire() {
   window.addEventListener('focus', () => { if (ui.chat) markRead(ui.chat); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && ui.chat) markRead(ui.chat); });
   document.addEventListener('click', () => closeMenu());
+  core.on('pins', () => renderList());
+  document.addEventListener('pointerdown', e => document.body.classList.toggle('touch', e.pointerType === 'touch'), true);
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (closeTopLayer()) return;
@@ -242,7 +247,7 @@ function render() {
         h('label', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: t('search'), value: ui.filter, oninput: e => { ui.filter = e.target.value; renderList(); } })),
         h('div', { id: 'permbar' }),
         h('div', { id: 'nearby' }),
-        h('div', { class: 'list', id: 'list' })),
+        listHands(h('div', { class: 'list', id: 'list' }))),
       h('main', { class: 'main', id: 'main' }))));
   renderMe(); renderList(); renderPermBar();
   if (ui.chat) openChat(ui.chat); else renderWelcome();
@@ -548,7 +553,8 @@ const refreshBar = () => { const b = $('#app .bar'); if (b) b.replaceWith(topBar
 
 // ------------------------------------------------------------------ what this device is connected to (net-state.js)
 const netNow = () => describe(ui.net && ui.net.s, { remote: !!ui.irohOn, bt: [...core.contacts.keys()].some(id => core.isOnline(id) && core.via(id) === 'bt'), ir: [...core.contacts.keys()].some(id => core.isOnline(id) && core.via(id) === 'net') });
-const bars = n => n === null ? null : h('i', { class: 'bars b' + n, 'aria-hidden': 'true' }, h('u'), h('u'), h('u'), h('u'));
+// the picture says the kind at a glance, as the phone's own bar does: waves for Wi-Fi, a staircase for mobile data
+const netPic = (kind, level, off) => kind === 'wifi' || kind === 'cell' ? netIcon(kind, off ? 0 : level, off) : icon({ cable: 'cable', hotspot: 'share', bt: 'link', none: 'wifiOff' }[kind] || 'globe');
 const levelWord = n => n === null ? '' : t('netLevels')[n];
 function paintNet() {
   const el = $('#netstate span'); if (!el) return;
@@ -556,19 +562,20 @@ function paintNet() {
   el.className = 'net ' + n.tone; el.dataset.net = n.kind + (n.off ? '-off' : ''); el.dataset.level = n.level === null ? '' : String(n.level);
   $('#netstate').title = t('netTitle');
   const name = t('netKinds')[n.kind];
-  morphKids(el, [bars(n.level) || icon(n.tone === 'bad' ? 'wifiOff' : 'wifi'), h('em', { text: (n.off ? t('netOff', name) : name) + (n.level === null ? '' : ' · ' + levelWord(n.level)) })]);
+  morphKids(el, [netPic(n.kind, n.level, n.off), h('em', { text: (n.off ? t('netOff', name) : name) + (n.level === null ? '' : ' · ' + levelWord(n.level)) })]);
   if (ui.dialog === 'net') netRows();
 }
 function netRows() {
   const box = $('#netrows'); if (!box) return;
   const s = (ui.net && ui.net.s) || {}, n = netNow();
-  const row = (name, val, level, tone) => h('div', { class: 'netrow ' + tone }, h('b', { text: name }), h('span', { text: val }), bars(level));
+  const row = (name, val, pic, tone) => h('div', { class: 'netrow ' + tone }, h('b', { text: name }), h('span', { text: val }), pic);
+  const radio = s.lan ? n.lanLevel : s.cell && typeof s.cellLevel === 'number' ? s.cellLevel : null;
   // only what the device is on: on mobile data nothing is said of Wi-Fi or a cable
   const join = (...x) => x.filter(Boolean).join(' · ');
   const net = n.net === true ? join(t('netWorks'), levelWord(n.netLevel), typeof s.rtt === 'number' && t('netMs', s.rtt)) : t(n.net === false ? 'netNoNet' : 'netUnknown');
   const why = n.kind === 'cell' && n.tone === 'warn' ? t('netWhy')[core.info.edition === 'global' ? 'cellOff' : 'cellLocal'] : n.kind === 'none' ? t('netWhy').none : '';
-  morphKids(box, [n.kind === 'none' ? null : row(t('netKinds')[n.kind], s.lan ? levelWord(n.lanLevel) : '', s.lan ? n.lanLevel : s.cell && typeof s.cellLevel === 'number' ? s.cellLevel : null, 'ok'),
-    n.kind === 'net' ? null : row(t('netNetRow'), net, n.netLevel, n.net === true ? 'ok' : n.net === false ? 'bad' : 'warn'),
+  morphKids(box, [n.kind === 'none' ? null : row(t('netKinds')[n.kind], levelWord(radio), netPic(n.kind, radio, false), 'ok'),
+    n.kind === 'net' ? null : row(t('netNetRow'), net, icon('globe'), n.net === true ? 'ok' : n.net === false ? 'bad' : 'warn'),
     s.ip ? row(t('netIp'), s.ip, null, '') : null, why ? h('p', { class: 'hint', text: why }) : null, h('p', { class: 'hint' }, icon('shield'), t('netPrivacy'))].filter(Boolean));
 }
 function netDialog() { dialog('net', t('netTitle'), h('div', { id: 'netrows' })); netRows(); if (ui.net) ui.net.look(true); }
@@ -578,7 +585,7 @@ async function renderList() {
   const el = $('#list'); if (!el) return;
   const seq = ++listSeq;
   const items = await core.chatList();
-  if (seq !== listSeq) return;
+  if (seq !== listSeq || ui.rowDrag) return;                        // a row is in hand: drawn again when it is put down
   const near = [...core.nearby.values()].filter(p => !core.link.isMine(p.id) && !(core.personOf(p.id) && core.personOf(p.id) !== p.id) && (!core.contacts.has(p.id) || core.contacts.get(p.id).needsRepair));
   // rebuilt in memory, then only what changed is touched on screen (no blinking pictures on every presence change)
   const banners = [];
@@ -598,14 +605,84 @@ async function renderList() {
     const prev = typing && typing.until > Date.now()
       ? h('span', { class: 'prev typing', text: it.type === 'group' ? t('typingIn', core.displayName(typing.from)) : t('typing') })
       : previewOf(it);
-    rows.push(h('button', { class: 'row' + (ui.chat === it.id ? ' active' : '') + (it.unread ? ' unread' : ''), 'data-chat': it.id, onclick: () => openChat(it.id) },
+    rows.push(h('button', { class: 'row' + (ui.chat === it.id ? ' active' : '') + (it.unread ? ' unread' : '') + (it.pin ? ' pinned' : ''), 'data-chat': it.id, onclick: () => openChat(it.id) },
       avatar(it.id),
       h('div', { class: 'mid' },
-        h('div', { class: 'l1' }, h('span', { class: 'name', dir: 'auto', text: it.name }), it.last ? h('span', { class: 'when', text: shortWhen(it.last.ts) }) : null),
+        h('div', { class: 'l1' }, h('span', { class: 'name', dir: 'auto', text: it.name }), it.last ? h('span', { class: 'when', text: shortWhen(it.last.ts) }) : null, it.pin ? h('span', { class: 'pinmark', title: t('pinned') }, icon('pin')) : null),
         h('div', { class: 'l2' }, prev, it.unread ? h('span', { class: 'badge', text: String(it.unread) }) : null))));
   }
   morphKids(el, rows);
   updateTitle(items);
+}
+
+const pinButton = id => {
+  const b = h('button', { class: 'btn wide', id: 'pinbtn', type: 'button', onclick: async () => { await core.pin(id, !core.topped.includes(id)); label(); } });
+  const label = () => b.replaceChildren(icon('pin'), core.topped.includes(id) ? t('pinOff') : t('pinOn'));
+  label(); return h('div', { class: 'section' }, b);
+};
+/** A chat's menu in the list: right click, or a long press on a phone. */
+function rowMenu(x, y, id) {
+  const on = core.topped.includes(id), rows = [...$('#list').querySelectorAll('.row.pinned')].map(r => r.dataset.chat), i = rows.indexOf(id);
+  const swap = d => { const l = [...core.topped], a = l.indexOf(id), b = l.indexOf(rows[i + d]); if (a >= 0 && b >= 0) { [l[a], l[b]] = [l[b], l[a]]; core.setPins(l); } };
+  popMenu(x, y, [['comments', t('chatOpen'), () => openChat(id)], ['pin', on ? t('pinOff') : t('pinOn'), () => core.pin(id, !on)],
+    on && i > 0 && ['up', t('pinUp'), () => swap(-1)], on && i >= 0 && i < rows.length - 1 && ['down', t('pinDown'), () => swap(1)]].filter(Boolean));
+}
+/** The pinned chats change places by being carried: a long press then a move on a phone, a plain drag with a mouse. */
+function listHands(list) {
+  let d = null, hush = 0;
+  const rowAt = e => e.target.closest && e.target.closest('.row[data-chat]');
+  const take = (row, x, y) => ({ row, id: row.dataset.chat, x, y, y0: y, armed: false, moved: false, timer: null, can: row.classList.contains('pinned') && !ui.filter.trim() });
+  const lift = () => { clearTimeout(d.timer); d.timer = null; d.armed = true; d.row.classList.add('lift'); if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {} };
+  function carry(y) {
+    if (!d.can) return;
+    if (!d.moved) { if (Math.abs(y - d.y0) < 6) return; d.moved = true; ui.rowDrag = true; }
+    const box = list.getBoundingClientRect(), row = d.row;
+    if (y < box.top + 24) list.scrollTop -= 8; else if (y > box.bottom - 24) list.scrollTop += 8;
+    // the neighbour gives way once the one in hand is past its middle; the starting point moves with the place
+    for (;;) {
+      const up = row.previousElementSibling, dn = row.nextElementSibling, off = y - d.y;
+      if (up && up.classList.contains('pinned') && off < -up.offsetHeight / 2) { d.y -= up.offsetHeight; up.before(row); }
+      else if (dn && dn.classList.contains('pinned') && off > dn.offsetHeight / 2) { d.y += dn.offsetHeight; dn.after(row); }
+      else break;
+    }
+    row.style.transform = `translateY(${y - d.y}px)`;
+  }
+  function drop(menu, cancelled) {
+    const o = d; d = null; if (!o) return;
+    clearTimeout(o.timer); o.row.classList.remove('lift'); o.row.style.transform = '';
+    if (o.moved) {
+      hush = Date.now(); ui.rowDrag = false;
+      const order = [...list.querySelectorAll('.row.pinned')].map(r => r.dataset.chat);
+      if (!cancelled) core.setPins([...order, ...core.topped.filter(id => !order.includes(id))]);
+      renderList();
+    } else if (menu && o.armed) { hush = Date.now(); rowMenu(o.x, o.y0, o.id); }
+  }
+  list.addEventListener('touchstart', e => {
+    if (d) drop(false, true);
+    const row = rowAt(e); if (!row || e.touches.length !== 1) return;
+    d = take(row, e.touches[0].clientX, e.touches[0].clientY); d.touch = true; d.timer = setTimeout(lift, 450);
+  }, { passive: true });
+  list.addEventListener('touchmove', e => {
+    if (!d || !d.touch) return;
+    const p = e.touches[0];
+    if (!d.armed) { if (Math.abs(p.clientX - d.x) > 10 || Math.abs(p.clientY - d.y0) > 10) { clearTimeout(d.timer); d = null; } return; }
+    if (e.cancelable) e.preventDefault();                               // in hand: the list stays still under it
+    carry(p.clientY);
+  }, { passive: false });
+  list.addEventListener('touchend', e => { if (!d || !d.touch) return; if (d.armed && e.cancelable) e.preventDefault(); drop(true); });
+  list.addEventListener('touchcancel', () => { if (d && d.touch) drop(false, true); });
+  list.addEventListener('contextmenu', e => {
+    const row = rowAt(e); if (!row) return;
+    e.preventDefault();
+    if (d && d.touch) { if (!d.armed) lift(); return; }                  // a long press the phone reports first
+    if (Date.now() - hush > 900) rowMenu(e.clientX, e.clientY, row.dataset.chat);
+  });
+  list.addEventListener('dragstart', e => e.preventDefault());
+  list.addEventListener('mousedown', e => { const row = rowAt(e); if (!d && row && e.button === 0) d = take(row, e.clientX, e.clientY); });
+  window.addEventListener('mousemove', e => { if (!d || d.touch) return; if (!(e.buttons & 1)) { drop(false, true); return; } carry(e.clientY); if (d.moved) d.row.classList.add('lift'); });
+  window.addEventListener('mouseup', () => { if (d && !d.touch) drop(false); });
+  list.addEventListener('click', e => { if (Date.now() - hush < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
+  return list;
 }
 
 function previewOf(it) {
@@ -645,9 +722,9 @@ function openChat(id) {
   for (const u of ui.urls.values()) URL.revokeObjectURL(u);
   ui.urls.clear();
   $('#app').classList.add('chatting');
-  clear($('#main')).append(
+  clear($('#main')).append(walls.node(walls.of(id)),
     h('header', { class: 'head', id: 'head' }),
-    h('div', { class: 'msgs', id: 'msgs' }),
+    h('div', { class: 'msgs', id: 'msgs', onscroll: () => { const f = $('#rxfloat'); if (f) f.remove(); } }),
     h('div', { class: 'typingline', id: 'typing' }),
     h('div', { id: 'composer' }));
   renderHead(); renderMessages(); renderComposer(); renderList();
@@ -729,6 +806,7 @@ function msgNodes(m, prev) {
   const wrap = h('div', { class: `msg ${mine ? 'out' : 'in'}${first ? ' first' : ''}`, id: 'm-' + m.id, 'data-from': m.from });
   if (!mine && first && m.chat.startsWith('g:')) wrap.append(h('div', { class: 'sender', text: core.displayName(m.from) }));
   wrap.append(bubble(m, mine));
+  const rx = rxChips(m); if (rx) wrap.append(rx);
   if (ui.msgMap) ui.msgMap.set(m.id, m);
   if (ui.sel && ui.sel.has(m.id)) wrap.classList.add('sel');
   msgGestures(wrap, m);
@@ -865,7 +943,10 @@ function onMessage(m, notify) {
     const old = document.getElementById('m-' + m.id);
     if (old) {
       const ob = old.querySelector('.bubble');
+      const end = el.scrollHeight - el.scrollTop - el.clientHeight < 60, or = old.querySelector('.rxs'), nr = rxChips(m);
+      if (or) { if (nr) or.replaceWith(nr); else or.remove(); } else if (nr && ob) ob.after(nr);
       if (ob) ob.replaceWith(bubble(m, m.from === core.myId));
+      if (end && !!or !== !!nr) el.scrollTop = el.scrollHeight;
       else old.replaceWith(...msgNodes(m, m).filter(n => !n.classList.contains('daysep')));
     } else if (el) {
       const near = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
@@ -885,6 +966,77 @@ function onMessage(m, notify) {
     if (!(calls.call && calls.call.step === 'live')) sounds.play('msg');
   }
   renderList();
+}
+
+// ------------------------------------------------------------------ reactions to a message
+const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+const myRx = m => ((m.rx || {})[core.myId] || {}).e || '';
+const emoLabels = () => ({ hint: t('emoHint'), recent: t('emoRecent'), faces: t('emoFaces'), hands: t('emoHands'), hearts: t('emoHearts'), nature: t('emoNature'), food: t('emoFood'), activity: t('emoActivity') });
+/** My reaction to m; the same one again takes it back. */
+async function react(m, e) {
+  closeMenu(); exitSelect();
+  const now = await S.messages.get(m.id);
+  if (now) await core.react(m.id, myRx(now) === e ? '' : e);
+}
+/** The row of emojis: over the message after a long press, and at the top of its menu. */
+function rxRow(m) {
+  const mine = myRx(m), list = mine && !QUICK.includes(mine) ? [mine, ...QUICK.slice(0, 5)] : QUICK;
+  return h('div', { class: 'rxrow', role: 'toolbar', 'aria-label': t('react'), onclick: e => e.stopPropagation() },
+    list.map(e => h('button', { class: 'rxbtn' + (e === mine ? ' on' : ''), type: 'button', 'data-rx': e, title: e, 'aria-pressed': String(e === mine), text: e, onclick: () => react(m, e) })),
+    h('button', { class: 'rxbtn more', id: 'rxmore', type: 'button', title: t('reactMore'), 'aria-label': t('reactMore'), onclick: () => rxPick(m) }, icon('plus')));
+}
+function rxPick(m) {
+  closeMenu();
+  let lay = null;
+  const close = () => lay.remove();
+  lay = layer(h('div', { class: 'overlay sheetov', onclick: e => { if (e.target === e.currentTarget) close(); } },
+    h('div', { class: 'sheet rxsheet', role: 'dialog', 'aria-modal': 'true' },
+      h('header', {}, h('b', { text: t('react') }), h('button', { class: 'iconbtn', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close'))),
+      emojiPanel(h, e => { close(); if (e !== myRx(m)) react(m, e); else exitSelect(); }, emoLabels()))));
+}
+/** Over the message, or under it when there is no room above. */
+function rxFloat(m) {
+  const el = document.getElementById('m-' + m.id), box = $('#msgs');
+  if (!el || !box || !core.reactable(m)) return;
+  const bar = h('div', { class: 'rxfloat', id: 'rxfloat' }, rxRow(m));
+  document.body.append(bar);
+  const b = el.querySelector('.bubble').getBoundingClientRect(), r = { width: bar.offsetWidth, height: bar.offsetHeight }, area = box.getBoundingClientRect();
+  const top = b.top - r.height - 8 >= area.top ? b.top - r.height - 8 : Math.min(Math.max(b.bottom + 8, area.top + 8), area.bottom - r.height - 8);
+  bar.style.top = top + 'px';
+  bar.style.left = Math.max(8, Math.min(b.left + b.width / 2 - r.width / 2, innerWidth - r.width - 8)) + 'px';
+}
+/** Under the bubble: each emoji once, with how many; a tap says who. */
+function rxChips(m) {
+  const by = new Map();
+  for (const r of Object.values(m.rx || {})) if (r.e) by.set(r.e, (by.get(r.e) || 0) + 1);
+  if (!by.size) return null;
+  const n = [...by.values()].reduce((a, b) => a + b, 0), top = [...by].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  return h('button', { class: 'rxs' + (myRx(m) ? ' mine' : ''), type: 'button', 'aria-label': t('reactWho'), onclick: () => rxWho(m.id) }, top.map(([e]) => h('span', { text: e })), n > 1 ? h('i', { text: String(n) }) : null);
+}
+async function rxWho(mid) {
+  const m = await S.messages.get(mid); if (!m) return;
+  let lay = null;
+  const close = () => lay.remove(), list = Object.entries(m.rx || {}).filter(([, r]) => r.e).sort((a, b) => b[1].at - a[1].at), can = core.reactable(m);
+  lay = layer(h('div', { class: 'overlay sheetov', onclick: e => { if (e.target === e.currentTarget) close(); } },
+    h('div', { class: 'sheet', id: 'rxwho', role: 'dialog', 'aria-modal': 'true' },
+      h('header', {}, h('b', { text: t('reactWho') }), h('button', { class: 'iconbtn', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close'))),
+      h('div', { class: 'rxlist' }, list.map(([id, r]) => {
+        const me = id === core.myId && can;
+        return h(me ? 'button' : 'div', { class: 'sheetrow', id: me ? 'rxmine' : null, onclick: me ? () => { close(); react(m, r.e); } : null },
+          avatar(id, 'sm'), h('span', { class: 'st' }, h('b', { dir: 'auto', text: whoName(id) }), me ? h('small', { text: t('reactUndo') }) : null), h('span', { class: 'rxe', text: r.e }));
+      })))));
+}
+/** Someone reacted to a message of mine while I look elsewhere: said once a minute at most for each message. */
+function onReacted(m, from, e) {
+  if (ui.chat === m.chat && document.hasFocus() && !document.hidden && !lock.locked) return;
+  const k = from + m.id, last = (ui.rxSaid ||= new Map()).get(k) || 0;
+  if (Date.now() - last < 60000) return;
+  ui.rxSaid.set(k, Date.now()); if (ui.rxSaid.size > 200) ui.rxSaid.delete(ui.rxSaid.keys().next().value);
+  const who = core.displayName(from), what = m.kind === 'text' ? m.text.slice(0, 80) : m.kind === 'voice' ? t('voiceMsg') : m.kind === 'image' ? t('photo') : (m.file && m.file.name) || '';
+  const body = lock.on ? t('reacted') : e + ' ' + t('reactedTo', what);
+  if (native.popup && !document.hasFocus()) native.popup({ kind: 'msg', who: from, ref: m.chat, title: core.groups.has(m.chat) ? who + ' — ' + core.groups.get(m.chat).name : who, body,
+    tag: '💬 ' + t('reacted'), actions: [{ id: 'close', label: t('close'), style: 'plain' }, { id: 'open', label: t('open'), style: 'main' }], ttl: 6000 });
+  else native.attention(who, body);
 }
 
 // ------------------------------------------------------------------ composer
@@ -934,7 +1086,7 @@ function renderComposer() {
   const panelBox = h('div', { class: 'emowrap' });
   const togglePanel = open => {
     ui.emoOpen = open; emoBtn.setAttribute('aria-expanded', String(open)); emoBtn.classList.toggle('on', open);
-    panelBox.replaceChildren(...(open ? [emojiPanel(h, insert, { hint: t('emoHint'), recent: t('emoRecent'), faces: t('emoFaces'), hands: t('emoHands'), hearts: t('emoHearts'), nature: t('emoNature'), food: t('emoFood'), activity: t('emoActivity') })] : []));
+    panelBox.replaceChildren(...(open ? [emojiPanel(h, insert, emoLabels())] : []));
   };
   emoBtn.addEventListener('click', () => togglePanel(!ui.emoOpen));
   ta.addEventListener('focus', () => { if (ui.emoOpen && window.innerWidth <= 760) togglePanel(false); });   // phone: the keyboard or the panel, not both
@@ -1037,6 +1189,7 @@ function renderRecording(el) {
 // ------------------------------------------------------------------ menus, toasts, lightbox
 function msgMenu(e, m) {
   closeMenu();
+  m = (ui.msgMap && ui.msgMap.get(m.id)) || m;                  // as it is now (a reaction may have come since it was drawn)
   const items = [];
   if (canReply(m)) items.push(['reply', t('reply'), () => startReply(m)]);
   if (m.kind === 'text') items.push(['copy', t('copy'), () => { navigator.clipboard.writeText(m.text).then(() => toast(t('copied'))); }]);
@@ -1046,9 +1199,9 @@ function msgMenu(e, m) {
   if (m.from === core.myId && (m.state === 'failed' || (m.state === 'cancelled' && m.file))) items.push(['refresh', t(m.state === 'cancelled' ? 'resend' : 'retry'), () => resend(m)]);
   if (m.state === 'sending' || m.state === 'receiving') items.push(['close', t('cancel'), () => core.cancelTransfer(m.id)]);
   items.push(['trash', t('delete'), async () => { if (await ask(t('confirmDelete1'), { ok: t('delete'), danger: true })) core.deleteForMe(m.id); }, 'danger']);
-  popMenu(e.clientX, e.clientY, items);
+  popMenu(e.clientX, e.clientY, items, m.chat === ui.chat && core.reactable(m) ? rxRow(m) : null);
 }
-function closeMenu() { const m = $('#menu'); if (m) m.remove(); }
+function closeMenu() { for (const m of [$('#menu'), $('#rxfloat')]) if (m) m.remove(); }
 
 function toast(text, ms = 3500) {
   const el = h('div', { class: 'toast', text });
@@ -1087,9 +1240,9 @@ function sheet(title, items) {
         h('span', { class: 'si' }, icon(ic)), h('span', { class: 'st' }, h('b', { text: label }), sub ? h('small', { text: sub }) : null))))));
 }
 
-function popMenu(x, y, items) {
+function popMenu(x, y, items, top) {
   closeMenu();
-  const menu = h('div', { class: 'menu', id: 'menu' }, items.map(([ic, label, fn, cls]) => h('button', { class: cls || '', onclick: ev => { ev.stopPropagation(); closeMenu(); fn(); } }, icon(ic), label)));
+  const menu = h('div', { class: 'menu', id: 'menu' }, top, items.map(([ic, label, fn, cls]) => h('button', { class: cls || '', onclick: ev => { ev.stopPropagation(); closeMenu(); fn(); } }, icon(ic), label)));
   document.body.append(menu);
   const r = menu.getBoundingClientRect();
   menu.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
@@ -1148,6 +1301,8 @@ function msgGestures(wrap, m) {
     fired = true; mode = 'press'; pressAt = Date.now();
     if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
     toggleSel(m);
+    closeMenu();
+    if (ui.sel && ui.sel.size === 1 && ui.sel.has(m.id)) rxFloat(ui.msgMap && ui.msgMap.get(m.id) || m);
   };
   wrap.addEventListener('contextmenu', e => {
     e.preventDefault();
@@ -1199,9 +1354,10 @@ function msgGestures(wrap, m) {
 
 // ------------------------------------------------------------------ selecting several messages
 function enterSelect(m) { closeMenu(); ui.sel = new Set([m.id]); markSel(); renderHead(); }
-function exitSelect() { if (!ui.sel) return; ui.sel = null; markSel(); renderHead(); }
+function exitSelect() { if (!ui.sel) return; ui.sel = null; const f = $('#rxfloat'); if (f) f.remove(); markSel(); renderHead(); }
 function toggleSel(m) {
   if (!ui.sel) { enterSelect(m); return; }
+  closeMenu();
   if (ui.sel.has(m.id)) ui.sel.delete(m.id); else ui.sel.add(m.id);
   if (!ui.sel.size) { exitSelect(); return; }
   markSel(); renderHead();
@@ -1218,7 +1374,7 @@ function renderSelBar(el) {
   const btn = (ic, title, fn, id, cls) => h('button', { class: 'iconbtn' + (cls ? ' ' + cls : ''), id, title, 'aria-label': title, onclick: fn }, icon(ic));
   el.classList.add('selbar');
   put(clear(el),
-    h('div', { class: 'hwho' }, btn('close', t('cancel'), exitSelect, 'selclose'), h('b', { class: 'selcount', id: 'selcount', text: t('selectedN', list.length) })),
+    h('div', { class: 'hwho' }, btn('close', t('cancel'), exitSelect, 'selclose'), h('b', { class: 'selcount', id: 'selcount', title: t('selectedN', list.length), text: innerWidth <= 760 ? String(list.length) : t('selectedN', list.length) })),
     h('div', { class: 'hacts' },
       one && canReply(one) ? btn('reply', t('reply'), () => startReply(one), 'selreply') : null,
       texts ? btn('copy', t('copy'), () => copyMsgs(list), 'selcopy') : null,
@@ -1630,6 +1786,7 @@ function infoDialog(id) {
     h('div', { class: 'section seg' },
       h('button', { class: 'btn', onclick: () => { closeDialog(); startCall(id, false); } }, icon('phone'), t('voiceCall')),
       h('button', { class: 'btn', onclick: () => { closeDialog(); startCall(id, true); } }, icon('video'), t('videoCall'))),
+    pinButton(id), wallButton(id),
     h('div', { class: 'section' },
       h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true })) { await core.clearChat(id); closeDialog(); } } }, icon('trash'), t('clearChat'))),
     h('div', { class: 'section' },
@@ -1695,6 +1852,7 @@ function groupInfo(g) {
     h('div', { class: 'section' }, h('b', { text: t('groupMembers') }), members),
     boxes.length ? h('div', { class: 'section' }, h('b', { text: t('addMembers') }), boxes) : null,
     bannedBox,
+    pinButton(g.id), wallButton(g.id),
     h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true })) { await core.clearChat(g.id); closeDialog(); } } }, icon('trash'), t('clearChat'))),
     owner && !g.closed
       ? h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'gdelete', onclick: async () => { if (await ask(t('confirmDeleteGroup'), { ok: t('deleteGroup'), danger: true })) { await core.deleteGroup(g.id); closeDialog(); closeChat(); render(); toast(t('groupDeleted')); } } }, icon('trash'), t('deleteGroup')))
@@ -1706,6 +1864,42 @@ function groupInfo(g) {
     await core.updateGroup(g.id, ch); closeDialog(); renderHead(); renderComposer(); toast(t('saved'));
   } }, t('save'))] : null);
 }
+
+// ------------------------------------------------------------------ chat wallpapers (walls.js)
+/** The choices for one chat, or for all of them (chat null). */
+function wallPicker(chat) {
+  const box = h('div', { class: 'wallbox' });
+  const paint = () => { const w = $('#main > .wallp'); if (w && ui.chat) w.replaceWith(walls.node(walls.of(ui.chat))); };
+  const draw = () => {
+    const cur = walls.own(chat), set = async w => { await walls.set(chat, w); paint(); draw(); };
+    const thumb = (id, name, node, on, fn) => h('button', { class: 'wallth' + (on ? ' on' : ''), type: 'button', 'data-wall': id, 'aria-pressed': String(on), onclick: fn }, h('span', { class: 'wallpic' }, node, h('u'), h('u', { class: 'me' })), h('small', { text: name }));
+    const file = h('input', { type: 'file', accept: 'image/*', class: 'hidden', id: 'wallfile', onchange: async () => {
+      const f = file.files[0]; if (!f) return;
+      try { await walls.photo(chat, f); } catch (e) { toast(t('wallBad')); return; } finally { file.value = ''; }
+      paint(); draw();
+    } });
+    // how dark and how blurred, each from 0 to 100 (dark stops before black): seen at once, kept when let go
+    const slider = (id, key, max) => {
+      const say = h('em', { text: (cur ? cur[key] : 0) + '%' });
+      const live = v => { for (const el of [box.querySelector('.wallth.on .wallp'), walls.of(ui.chat) === cur && $('#main > .wallp')]) if (el) walls.tone(el, { ...cur, [key]: v }); };
+      const r = h('input', { type: 'range', id, min: 0, max, step: 5, value: cur ? cur[key] : 0, disabled: !cur, 'aria-label': t(id), oninput: () => { say.textContent = r.value + '%'; live(Number(r.value)); },
+        onchange: () => set({ ...walls.own(chat), [key]: Number(r.value) }) });
+      return h('label', { class: 'field walldim' }, h('span', {}, t(id), say), r);
+    };
+    put(clear(box), h('div', { class: 'walltone' }, slider('walldim', 'dim', 80), slider('wallblur', 'blur', 100)), h('div', { class: 'wallgrid' },
+      thumb('none', t(chat ? 'wallSame' : 'wallNone'), walls.node(chat ? walls.all : null), !cur, () => set(null)),
+      cur && cur.img ? thumb('photo', t('wallPhoto'), walls.node(cur), true, () => file.click()) : null,
+      Object.keys(WALLS).map(k => thumb(k, t('wallNames')[k], walls.node({ w: k, dim: cur && cur.w === k ? cur.dim : 0, blur: cur && cur.w === k ? cur.blur : 0 }), !!cur && cur.w === k, () => set({ w: k, dim: cur && cur.w ? cur.dim : 0, blur: cur && cur.w ? cur.blur : 0 })))),
+    file,
+    h('button', { class: 'btn wide', id: 'wallown', type: 'button', onclick: () => file.click() }, icon('image'), t('wallOwn')),
+    !chat && walls.custom() ? h('button', { class: 'btn wide ghost', id: 'wallclear', type: 'button', onclick: async () => { await walls.clearOwn(); paint(); draw(); } }, icon('refresh'), t('wallClear', walls.custom())) : null,
+    h('p', { class: 'hint', text: t(chat ? 'wallHintChat' : 'wallHint') }));
+  };
+  draw();
+  return box;
+}
+function wallDialog(chat) { dialog('wall', t('wallChat'), wallPicker(chat), null, () => infoDialog(chat)); }
+const wallButton = chat => h('div', { class: 'section' }, h('button', { class: 'btn wide', id: 'wallbtn', type: 'button', onclick: () => wallDialog(chat) }, icon('palette'), t('wallChat')));
 
 // ------------------------------------------------------------------ settings: tiles, each opening one section
 const SECTIONS = [
@@ -1798,6 +1992,7 @@ const SECTION_BODY = {
       h('div', { class: 'section' }, h('b', { text: t('theme') }), h('div', { class: 'seg' },
         h('button', { class: 'btn' + (dark ? ' on' : ''), onclick: () => { setTheme('dark'); again(); } }, icon('moon'), t('themeDark')),
         h('button', { class: 'btn' + (!dark ? ' on' : ''), onclick: () => { setTheme('light'); again(); } }, icon('sun'), t('themeLight')))),
+      h('div', { class: 'section', id: 'wallsec' }, h('b', { text: t('wallTitle') }), wallPicker(null)),
     ]];
   },
 

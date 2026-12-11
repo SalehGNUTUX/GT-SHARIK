@@ -18,9 +18,11 @@ export function describe(s, more = {}) {
   const lanLevel = s.lan === 'wifi' ? wifiLevel(s.rssi) : null;
   const radio = s.lan ? lanLevel : s.cell && typeof s.cellLevel === 'number' ? s.cellLevel : null;
   const netLevel = net === true ? rttLevel(s.rtt) ?? radio : null;
+  // as good as its weakest part: a faint Wi-Fi is not "excellent" because the internet answered quickly once
+  const low = (a, b) => a === null ? b : b === null ? a : Math.min(a, b);
   const out = (kind, tone, level, off = false) => ({ kind, off, tone, level, lanLevel, netLevel, net });
-  if (s.lan) return out(s.lan, 'ok', net === true ? netLevel : lanLevel, net === false);
-  if (s.cell) return net === false ? out('cell', 'bad', null, true) : out('cell', more.remote ? 'ok' : 'warn', netLevel);
+  if (s.lan) return out(s.lan, 'ok', net === true ? low(lanLevel, netLevel) : lanLevel, net === false);
+  if (s.cell) return net === false ? out('cell', 'bad', null, true) : out('cell', more.remote ? 'ok' : 'warn', low(radio, netLevel));
   if (net === true) return out('net', more.remote ? 'ok' : 'warn', netLevel);
   return more.bt ? out('bt', 'ok', null) : out('none', 'bad', null);
 }

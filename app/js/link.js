@@ -14,6 +14,7 @@
 // goes to their devices only: with that password one of them can take over when the central device is lost.
 import * as C from './crypto.js';
 import * as S from './store.js';
+import { cleanRx } from './core.js';
 
 export const MAX_DEVICES = 4;
 export const HISTORY = ['all', 'year', 'month', 'week', 'none'];
@@ -39,7 +40,7 @@ function canon(x) {
   if (x && typeof x === 'object') return '{' + Object.keys(x).filter(k => x[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(x[k])).join(',') + '}';
   return JSON.stringify(x);
 }
-const facts = m => canon({ state: m.state, acks: m.acks || {}, todo: [...(m.todo || [])].sort(), mt: m.mt });
+const facts = m => canon({ rx: m.rx || {}, state: m.state, acks: m.acks || {}, todo: [...(m.todo || [])].sort(), mt: m.mt });
 
 export class Link {
   constructor(core) {
@@ -352,11 +353,17 @@ export class Link {
       m.file = { name: String(x.file.name || 'file').slice(0, 200), size: Number(x.file.size) || 0, mime: String(x.file.mime || '').slice(0, 100), inApp: !!x.file.inApp, ...(Number(x.file.dur) ? { dur: Number(x.file.dur) } : {}) };
       if (m.kind !== 'file' && !m.file.inApp) return false;
     }
+    const rx = cleanRx(x.rx);
+    if (rx) m.rx = rx;
     const local = await S.messages.get(m.id);
     let out;
     if (!local) out = m;
     else {
       out = m.mt > (local.mt || 0) ? { ...local, ...m } : { ...local };
+      if (local.rx || m.rx) {            // each person's latest reaction, whichever device learnt it
+        out.rx = { ...(local.rx || {}) };
+        for (const [k, r] of Object.entries(m.rx || {})) if (!out.rx[k] || r.at > out.rx[k].at) out.rx[k] = r;
+      }
       if (local.file && local.file.path) out.file = { ...out.file, path: local.file.path };
       if (local.from === this.core.myId && local.to) {
         // sent by this person: what any device learnt about the delivery counts

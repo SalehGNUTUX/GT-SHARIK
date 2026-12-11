@@ -246,7 +246,7 @@ async function shoot(p, frac = 0.55) {
         const r0 = await A.page.evaluate(() => window.__sharik.games.s.round);
         await A.page.evaluate(() => window.__sharik.games.again()); await B.page.evaluate(() => window.__sharik.games.again());
         await waitFor(async () => (await A.page.evaluate(() => window.__sharik.games.s.round)) > r0 && !(await G(A.page)).st.over && !(await G(B.page)).st.over, 15000);
-        await A.page.keyboard.press('Escape'); await B.page.keyboard.press('Escape');
+        for (const d of [A, B]) if (await d.page.$('#gamepill')) await d.page.click('#gamepill');       // (Escape would put the new round aside)
         a = await G(A.page);
       }
       for (let k = 0; k < 8 && !a.st.over && a.mine; k++) {

@@ -5,6 +5,7 @@ import { Socket, initiate, respond } from './channel.js';
 import * as S from './store.js';
 import { isAvatar } from './avatars.js';
 import { Link } from './link.js';
+import { isEmoji } from './emoji.js';
 
 const CHUNK = 256 * 1024;
 const WINDOW = 8 * 1024 * 1024;            // bytes a sender may have in flight before the receiver confirms
@@ -23,6 +24,16 @@ const RE_KINDS = ['text', 'image', 'voice', 'file', 'call', 'game'];
 function cleanRe(re) {
   if (!re || typeof re !== 'object' || !MID_RE.test(re.id || '') || !(ID_RE.test(re.from || ''))) return undefined;
   return { id: re.id, from: re.from, kind: RE_KINDS.includes(re.kind) ? re.kind : 'text', text: typeof re.text === 'string' ? re.text.slice(0, 200) : '' };
+}
+
+// reactions: an emoji per person on a message. One not yet confirmed by everyone is sent again when they are back
+const REACT_KINDS = ['text', 'image', 'voice', 'file'], REACT_KEEP = 14 * 86400000, REACT_MAX = 500;
+/** A message's reactions, checked field by field: { person: { e: an emoji, or '' once taken back, at } } */
+export function cleanRx(rx) {
+  if (!rx || typeof rx !== 'object') return undefined;
+  const out = {};
+  for (const [id, r] of Object.entries(rx).slice(0, 64)) if (ID_RE.test(id) && r && (r.e === '' || isEmoji(r.e)) && Number(r.at) > 0 && Number(r.at) < 1e14) out[id] = { e: r.e, at: Number(r.at) };
+  return Object.keys(out).length ? out : undefined;
 }
 
 const BT_EVERY = 20000, BT_LOOK_EVERY = 10 * 60000;
@@ -107,6 +118,8 @@ export class Core {
     for (const c of await S.contacts.all()) this.contacts.set(c.id, c);
     for (const g of await S.groups.all()) this.groups.set(g.id, g);
     this._reindex();
+    this.rxOut = (await S.kv.get('rxOut')) || {};
+    this.topped = ((await S.kv.get('pins')) || []).filter(x => typeof x === 'string');      // chats kept on top, in this order (this device only)
     // anything that was "on the way" when the app closed goes back to the queue (what another own device holds: its business)
     const here = m => !m.holder || m.holder === this.devId;
     for (const m of await S.messages.byState('sending')) if (here(m)) { m.state = 'pending'; await this._put(m); }
@@ -136,6 +149,16 @@ export class Core {
     if (m.file && !m.file.inApp && !m.holder) m.holder = this.devId;          // a file on this device's disk: only this one has it
     await S.messages.put(m);
     this.link.push(m);
+  }
+  /** Changes a kept message in one go (nothing learnt meanwhile is lost) and tells the person's other devices. */
+  async _touch(id, fn) {
+    const m = await S.messages.update(id, x => {
+      fn(x);
+      x.mt = Math.max(Date.now(), (x.mt || 0) + 1); x.lt = Date.now();
+      if (x.file && !x.file.inApp && !x.holder) x.holder = this.devId;
+    });
+    if (m) this.link.push(m);
+    return m;
   }
   async _putGroup(g) { await S.groups.put(g); this.link.pushGroup(g); }
 
@@ -734,6 +757,7 @@ export class Core {
   async removeContact(id, fromMine) {
     for (const conn of this._connsOf(id)) { this._send(conn, { t: 'bye' }); setTimeout(() => conn.channel.close(), 300); }
     this.contacts.delete(id);
+    this.pin(id, false);
     this._reindex();
     this._irohAllow();
     await S.contacts.del(id);
@@ -834,6 +858,7 @@ export class Core {
   /** Gone from this device (fromMine: another device of this person dropped it, so not told again). */
   async dropGroup(gid, fromMine) {
     this.groups.delete(gid);
+    this.pin(gid, false);
     await S.groups.del(gid);
     await S.messages.deleteChat(gid);
     if (!fromMine) this.link.pushGroupDel(gid);
@@ -1023,10 +1048,11 @@ export class Core {
     const since = Date.now() - AUTO_WITHIN;
     for (const m of await S.messages.byState('failed'))
       if (m.from === this.myId && m.file && m.ts > since && !String(m.error || '').startsWith('peer-') && (m.tries || 0) < AUTO_TRIES && m.todo && m.todo.includes(peerId) && this.isOnline(peerId) && (!m.holder || m.holder === this.devId)) await this.retry(m.id, true);
+    for (const [mid, o] of Object.entries(this.rxOut)) if (o.todo.includes(peerId)) await this._sendReact(mid, peerId);
     // receipts that could not be sent while the other device was away
     const unsentReads = await S.messages.byState('read-unsent');
     const ids = unsentReads.filter(m => m.from === peerId).map(m => m.id);
-    if (ids.length && this.sendTo(peerId, { t: 'read', ids })) for (const m of unsentReads.filter(m => m.from === peerId)) { m.state = 'read'; await this._put(m); }
+    if (ids.length && this.sendTo(peerId, { t: 'read', ids })) for (const m of unsentReads.filter(m => m.from === peerId)) { m.state = 'read'; await this._touch(m.id, x => { x.state = 'read'; }); }
   }
 
   async _deliver(m, peerId) {
@@ -1112,12 +1138,57 @@ export class Core {
   }
 
   async _update(id, fn) {
-    const m = await S.messages.get(id);
-    if (!m) return null;
-    fn(m);
-    await this._put(m);
-    this.emit('message', m);
+    const m = await this._touch(id, fn);
+    if (m) this.emit('message', m);
     return m;
+  }
+
+  // ------------------------------------------------------------------ reactions
+
+  /** May this person (me, or a contact) react in this chat: whoever is in it, except a member silenced in the group. */
+  canReact(chat, who = this.myId) {
+    if (!GID_RE.test(chat)) { const c = this.contacts.get(chat); return this.isDirect(chat) && !c.needsRepair; }
+    const g = this.groups.get(chat);
+    return !!g && !g.closed && !g.removed && this._memberOf(chat, who) && (g.limits || {})[who] !== 'mute';
+  }
+  reactable(m) { return REACT_KINDS.includes(m.kind) && this.canReact(m.chat) && m.state !== 'receiving'; }
+
+  /** My reaction to a message: an emoji, or '' to take it back. */
+  async react(mid, e) {
+    const m = await S.messages.get(mid), me = this.myId;
+    if (!m || !this.reactable(m) || !(e === '' || isEmoji(e))) return false;
+    await this._update(mid, x => { const cur = (x.rx || {})[me]; x.rx = { ...(x.rx || {}), [me]: { e, at: Math.max(Date.now(), cur ? cur.at + 1 : 0) } }; });
+    const todo = this.recipients(m.chat);
+    delete this.rxOut[mid]; this.rxOut[mid] = { todo, at: Date.now() };
+    const old = Object.keys(this.rxOut); for (const k of old.slice(0, Math.max(0, old.length - REACT_MAX))) delete this.rxOut[k];
+    await S.kv.set('rxOut', this.rxOut);
+    for (const id of todo) if (this.isOnline(id)) await this._sendReact(mid, id);
+    return true;
+  }
+  async _sendReact(mid, pid) {
+    const m = await S.messages.get(mid), r = m && m.rx && m.rx[this.myId];
+    if (!r || Date.now() - (this.rxOut[mid] || { at: 0 }).at > REACT_KEEP) { if (this.rxOut[mid]) { delete this.rxOut[mid]; await S.kv.set('rxOut', this.rxOut); } return; }
+    this.sendTo(pid, { t: 'react', id: mid, g: GID_RE.test(m.chat) ? m.chat : undefined, e: r.e, at: r.at });
+  }
+  async _onReactAck(from, m) {
+    const o = this.rxOut[m.id], x = o && await S.messages.get(m.id);
+    if (!o || !x || !x.rx || !x.rx[this.myId] || x.rx[this.myId].at !== Number(m.at)) return;        // changed since: the newer one is on its way
+    o.todo = o.todo.filter(id => id !== from);
+    if (!o.todo.length) delete this.rxOut[m.id];
+    await S.kv.set('rxOut', this.rxOut);
+  }
+  async _onReact(conn, m) {
+    const from = conn.peerId, at = Number(m.at);
+    if (!MID_RE.test(m.id || '') || !(m.e === '' || isEmoji(m.e)) || !(at > 0 && at < 1e14)) return;
+    const x = await S.messages.get(m.id), chat = m.g === undefined ? from : m.g;
+    // the message must be one of that very chat: nobody touches another conversation's messages
+    if (!x || x.chat !== chat || !REACT_KINDS.includes(x.kind)) return;
+    if (GID_RE.test(chat) ? !this._memberOf(chat, from) : !this.isDirect(from)) return;
+    let news = false;
+    if (this.canReact(chat, from) && !((x.rx || {})[from] && x.rx[from].at >= at))
+      await this._update(m.id, y => { const cur = (y.rx || {})[from]; if (cur && cur.at >= at) return; news = !!m.e && (!cur || cur.e !== m.e); y.rx = { ...(y.rx || {}), [from]: { e: m.e, at } }; });
+    this._send(conn, { t: 'react-ack', id: m.id, at });
+    if (news && x.from === this.myId) this.emit('reacted', x, from, m.e);
   }
 
   /** Marks the chat's unread messages as read and tells their senders. */
@@ -1128,7 +1199,7 @@ export class Core {
     for (const m of list) { (bySender.get(m.from) || bySender.set(m.from, []).get(m.from)).push(m); }
     for (const [from, ms] of bySender) {
       const sent = this.sendTo(from, { t: 'read', ids: ms.map(m => m.id) });
-      for (const m of ms) { m.state = sent ? 'read' : 'read-unsent'; await this._put(m); }
+      for (const m of ms) { m.state = sent ? 'read' : 'read-unsent'; await this._touch(m.id, x => { x.state = m.state; }); }
     }
     this.emit('unread');
   }
@@ -1201,6 +1272,8 @@ export class Core {
       case 'read':
         if (Array.isArray(m.ids)) for (const id of m.ids.slice(0, 1000)) await this._onAck(from, id, 'read');
         return;
+      case 'react': return this._onReact(conn, m);
+      case 'react-ack': return this._onReactAck(from, m);
       case 'typing': {
         const chat = m.g && GID_RE.test(m.g) ? m.g : from;
         if (chat !== from && !this._memberOf(chat, from)) return;
@@ -1350,14 +1423,28 @@ export class Core {
     for (const m of unread) count.set(m.chat, (count.get(m.chat) || 0) + 1);
     for (const c of this.contacts.values()) {
       const last = await S.messages.last(c.id);
-      if (c.via === 'group' && !last) continue;          // members met through a group show up once you talk
+      if (c.via === 'group' && !last && !this.topped.includes(c.id)) continue;          // members met through a group show up once you talk
       out.push({ id: c.id, type: 'contact', name: c.nick || c.name, avatar: c.avatar, last, unread: count.get(c.id) || 0, ts: last ? last.ts : c.added || 0 });
     }
     for (const g of this.groups.values()) {
       const last = await S.messages.last(g.id);
       out.push({ id: g.id, type: 'group', name: g.name, last, unread: count.get(g.id) || 0, ts: last ? last.ts : g.created });
     }
-    return out.sort((a, b) => b.ts - a.ts);
+    // the pinned ones first, in the order they were put in; a new message lifts its chat only up to them
+    const at = new Map(this.topped.map((id, i) => [id, i]));
+    for (const o of out) o.pin = at.has(o.id);
+    return out.sort((a, b) => (b.pin - a.pin) || (a.pin ? at.get(a.id) - at.get(b.id) : b.ts - a.ts));
+  }
+
+  /** Keeps a chat on top (below those already there), or lets it go back among the others. */
+  async pin(id, on) {
+    if (this.topped.includes(id) === !!on) return;
+    await this.setPins(on ? [...this.topped, id] : this.topped.filter(x => x !== id));
+  }
+  async setPins(list) {
+    this.topped = [...new Set(list)].filter(id => this.contacts.has(id) || this.groups.has(id));
+    this.emit('pins');
+    await S.kv.set('pins', this.topped);
   }
 
   /** A finished game, in the chat: what was played and the score, kept on this device only. */

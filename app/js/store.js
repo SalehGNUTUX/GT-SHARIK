@@ -57,6 +57,17 @@ export const messages = {
   get: id => tx('messages', 'readonly', s => s.get(id)),
   put: m => tx('messages', 'readwrite', s => s.put(m)),
   del: id => tx('messages', 'readwrite', s => s.delete(id)),
+  /** Reads, changes and writes a message in one go, so two changes at the same moment are both kept. → the message, or null */
+  async update(id, fn) {
+    const d = await db();
+    return new Promise((res, rej) => {
+      const t = d.transaction('messages', 'readwrite'), s = t.objectStore('messages'), r = s.get(id);
+      let out = null;
+      r.onsuccess = () => { if (!r.result) return; out = r.result; fn(out); s.put(out); };
+      t.oncomplete = () => res(out);
+      t.onerror = t.onabort = () => rej(t.error);
+    });
+  },
   /** The last `limit` messages of a chat, oldest first. */
   async chat(chat, limit = 200) {
     const d = await db();
