@@ -110,20 +110,67 @@ const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.no
     const shot = async f => fs.writeFileSync(path.join(OUT, f), Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
     const hold = async sel => { const b = await (await B.page.$(sel)).boundingBox(); const x = b.x + b.width / 2, y = b.y + b.height / 2; await touch('touchStart', x, y); await sleep(800); await touch('touchEnd'); await sleep(300); };
-    await hold('.msg.in:has-text("mine A") .bubble');
-    const f = await ev(B, () => { const r = document.querySelector('#rxfloat').getBoundingClientRect(), b = document.querySelector('.msg.sel .bubble').getBoundingClientRect(); return { in: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, apart: r.bottom <= b.top || r.top >= b.bottom, n: document.querySelectorAll('#rxfloat .rxbtn').length }; });
-    check('a long press shows the row beside the message, all on screen', f.in && f.apart && f.n === 7, JSON.stringify(f));
-    await shot('rx-phone.png');
     const tap = async sel => { const b = await (await B.page.$(sel)).boundingBox(); await touch('touchStart', b.x + b.width / 2, b.y + b.height / 2); await touch('touchEnd'); await sleep(350); };
-    await tap('#rxfloat [data-rx="😢"]');
-    check('a tap reacts and ends the selection', !(await B.page.$('.head.selbar')) && !(await B.page.$('#rxfloat')) && await waitFor(async () => /😢/.test(await chips(A, 'mine A'))));
-    await hold('.msg.in:has-text("mine A") .bubble'); await ev(B, () => window.__sharikBack());
-    check('Back puts it away', !(await B.page.$('#rxfloat')) && !(await B.page.$('.head.selbar')));
+    const bar = () => ev(B, () => [...document.querySelectorAll('.head.selbar .hacts .iconbtn')].map(b => b.id).join());
+    const size = async (w, h) => { await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(400); };
+    // a chat longer than the screen, at its end: the selection bar changes the height, and the list scrolls by itself
+    await ev(A, async id => { for (let i = 10; i < 24; i++) await window.__sharik.core.sendText(id, 'line ' + i); }, bId);
+    await B.page.waitForSelector('.msg.in >> text=line 23'); await sleep(500);
+    const seen = () => ev(B, () => {
+      const m = document.querySelector('#menu'); if (!m) return null;
+      const r = m.getBoundingClientRect(), b = document.querySelector('.msg.sel .bubble').getBoundingClientRect();
+      return { in: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, apart: r.bottom <= b.top + 1 || r.top >= b.bottom - 1, emojis: m.querySelectorAll('.rxbtn').length, items: m.querySelectorAll(':scope > button').length };
+    });
+    for (const t of ['line 23', 'line 20', 'line 17']) {
+      await hold(`.msg.in:has-text("${t}") .bubble`); await sleep(400);
+      const f = await seen();
+      check(`a long press on "${t}" shows emojis and options at once, beside it, all on screen`, !!f && f.in && f.apart && f.emojis === 7 && f.items >= 4, JSON.stringify(f));
+      if (t === 'line 20') await shot('rx-phone.png');
+      await ev(B, () => window.__sharikBack());
+      check('Back closes the menu first, the message still chosen', !(await B.page.$('#menu')) && (await B.page.$$('.msg.sel')).length === 1);
+      await ev(B, () => window.__sharikBack());
+      check('then lets it go', !(await B.page.$('.head.selbar')));
+    }
+    await hold('.msg.in:has-text("line 23") .bubble');
+    const one = await bar();
+    const free = await ev(B, () => {                       // another message that the menu does not cover
+      const r = document.querySelector('#menu').getBoundingClientRect(), top = document.querySelector('#msgs').getBoundingClientRect().top;
+      const x = [...document.querySelectorAll('.msgs .msg.in:not(.sel)')].find(e => { const q = e.querySelector('.bubble').getBoundingClientRect(); return q.top > top + 4 && q.bottom < r.top; });
+      return x ? x.id : '';
+    });
+    check('other messages can be reached beside the menu', !!free);
+    await tap('#' + free + ' .bubble');
+    check('a second one: no emojis, no menu', !(await B.page.$('#menu')) && !(await B.page.$('.rxrow')) && (await B.page.$$('.msg.sel')).length === 2);
+    const two = await bar();
+    check('only forward, share and delete are left', two === 'selfwd,selshare,seldel' && one.split(',').length === 6, one + ' -> ' + two);
+    await shot('rx-phone-two.png');
+    await tap('#' + free + ' .bubble');
+    check('back to one: its options again', (await bar()) === one);
+    await tap('#selclose');
+    await hold('.msg.in:has-text("line 22") .bubble');
+    await ev(B, () => { document.querySelector('#msgs').dispatchEvent(new Event('scroll')); });
+    check('the list moving by itself does not take it away', !!(await B.page.$('#menu')));
+    await tap('#menu [data-rx="😢"]');
+    check('a tap reacts and ends the selection', !(await B.page.$('.head.selbar')) && !(await B.page.$('#menu')) && await waitFor(async () => /😢/.test(await chips(A, 'line 22'))));
+    await hold('.msg.in:has-text("line 22") .bubble');
+    await tap('#menu > button:first-of-type');
+    check('an option works at once and ends the selection', await B.page.isVisible('#replybar') && !(await B.page.$('.head.selbar')));
+    await ev(B, () => document.querySelector('#replyclose').click());
+    for (const [w, h] of [[320, 480], [740, 340], [360, 420]]) {
+      await size(w, h);
+      await ev(B, () => { const l = document.querySelector('#msgs'); l.scrollTop = l.scrollHeight; }); await sleep(200);
+      await hold('.msg.in:has-text("line 23") .bubble');
+      const q = await seen(); await shot(`rx-${w}.png`);
+      if (!q) console.log(JSON.stringify(await ev(B, () => ({ sel: document.querySelectorAll('.msg.sel').length, msgs: document.querySelector('#msgs').getBoundingClientRect().toJSON(), top: document.querySelector('#app').className }))));
+      check(`whole on a ${w}x${h} screen, and lifting the finger chooses nothing`, !!q && q.in && !(await B.page.$('.dialog')), JSON.stringify(q));
+      await ev(B, () => { window.__sharikBack(); window.__sharikBack(); });
+    }
+    await size(360, 780);
     await shot('rx-phone-chat.png');
 
     console.log('\n5. in a group');
     await A.page.click('.me .iconbtn:nth-last-child(2)'); await A.page.waitForSelector('.dialog input[type=text]'); await A.page.fill('.dialog input[type=text]', 'Family'); await A.page.check('.dialog .pick input'); await A.page.click('.dialog footer .btn.primary');
-    await A.page.waitForSelector('.composer textarea'); await send(A, 'to the group');
+    await waitFor(() => ev(A, () => document.querySelector('.head .mid, .head .hwho')?.textContent.includes('Family'))); await send(A, 'to the group');
     const gid = await ev(A, () => [...window.__sharik.core.groups.keys()][0]);
     check('the group is there', await waitFor(() => ev(B, g => window.__sharik.S.messages.chat(g, 9).then(l => l.some(m => m.text === 'to the group')), gid)));
     const gm = await ev(A, g => window.__sharik.S.messages.chat(g, 9).then(l => l.find(m => m.text === 'to the group').id), gid);

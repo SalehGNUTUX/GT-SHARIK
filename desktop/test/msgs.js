@@ -157,6 +157,7 @@ const PNG = (() => {
     const p = await box('.msg.in:has-text("my answer") .bubble');
     await touch('touchStart', p.x, p.y); await B.page.waitForTimeout(800); await touch('touchEnd'); await B.page.waitForTimeout(300);
     check('long press selects', !!(await B.page.$('.head.selbar')) && (await B.page.$$('.msg.sel')).length === 1);
+    check('its menu is there at once', !!(await B.page.$('#menu .rxrow')));
     const p2 = await box('.msg.out .bubble');
     await touch('touchStart', p2.x, p2.y); await touch('touchEnd'); await B.page.waitForTimeout(300);
     check('a tap adds to the selection', (await B.page.$$('.msg.sel')).length === 2);

@@ -724,7 +724,7 @@ function openChat(id) {
   $('#app').classList.add('chatting');
   clear($('#main')).append(walls.node(walls.of(id)),
     h('header', { class: 'head', id: 'head' }),
-    h('div', { class: 'msgs', id: 'msgs', onscroll: () => { const f = $('#rxfloat'); if (f) f.remove(); } }),
+    h('div', { class: 'msgs', id: 'msgs', ontouchstart: () => closeMenu(), onwheel: () => closeMenu() }),
     h('div', { class: 'typingline', id: 'typing' }),
     h('div', { id: 'composer' }));
   renderHead(); renderMessages(); renderComposer(); renderList();
@@ -978,7 +978,7 @@ async function react(m, e) {
   const now = await S.messages.get(m.id);
   if (now) await core.react(m.id, myRx(now) === e ? '' : e);
 }
-/** The row of emojis: over the message after a long press, and at the top of its menu. */
+/** The row of emojis at the top of a message's menu. */
 function rxRow(m) {
   const mine = myRx(m), list = mine && !QUICK.includes(mine) ? [mine, ...QUICK.slice(0, 5)] : QUICK;
   return h('div', { class: 'rxrow', role: 'toolbar', 'aria-label': t('react'), onclick: e => e.stopPropagation() },
@@ -993,17 +993,6 @@ function rxPick(m) {
     h('div', { class: 'sheet rxsheet', role: 'dialog', 'aria-modal': 'true' },
       h('header', {}, h('b', { text: t('react') }), h('button', { class: 'iconbtn', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close'))),
       emojiPanel(h, e => { close(); if (e !== myRx(m)) react(m, e); else exitSelect(); }, emoLabels()))));
-}
-/** Over the message, or under it when there is no room above. */
-function rxFloat(m) {
-  const el = document.getElementById('m-' + m.id), box = $('#msgs');
-  if (!el || !box || !core.reactable(m)) return;
-  const bar = h('div', { class: 'rxfloat', id: 'rxfloat' }, rxRow(m));
-  document.body.append(bar);
-  const b = el.querySelector('.bubble').getBoundingClientRect(), r = { width: bar.offsetWidth, height: bar.offsetHeight }, area = box.getBoundingClientRect();
-  const top = b.top - r.height - 8 >= area.top ? b.top - r.height - 8 : Math.min(Math.max(b.bottom + 8, area.top + 8), area.bottom - r.height - 8);
-  bar.style.top = top + 'px';
-  bar.style.left = Math.max(8, Math.min(b.left + b.width / 2 - r.width / 2, innerWidth - r.width - 8)) + 'px';
 }
 /** Under the bubble: each emoji once, with how many; a tap says who. */
 function rxChips(m) {
@@ -1187,6 +1176,7 @@ function renderRecording(el) {
 }
 
 // ------------------------------------------------------------------ menus, toasts, lightbox
+/** The reactions and everything that can be done with one message. e: where it was clicked; null: beside the message (a long press). */
 function msgMenu(e, m) {
   closeMenu();
   m = (ui.msgMap && ui.msgMap.get(m.id)) || m;                  // as it is now (a reaction may have come since it was drawn)
@@ -1199,9 +1189,28 @@ function msgMenu(e, m) {
   if (m.from === core.myId && (m.state === 'failed' || (m.state === 'cancelled' && m.file))) items.push(['refresh', t(m.state === 'cancelled' ? 'resend' : 'retry'), () => resend(m)]);
   if (m.state === 'sending' || m.state === 'receiving') items.push(['close', t('cancel'), () => core.cancelTransfer(m.id)]);
   items.push(['trash', t('delete'), async () => { if (await ask(t('confirmDelete1'), { ok: t('delete'), danger: true })) core.deleteForMe(m.id); }, 'danger']);
-  popMenu(e.clientX, e.clientY, items, m.chat === ui.chat && core.reactable(m) ? rxRow(m) : null);
+  // chosen: the message is no longer picked (deleting asks first, and ends it by itself)
+  if (ui.sel) for (const it of items) if (it[3] !== 'danger') { const fn = it[2]; it[2] = () => { exitSelect(); fn(); }; }
+  popMenu(e ? e.clientX : 0, e ? e.clientY : 0, items, m.chat === ui.chat && core.reactable(m) ? rxRow(m) : null);
+  if (!e) { besideMsg($('#menu'), m); untilLifted($('#menu')); }
 }
-function closeMenu() { for (const m of [$('#menu'), $('#rxfloat')]) if (m) m.remove(); }
+/** Opened while the finger is still down, perhaps right under it: lifting that finger must not choose anything. */
+function untilLifted(menu) {
+  let ready = false;
+  const up = () => { document.removeEventListener('touchend', up, true); document.removeEventListener('touchcancel', up, true); setTimeout(() => { ready = true; }, 250); };
+  document.addEventListener('touchend', up, true); document.addEventListener('touchcancel', up, true);
+  menu.addEventListener('click', ev => { if (!ready) { ev.preventDefault(); ev.stopPropagation(); } }, true);
+}
+/** Under the message or over it, so that it stays in sight; a very tall one is partly covered. */
+function besideMsg(menu, m) {
+  const el = document.getElementById('m-' + m.id), box = $('#msgs'); if (!el || !box) return;
+  const b = el.querySelector('.bubble').getBoundingClientRect(), a = box.getBoundingClientRect(), w = menu.offsetWidth, hgt = menu.offsetHeight, chip = el.querySelector('.rxs');
+  const low = (chip ? chip.getBoundingClientRect().bottom : b.bottom) + 8, high = b.top - hgt - 8;
+  const top = low + hgt <= innerHeight - 8 ? low : high >= a.top ? high : high >= 8 ? high : innerHeight - hgt - 8;
+  menu.style.top = Math.max(8, top) + 'px';
+  menu.style.left = Math.max(8, Math.min(b.left + b.width / 2 > innerWidth / 2 ? b.right - w : b.left, innerWidth - w - 8)) + 'px';
+}
+function closeMenu() { const m = $('#menu'); if (m) m.remove(); }
 
 function toast(text, ms = 3500) {
   const el = h('div', { class: 'toast', text });
@@ -1302,7 +1311,7 @@ function msgGestures(wrap, m) {
     if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
     toggleSel(m);
     closeMenu();
-    if (ui.sel && ui.sel.size === 1 && ui.sel.has(m.id)) rxFloat(ui.msgMap && ui.msgMap.get(m.id) || m);
+    if (ui.sel && ui.sel.size === 1 && ui.sel.has(m.id)) msgMenu(null, m);
   };
   wrap.addEventListener('contextmenu', e => {
     e.preventDefault();
@@ -1354,7 +1363,7 @@ function msgGestures(wrap, m) {
 
 // ------------------------------------------------------------------ selecting several messages
 function enterSelect(m) { closeMenu(); ui.sel = new Set([m.id]); markSel(); renderHead(); }
-function exitSelect() { if (!ui.sel) return; ui.sel = null; const f = $('#rxfloat'); if (f) f.remove(); markSel(); renderHead(); }
+function exitSelect() { if (!ui.sel) return; ui.sel = null; closeMenu(); markSel(); renderHead(); }
 function toggleSel(m) {
   if (!ui.sel) { enterSelect(m); return; }
   closeMenu();
@@ -1368,9 +1377,10 @@ function markSel() {
   for (const el of box.querySelectorAll('.msg')) el.classList.toggle('sel', !!ui.sel && ui.sel.has(el.id.slice(2)));
 }
 function selMsgs() { return [...(ui.sel || [])].map(id => ui.msgMap && ui.msgMap.get(id)).filter(Boolean).sort((a, b) => a.ts - b.ts); }
+/** One message: all that can be done with it. Several: only what goes for them all, passing on and deleting. */
 function renderSelBar(el) {
   const list = selMsgs(), one = list.length === 1 ? list[0] : null;
-  const texts = list.length > 0 && list.every(m => m.kind === 'text'), canShare = list.some(shareable);
+  const texts = one && one.kind === 'text', canShare = list.some(shareable);
   const btn = (ic, title, fn, id, cls) => h('button', { class: 'iconbtn' + (cls ? ' ' + cls : ''), id, title, 'aria-label': title, onclick: fn }, icon(ic));
   el.classList.add('selbar');
   put(clear(el),

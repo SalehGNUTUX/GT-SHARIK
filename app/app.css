@@ -700,7 +700,7 @@ body.callsmall .gamepill { bottom: 5.2rem; }
 
 /* ---- messages: reply, selection, sharing, photo viewer, the app's own confirmation ---- */
 .btn.dangerfill { background: var(--danger); color: #fff; border: 0; }
-.menu { z-index: 95; }
+.menu { z-index: 95; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; }
 .askov { z-index: 90; }
 .dialog.ask { width: min(380px, 100%); }
 .dialog.ask > .content { padding: 1.3rem 1.3rem .4rem; }
@@ -1043,7 +1043,6 @@ body.callsmall .gamewin.side > header { padding-top: 4px; } body.gside .callpill
 .rxbtn:hover, .rxbtn:focus-visible { background: var(--hover); transform: scale(1.12); }
 .rxbtn.on { background: color-mix(in srgb, var(--accent) 32%, transparent); }
 .rxbtn.more { background: var(--panel2); color: var(--muted); font-size: 1rem; }
-.rxfloat { position: fixed; z-index: 95; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow); padding: .3rem .45rem; animation: pop .16s; }
 @media (max-width: 350px) { .rxbtn, .menu .rxbtn { width: 38px; height: 38px; } }
 .rxs { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: .15rem; margin: -.28rem .6rem .2rem; padding: .12rem .5rem; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); font-size: 1rem; line-height: 1.25; box-shadow: 0 1px 3px rgba(0,0,0,.25); animation: pop .18s; }
 .rxs.mine { border-color: var(--accent); }
