@@ -1242,3 +1242,18 @@ html[dir=rtl] .composer textarea:placeholder-shown { direction: rtl; }
 .tournet .irkey { word-break: break-all; }
 @media (max-width: 420px) { .tourpick { grid-template-columns: 1fr; } }
 .perm .nol { color: var(--danger, #e5484d); font-size: .82rem; max-width: 9rem; text-align: center; }
+
+/* channels and invitations (2.1) */
+.followbar { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; padding: .55rem .8rem; }
+.followbar .fcount { display: inline-flex; align-items: center; gap: .4rem; color: var(--muted); margin-inline-end: auto; font-size: .9rem; }
+.followbar .fcount .ic { width: 16px; height: 16px; }
+.row .chanmark, .row .quietmark { flex: none; display: inline-grid; color: var(--muted); }
+.row .chanmark { color: var(--accent); }
+.row .chanmark .ic, .row .quietmark .ic { width: 14px; height: 14px; }
+.banner.invite { background: color-mix(in srgb, var(--accent) 20%, var(--panel2)); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.banner.invite .ic { color: var(--accent); }
+.invite .invhead { display: flex; align-items: center; gap: .6rem; margin-bottom: .5rem; }
+.invite .invhead .st { display: flex; flex-direction: column; min-width: 0; }
+.invite .invhead small { color: var(--muted); }
+.subhead { display: block; margin: .6rem 0 .3rem; }
+.rxcount { justify-content: space-between; }

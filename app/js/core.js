@@ -18,7 +18,9 @@ const PING = 15000, DEAD = 100000;
 // a file cut off on the way (the other phone frozen, out of Wi-Fi…) goes back to the queue and is sent again
 // when the device is back, up to this many times; after that the user decides ("Retry")
 const AUTO_TRIES = 5, AUTO_WITHIN = 24 * 3600 * 1000;
-const SLOW_MS = 5 * 60000;                 // a member on "slow" posts once every 5 minutes
+const SLOW_MS = 5 * 60000;
+const GROUP_MAX = 64, CHANNEL_MAX = 256;    // members of a group; followers of a channel (each post is sent to each one)
+const INVITES_MAX = 50;                 // a member on "slow" posts once every 5 minutes
 const ID_RE = /^[0-9a-f]{32}$/, MID_RE = /^[0-9a-f]{24}$/, GID_RE = /^g:[0-9a-f]{24}$/;
 const RE_KINDS = ['text', 'image', 'voice', 'file', 'call', 'game'];
 /** "In reply to": a short copy of the quoted message, checked field by field (it comes from the other device). */
@@ -123,6 +125,8 @@ export class Core {
     this._reindex();
     this.rxOut = (await S.kv.get('rxOut')) || {};
     this.edOut = (await S.kv.get('edOut')) || {};
+    this.invites = (await S.kv.get('invites')) || {};          // groups and channels I was invited to, not yet answered (2.1)
+    this.quiet = new Set(((await S.kv.get('quiet')) || []).filter(x => typeof x === 'string'));   // chats without notifications (this device)
     this.topped = ((await S.kv.get('pins')) || []).filter(x => typeof x === 'string');      // chats kept on top, in this order (this device only)
     // anything that was "on the way" when the app closed goes back to the queue (what another own device holds: its business)
     const here = m => !m.holder || m.holder === this.devId;
@@ -501,7 +505,7 @@ export class Core {
     }
     // app: this version, so the other side offers only what both know (1.2 did not send it)
     // ir: this device's key on the internet (when on), so a contact added at home reaches it from afar too
-    this._send(conn, { t: 'hi', name: this.profile.name, pv: this.profile.pv, app: String(this.info.version || ''), port: this.port, ...(this.iroh && this.isDirect(peerId) ? { ir: this.iroh } : {}) });
+    this._send(conn, { t: 'hi', name: this.profile.name, pv: this.profile.pv, app: String(this.info.version || ''), port: this.port, inv: 1, ...(this.iroh && this.isDirect(peerId) ? { ir: this.iroh } : {}) });
     if (!first) return;
     this._syncGroups(peerId);
     this.flushOutbox(peerId);
@@ -777,15 +781,104 @@ export class Core {
     return c ? (c.nick || c.name) : '?';
   }
 
-  async createGroup(name, memberIds) {
-    const g = { id: 'g:' + C.randomId(), name: cleanName(name) || '…', owner: this.myId, members: [this.myId, ...memberIds.filter(id => this.isDirect(id))], v: 1, created: Date.now() };
+  /**
+   * A group, or a channel (kind 'channel': only the owner and the admins post; the others follow it, react, and see
+   * nobody but the owner and the admins). Those chosen are invited: they are in it, and the others see them, only once
+   * they accept (2.1). A contact still on an older version gets the invitation once it is updated.
+   */
+  async createGroup(name, memberIds, kind = 'group') {
+    const chan = kind === 'channel';
+    const g = { id: 'g:' + C.randomId(), name: cleanName(name) || '…', owner: this.myId, members: [this.myId],
+      invited: [...new Set(memberIds)].filter(id => this.isDirect(id)).slice(0, chan ? CHANNEL_MAX : GROUP_MAX - 1), v: 1, created: Date.now() };
+    if (chan) { g.kind = 'channel'; g.mode = 'admins'; }
     this.groups.set(g.id, g);
     await this._putGroup(g);
-    await this.addSystem(g.id, 'group-created');
-    for (const id of g.members) if (id !== this.myId) this._syncGroups(id);
+    await this.addSystem(g.id, chan ? 'channel-created' : 'group-created');
+    for (const id of g.invited) this._invite(g, id);
     this.emit('contacts');
     return g;
   }
+  isChannel(g) { if (typeof g === 'string') g = this.groups.get(g); return !!g && g.kind === 'channel'; }
+  staff(g, id = this.myId) { const r = this.role(g, id); return r === 'owner' || r === 'admin'; }
+  /** How many follow a channel: counted by its owner and admins, told to the others. */
+  followers(g) { return !g ? 0 : this.staff(g) ? g.members.filter(id => !this.staff(g, id)).length : Number(g.count) || 0; }
+
+  // ------------------------------------------------------------------ invitations (2.1)
+  _canInvite(pid) { return this._connsOf(pid).some(c => c.inv); }
+  /** Sends the invitation: the group's name and kind, who invites, and how many are in it; nobody's name or key. */
+  _invite(g, pid) {
+    if (!this.isOnline(pid) || !this._canInvite(pid)) return false;
+    return this.sendTo(pid, { t: 'g-invite', g: { id: g.id, name: g.name, kind: g.kind || 'group', owner: g.owner }, n: g.kind === 'channel' ? this.followers(g) : g.members.length });
+  }
+  /** On a contact's hello: the invitations it still has to answer, and my answers it has not had yet. */
+  _invitesFor(pid) {
+    for (const g of this.groups.values()) if (!g.closed && !g.removed && this.staff(g) && (g.invited || []).includes(pid)) this._invite(g, pid);
+    for (const inv of Object.values(this.invites)) if (inv.by === pid) {
+      if (inv.ok) this.sendTo(pid, { t: 'g-accept', g: inv.gid });
+      else if (inv.no && this.sendTo(pid, { t: 'g-decline', g: inv.gid })) { delete this.invites[inv.gid]; this._saveInvites(); }
+    }
+    // a channel's follower back: how the posts were received since (counts only)
+    for (const g of this.groups.values()) if (this.isChannel(g) && !g.closed && this.staff(g) && g.members.includes(pid) && !this.staff(g, pid)) this._rxSumsTo(g, pid);
+  }
+  _saveInvites() { S.kv.set('invites', this.invites); this.emit('invites'); }
+  pendingInvites() { return Object.values(this.invites).filter(i => !i.no).sort((a, b) => b.at - a.at); }
+
+  async _onInvite(from, m) {
+    const gm = m && m.g;
+    if (!this.isDirect(from) || !gm || !GID_RE.test(gm.id || '') || !ID_RE.test(gm.owner || '')) return;
+    const had = this.groups.get(gm.id);
+    if (had && !had.removed && !had.closed) return;                       // already in it
+    const old = this.invites[gm.id];
+    if (!old && Object.keys(this.invites).length >= INVITES_MAX) return;
+    if (old && old.no) return;                                            // declined: the answer is on its way
+    this.invites[gm.id] = { gid: gm.id, name: cleanName(gm.name) || '…', kind: gm.kind === 'channel' ? 'channel' : 'group', owner: gm.owner, by: from,
+      n: Math.max(0, Math.min(100000, Math.floor(Number(m.n)) || 0)), at: old ? old.at : Date.now(), ok: old ? !!old.ok : false };
+    this._saveInvites();
+    if (!old) this.emit('invited', this.invites[gm.id]);
+    else if (old.ok) this.sendTo(from, { t: 'g-accept', g: gm.id });
+  }
+  /** Yes: the one who invited puts me in (now or when back), and sends me the group. */
+  async acceptInvite(gid) {
+    const inv = this.invites[gid]; if (!inv || inv.no) return false;
+    inv.ok = true; this._saveInvites();
+    this.sendTo(inv.by, { t: 'g-accept', g: gid });
+    return true;
+  }
+  async declineInvite(gid) {
+    const inv = this.invites[gid]; if (!inv) return false;
+    if (this.sendTo(inv.by, { t: 'g-decline', g: gid })) delete this.invites[gid]; else inv.no = true;
+    this._saveInvites();
+    return true;
+  }
+  async _onAccept(from, gid) {
+    const g = this.groups.get(gid);
+    if (!g || g.closed || !this.staff(g) || !(g.invited || []).includes(from) || !this.isDirect(from)) return;
+    if (g.members.length >= (this.isChannel(g) ? CHANNEL_MAX : GROUP_MAX)) return;
+    g.invited = g.invited.filter(x => x !== from);
+    if (!g.members.includes(from)) g.members.push(from);
+    g.banned = (g.banned || []).filter(x => x !== from);
+    g.v++;
+    await this._putGroup(g);
+    await this.addSystem(g.id, this.isChannel(g) ? 'follower-joined' : 'member-joined', { who: from });
+    for (const id of g.members) if (id !== this.myId) this._sendGroup(id, g);
+    this.emit('contacts');
+  }
+  async _onDecline(from, gid) {
+    const g = this.groups.get(gid);
+    if (!g || !(g.invited || []).includes(from)) return;
+    g.invited = g.invited.filter(x => x !== from);
+    if (this.staff(g)) { g.v++; await this._putGroup(g); for (const id of g.members) if (id !== this.myId && this.staff(g, id)) this._sendGroup(id, g); }
+    await this.addSystem(g.id, 'invite-declined', { who: from });
+    this.emit('contacts');
+  }
+  _onUninvite(from, gid) {
+    const inv = this.invites[gid];
+    if (inv && (inv.by === from || inv.owner === from)) { delete this.invites[gid]; this._saveInvites(); }
+  }
+
+  // ------------------------------------------------------------------ chats without notifications (this device)
+  isQuiet(chat) { return this.quiet.has(chat); }
+  async setQuiet(chat, on) { if (on) this.quiet.add(chat); else this.quiet.delete(chat); await S.kv.set('quiet', [...this.quiet]); this.emit('contacts'); }
 
   // Group rules (1.3). The creator ("owner") can name admins; owner and admins can add, remove and ban members and
   // limit what a member posts (slow: one message every 5 minutes; muted: none). Only the owner chooses who may post
@@ -802,6 +895,7 @@ export class Core {
     if (!g.members.includes(id) || (g.banned || []).includes(id)) return { ok: false, why: 'removed' };
     const r = this.role(g, id);
     if (r === 'owner') return { ok: true };
+    if (g.kind === 'channel') return r === 'admin' ? { ok: true } : { ok: false, why: 'channel' };
     const mode = g.mode || 'all';
     if (mode === 'owner') return { ok: false, why: 'mode' };
     if (mode === 'admins' && r !== 'admin') return { ok: false, why: 'mode' };
@@ -824,11 +918,15 @@ export class Core {
     const g = this.groups.get(gid);
     const me = this.role(g, this.myId);
     if (!g || g.closed || (me !== 'owner' && me !== 'admin')) return;
-    const owner = me === 'owner', before = [...g.members];
-    g.admins ||= []; g.banned ||= []; g.posters ||= []; g.limits ||= {};
+    const owner = me === 'owner', before = [...g.members], chan = g.kind === 'channel';
+    g.admins ||= []; g.banned ||= []; g.posters ||= []; g.limits ||= {}; g.invited ||= [];
     const plain = id => id !== g.owner && (owner || !g.admins.includes(id));       // what an admin may touch
     if (owner && ch.name) g.name = cleanName(ch.name) || g.name;
-    for (const id of ch.add || []) if (this.isDirect(id) && !g.members.includes(id)) { g.members.push(id); g.banned = g.banned.filter(x => x !== id); }
+    // added = invited: in it once they accept (2.1)
+    const asked = [];
+    for (const id of ch.add || []) if (this.isDirect(id) && !g.members.includes(id) && !g.invited.includes(id) && g.members.length + g.invited.length < (chan ? CHANNEL_MAX : GROUP_MAX)) { g.invited.push(id); asked.push(id); g.banned = g.banned.filter(x => x !== id); }
+    const unasked = (ch.uninvite || []).filter(id => g.invited.includes(id));
+    g.invited = g.invited.filter(id => !unasked.includes(id));
     for (const id of [...(ch.remove || []), ...(ch.ban || [])]) if (g.members.includes(id) && plain(id) && id !== this.myId) {
       g.members = g.members.filter(x => x !== id); g.admins = g.admins.filter(x => x !== id); g.posters = g.posters.filter(x => x !== id); delete g.limits[id];
     }
@@ -837,17 +935,19 @@ export class Core {
     if (owner) {
       for (const id of ch.admin || []) if (g.members.includes(id) && id !== g.owner && !g.admins.includes(id)) { g.admins.push(id); delete g.limits[id]; }
       for (const id of ch.unadmin || []) g.admins = g.admins.filter(x => x !== id);
-      if (['all', 'admins', 'owner', 'list'].includes(ch.mode)) g.mode = ch.mode;
-      if (Array.isArray(ch.posters)) g.posters = ch.posters.filter(id => g.members.includes(id));
+      if (!chan && ['all', 'admins', 'owner', 'list'].includes(ch.mode)) g.mode = ch.mode;
+      if (!chan && Array.isArray(ch.posters)) g.posters = ch.posters.filter(id => g.members.includes(id));
     }
     for (const [id, v] of Object.entries(ch.limit || {})) if (g.members.includes(id) && plain(id)) { if (v === 'slow' || v === 'mute') g.limits[id] = v; else delete g.limits[id]; }
     g.v++;
     await this._putGroup(g);
     const gone = before.filter(id => !g.members.includes(id));
     for (const id of gone) await this.addSystem(g.id, (ch.ban || []).includes(id) ? 'member-banned' : 'member-removed', { who: id });
-    for (const id of g.members.filter(id => !before.includes(id))) await this.addSystem(g.id, 'member-added', { who: id });
+    for (const id of asked) await this.addSystem(g.id, 'member-invited', { who: id });
     // everyone, and those just removed (so they know)
     for (const id of new Set([...g.members, ...gone])) if (id !== this.myId) this._sendGroup(id, g);
+    for (const id of asked) this._invite(g, id);
+    for (const id of unasked) this.sendTo(id, { t: 'g-uninvite', g: g.id });
     this.emit('contacts');
   }
 
@@ -877,13 +977,20 @@ export class Core {
     await this.dropGroup(gid);
   }
 
-  _groupMsg(g) {
-    const members = g.members.map(id => id === this.myId
+  /** The group as sent to one person. A channel's follower learns only the owner and the admins (and itself), and how many follow. */
+  _groupMsg(g, peerId) {
+    const staff = !!peerId && this.staff(g, peerId), follower = g.kind === 'channel' && !staff;
+    const ids = follower ? g.members.filter(id => this.staff(g, id) || id === peerId) : g.members;
+    const members = ids.map(id => id === this.myId
       ? { id, name: this.profile.name, spki: this.link.acct ? this.link.acct.pk : C.b64(this.me.spki) }
       : { id, name: this.displayName(id), spki: (this.contacts.get(id) || {}).spki }).filter(m => m.spki);
-    return { t: 'group', g: { id: g.id, name: g.name, v: g.v, owner: g.owner, members, admins: g.admins || [], banned: g.banned || [], mode: g.mode || 'all', posters: g.posters || [], limits: g.limits || {}, closed: !!g.closed } };
+    const out = { id: g.id, name: g.name, v: g.v, owner: g.owner, members, admins: g.admins || [], banned: follower ? [] : g.banned || [], mode: g.mode || 'all', posters: g.posters || [], limits: follower ? {} : g.limits || {}, closed: !!g.closed };
+    if (g.kind === 'channel') { out.kind = 'channel'; out.count = this.followers(g); }
+    if (staff) out.invited = g.invited || [];                // who is asked and has not answered: for those who run it
+    return { t: 'group', g: out };
   }
-  _sendGroup(peerId, g) { const conn = this._conn(peerId); if (conn) this._send(conn, this._groupMsg(g)); }
+  // to each device of that person: the one that accepted an invitation has to get it, whichever is connected first
+  _sendGroup(peerId, g) { const all = this._connsOf(peerId); if (all.length) { const o = this._groupMsg(g, peerId); for (const c of all) this._send(c, o); } }
 
   /** The owner and the admins send each member the group, with the other members' names and public keys. */
   _syncGroups(peerId) {
@@ -896,18 +1003,25 @@ export class Core {
   }
 
   async _onGroup(from, gm) {
-    if (!gm || !GID_RE.test(gm.id) || !Array.isArray(gm.members) || gm.members.length > 64) return;
+    if (!gm || !GID_RE.test(gm.id) || !Array.isArray(gm.members) || gm.members.length > (gm.kind === 'channel' ? CHANNEL_MAX : GROUP_MAX)) return;
     const prev = this.groups.get(gm.id);
+    // a new one: only if I said yes to its invitation (a device before 2.1 still adds straight away, as it always did)
+    // (or back in it after being removed: asked again too)
+    const putsMeIn = gm.members.some(x => x && x.id === this.myId);
+    if ((!prev || (prev.removed && putsMeIn)) && putsMeIn) { const inv = this.invites[gm.id]; if (!(inv && inv.ok) && (gm.kind === 'channel' || (prev && prev.kind === 'channel') || this._canInvite(from))) return; }
     const v = Number(gm.v) || 1;
     if (prev && prev.v >= v) return;
-    const list = x => Array.isArray(x) ? x.filter(id => ID_RE.test(id)).slice(0, 64) : [];
+    const list = x => Array.isArray(x) ? x.filter(id => ID_RE.test(id)).slice(0, CHANNEL_MAX) : [];
     const ids = [];
     for (const m of gm.members) if (m && ID_RE.test(m.id) && !ids.includes(m.id)) ids.push(m.id);
     const nu = {
       owner: prev ? prev.owner : (ID_RE.test(gm.owner || '') ? gm.owner : from),
       admins: list(gm.admins).filter(id => ids.includes(id)), banned: list(gm.banned), posters: list(gm.posters).filter(id => ids.includes(id)),
       mode: ['all', 'admins', 'owner', 'list'].includes(gm.mode) ? gm.mode : 'all', closed: !!gm.closed, limits: {},
+      invited: list(gm.invited).filter(id => !ids.includes(id)),
     };
+    const chan = prev ? prev.kind === 'channel' : gm.kind === 'channel';
+    if (chan) { nu.kind = 'channel'; nu.mode = 'admins'; nu.count = Math.max(0, Math.min(100000, Math.floor(Number(gm.count)) || 0)); }
     if (gm.limits && typeof gm.limits === 'object') for (const [id, x] of Object.entries(gm.limits)) if (ids.includes(id) && (x === 'slow' || x === 'mute')) nu.limits[id] = x;
     // who may send this change: the owner anything; an admin only members, bans and limits of plain members
     if (prev) {
@@ -936,8 +1050,12 @@ export class Core {
     const g = { id: gm.id, name: cleanName(gm.name) || '…', members: inIt ? ids : (prev ? prev.members : ids), v, created: prev ? prev.created : Date.now(), ...nu };
     if (!inIt) { g.removed = true; g.members = prev.members.filter(id => id !== this.myId); }
     this.groups.set(g.id, g); await this._putGroup(g);
-    if (!prev) await this.addSystem(g.id, 'group-joined');
-    else {
+    if (this.invites[g.id]) { delete this.invites[g.id]; this._saveInvites(); }
+    if (!prev) await this.addSystem(g.id, chan ? 'channel-joined' : 'group-joined');
+    else if (chan && !this.staff(g)) {                       // a follower hears only of the channel itself
+      if (nu.closed && !prev.closed) await this.addSystem(g.id, 'group-closed');
+      else if (!inIt && !prev.removed) await this.addSystem(g.id, (nu.banned || []).includes(this.myId) ? 'you-banned' : 'you-removed');
+    } else {
       if (nu.closed && !prev.closed) await this.addSystem(g.id, 'group-closed');
       else if (!inIt && !prev.removed) await this.addSystem(g.id, (nu.banned || []).includes(this.myId) ? 'you-banned' : 'you-removed');
       else if (inIt) {
@@ -1169,6 +1287,7 @@ export class Core {
     const old = Object.keys(this.rxOut); for (const k of old.slice(0, Math.max(0, old.length - REACT_MAX))) delete this.rxOut[k];
     await S.kv.set('rxOut', this.rxOut);
     for (const id of todo) if (this.isOnline(id)) await this._sendReact(mid, id);
+    if (this.isChannel(m.chat) && this.staff(this.groups.get(m.chat))) this._rxSumSoon(mid, m.chat);
     return true;
   }
   async _sendReact(mid, pid) {
@@ -1195,6 +1314,34 @@ export class Core {
       await this._update(m.id, y => { const cur = (y.rx || {})[from]; if (cur && cur.at >= at) return; news = !!m.e && (!cur || cur.e !== m.e); y.rx = { ...(y.rx || {}), [from]: { e: m.e, at } }; });
     this._send(conn, { t: 'react-ack', id: m.id, at });
     if (news && x.from === this.myId) this.emit('reacted', x, from, m.e);
+    if (this.isChannel(chat) && this.staff(this.groups.get(chat))) this._rxSumSoon(m.id, chat);
+  }
+
+  // A channel's followers do not see who reacted: its owner and admins send them how many, for each emoji.
+  _rxSumOf(x) { const s = {}; for (const r of Object.values(x.rx || {})) if (r.e) s[r.e] = (s[r.e] || 0) + 1; return s; }
+  _rxSumSoon(mid, gid) {
+    (this.rxSumT ||= new Map());
+    clearTimeout(this.rxSumT.get(mid));
+    this.rxSumT.set(mid, setTimeout(async () => {
+      this.rxSumT.delete(mid);
+      const g = this.groups.get(gid), x = await S.messages.get(mid);
+      if (!g || !x || x.chat !== gid || !this.staff(g)) return;
+      const o = { t: 'rx-sum', g: gid, id: mid, s: this._rxSumOf(x), at: Date.now() };
+      for (const id of g.members) if (id !== this.myId && !this.staff(g, id) && this.isOnline(id)) this.sendTo(id, o);
+    }, 1200));
+  }
+  async _rxSumsTo(g, pid) {
+    for (const x of (await S.messages.chat(g.id, 40)).filter(x => x.rx && Object.keys(x.rx).length))
+      this.sendTo(pid, { t: 'rx-sum', g: g.id, id: x.id, s: this._rxSumOf(x), at: Date.now() });
+  }
+  async _onRxSum(from, m) {
+    const g = this.groups.get(m.g || ''), at = Number(m.at);
+    if (!g || !this.isChannel(g) || !this.staff(g, from) || this.staff(g) || !MID_RE.test(m.id || '') || !(at > 0 && at < 1e14) || !m.s || typeof m.s !== 'object') return;
+    const s = {};
+    for (const [e, n] of Object.entries(m.s).slice(0, 30)) if (isEmoji(e) && Number.isInteger(n) && n > 0 && n <= 100000) s[e] = n;
+    const x = await S.messages.get(m.id);
+    if (!x || x.chat !== g.id || (x.rxSum && x.rxSum.at >= at)) return;
+    await this._update(m.id, y => { if (!y.rxSum || y.rxSum.at < at) y.rxSum = { s, at }; });
   }
 
   // ------------------------------------------------------------------ editing a text
@@ -1292,6 +1439,8 @@ export class Core {
       case 'acct': if (c && m.acc) await this._contactList(c, m.acc); return;
       case 'hi':
         conn.app = typeof m.app === 'string' && /^\d+\.\d+(\.\d+)?$/.test(m.app) ? m.app : '';
+        conn.inv = m.inv === 1;                                   // knows invitations and channels (2.1)
+        this._invitesFor(from);
         // where it listens: to call it back on its virtual network address
         if (c && conn.vpn && Number.isInteger(m.port) && m.port > 0 && m.port < 65536 && c.vport !== m.port) { c.vport = m.port; S.contacts.put(c); }
         if (c && (c.pv || 0) !== Number(m.pv)) this._send(conn, { t: 'prof-req' });
@@ -1343,11 +1492,18 @@ export class Core {
         if (!g || !g.members.includes(from)) return;
         g.members = g.members.filter(x => x !== from);
         g.admins = (g.admins || []).filter(x => x !== from);
-        await this._putGroup(g);
-        await this.addSystem(g.id, 'member-left', { who: from });
+        // a channel: its owner tells the others how many follow now
+        if (g.kind === 'channel' && g.owner === this.myId) { g.v++; await this._putGroup(g); for (const id of g.members) if (id !== this.myId) this._sendGroup(id, g); }
+        else await this._putGroup(g);
+        if (g.kind !== 'channel' || this.staff(g)) await this.addSystem(g.id, g.kind === 'channel' ? 'follower-left' : 'member-left', { who: from });
         this.emit('contacts');
         return;
       }
+      case 'g-invite': return this._onInvite(from, m);
+      case 'g-accept': return GID_RE.test(m.g || '') && this._onAccept(from, m.g);
+      case 'g-decline': return GID_RE.test(m.g || '') && this._onDecline(from, m.g);
+      case 'g-uninvite': return GID_RE.test(m.g || '') && this._onUninvite(from, m.g);
+      case 'rx-sum': return this._onRxSum(from, m);
       case 'bye':
         if (c) { c.needsRepair = true; await S.contacts.put(c); this.emit('contacts'); }
         conn.channel.close();

@@ -53,6 +53,8 @@ const ev = (d, f, a) => d.page.evaluate(f, a);
     const id = d => ev(d, () => window.__sharik.core.myId);
     const [a, b, c] = [await id(A), await id(B), await id(Cc)];
     const gid = await ev(A, ([b, c]) => window.__sharik.core.createGroup('العائلة', [b, c]).then(g => g.id), [b, c]);
+    await waitFor(() => B.page.evaluate(gid => !!window.__sharik.core.invites[gid], gid), 20000); await B.page.evaluate(gid => window.__sharik.core.acceptInvite(gid), gid);
+    await waitFor(() => Cc.page.evaluate(gid => !!window.__sharik.core.invites[gid], gid), 20000); await Cc.page.evaluate(gid => window.__sharik.core.acceptInvite(gid), gid);
     check('B knows C through the group, not directly', await waitFor(() => ev(B, c => { const k = window.__sharik.core; const x = k.contacts.get(c); return !!x && x.via === 'group' && !k.isDirect(c); }, c), 20000));
     check('the group works between B and C', await waitFor(() => ev(B, c => window.__sharik.core.isOnline(c), c), 30000));
     await ev(B, gid => window.__sharik.core.sendText(gid, 'سلام للجميع'), gid);

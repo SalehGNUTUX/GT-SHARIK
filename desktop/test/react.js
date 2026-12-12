@@ -169,7 +169,8 @@ const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.no
     await shot('rx-phone-chat.png');
 
     console.log('\n5. in a group');
-    await A.page.click('.me .iconbtn:nth-last-child(2)'); await A.page.waitForSelector('.dialog input[type=text]'); await A.page.fill('.dialog input[type=text]', 'Family'); await A.page.check('.dialog .pick input'); await A.page.click('.dialog footer .btn.primary');
+    await A.page.click('#newgroupbtn'); await A.page.click('#menu button:first-child'); await A.page.waitForSelector('.dialog input[type=text]'); await A.page.fill('.dialog input[type=text]', 'Family'); await A.page.check('.dialog .pick input'); await A.page.click('.dialog footer .btn.primary');
+    const back = await B.page.isVisible('.backbtn'), bChat = await ev(B, () => window.__sharik.ui.chat); if (back) await B.page.click('.backbtn'); await B.page.waitForSelector('#invbanner', { timeout: 20000 }); await B.page.click('#invbanner'); await B.page.click('[data-accept]'); await waitFor(() => ev(B, () => !window.__sharik.ui.dialog), 20000); if (back && bChat) await B.page.click(`#list .row[data-chat="${bChat}"]`); await waitFor(() => ev(A, () => [...window.__sharik.core.groups.values()].some(g => g.members.length === 2)), 20000);
     await waitFor(() => ev(A, () => document.querySelector('.head .mid, .head .hwho')?.textContent.includes('Family'))); await send(A, 'to the group');
     const gid = await ev(A, () => [...window.__sharik.core.groups.keys()][0]);
     check('the group is there', await waitFor(() => ev(B, g => window.__sharik.S.messages.chat(g, 9).then(l => l.some(m => m.text === 'to the group')), gid)));

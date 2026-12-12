@@ -99,7 +99,7 @@ async function boot() {
   gcalls = new GroupCalls(core);
   games = new Games(core);
   gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall: () => !!((calls && calls.call) || (gcalls && gcalls.call)) });
-  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow };
+  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
   wire();
@@ -204,6 +204,8 @@ function wire() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && ui.chat) markRead(ui.chat); });
   document.addEventListener('click', () => closeMenu());
   core.on('pins', () => renderList());
+  core.on('invites', () => { renderList(); if (ui.dialog === 'invites') invitesDialog(); });
+  core.on('invited', inv => onInvited(inv));
   document.addEventListener('pointerdown', e => document.body.classList.toggle('touch', e.pointerType === 'touch'), true);
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
@@ -246,6 +248,8 @@ function onboarding() {
   )));
   name.addEventListener('keydown', e => { if (e.key === 'Enter') go.click(); });
   name.focus();
+  // came from "link it in a new account": straight to the linking, the name comes from the other device
+  if (localStorage.getItem(JOIN_NEXT)) { const slot = localStorage.getItem(JOIN_NEXT); localStorage.removeItem(JOIN_NEXT); if (slot === A.current()) $('#objoin').click(); }
 }
 function suggestName() { const u = core.info && core.info.user; return u ? u.charAt(0).toUpperCase() + u.slice(1) : ''; }
 
@@ -315,7 +319,8 @@ function renderMe() {
     h('button', { class: 'who', id: 'netstate', onclick: netDialog }, h('b', { dir: 'auto', text: core.profile.name }), h('span', {})),
     A.list().length > 1 ? h('button', { class: 'iconbtn', id: 'acctbtn', title: t('acctSwitch'), 'aria-label': t('acctSwitch'), onclick: e => accountsMenu(e) }, icon('chevronDown')) : null,
     h('button', { class: 'iconbtn', id: 'playalone', title: t('tipPlay'), 'aria-label': t('tipPlay'), onclick: () => gui.pickLocal(dialog, closeDialog) }, icon('gamepad')),
-    h('button', { class: 'iconbtn', title: t('tipGroup'), onclick: groupDialog }, icon('group')),
+    h('button', { class: 'iconbtn', id: 'newgroupbtn', title: t('tipGroup'), onclick: e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect();
+      popMenu(r.left, r.bottom, [['group', t('newGroup'), () => groupDialog('group')], ['volume', t('newChannel'), () => groupDialog('channel')]]); } }, icon('group')),
     h('button', { class: 'iconbtn primary', title: t('tipAdd'), onclick: addDialog }, icon('personAdd')));
   paintNet();
 }
@@ -387,9 +392,11 @@ function switchAccount(slot) {
   if (calls.call || gcalls.call || (games.s && games.s.step === 'playing')) { toast(t('acctBusy'), 5000); return; }
   A.use(slot); location.reload();
 }
-function addAccount() {
+const JOIN_NEXT = 'sharik.joinNext';                  // the new account goes straight to linking (one time)
+function addAccount(join = false) {
   if (calls.call || gcalls.call || (games.s && games.s.step === 'playing')) { toast(t('acctBusy'), 5000); return; }
   const slot = A.add(); if (!slot) { toast(t('acctFull', A.MAX_ACCOUNTS)); return; }
+  if (join === true) localStorage.setItem(JOIN_NEXT, slot); else localStorage.removeItem(JOIN_NEXT);
   A.use(slot); location.reload();
 }
 const acctPic = a => h('div', { class: 'av sm' }, h('img', { src: avatarUrl(a.avatar, a.slot || 'main'), alt: '' }));
@@ -749,6 +756,8 @@ async function renderList() {
   if (ui.share) banners.push(h('button', { class: 'banner share', id: 'sharebanner', onclick: () => shareDialog() }, icon('share'), h('span', { text: t('shareInBanner', ui.share.items.length + (ui.share.text ? 1 : 0)) })));
   if (ui.update && ui.update.available) banners.push(h('button', { class: 'banner', id: 'updbanner', onclick: () => updateDialog() }, icon('download'), h('span', { text: t('updBanner', ui.update.latest) })));
   if (near.length) banners.push(h('button', { class: 'banner', onclick: addDialog }, icon('house'), h('span', { text: t('nearbyBanner', near.length) })));
+  const invs = core.pendingInvites().filter(i => !i.ok);
+  if (invs.length) banners.push(h('button', { class: 'banner invite', id: 'invbanner', onclick: () => invitesDialog() }, icon('personAdd'), h('span', { text: invs.length === 1 ? inviteText(invs[0]) : t('invitesN', invs.length) })));
   morphKids($('#nearby'), banners);
   const rows = [];
   const f = ui.filter.trim().toLowerCase();
@@ -765,13 +774,18 @@ async function renderList() {
     rows.push(h('button', { class: 'row' + (ui.chat === it.id ? ' active' : '') + (it.unread ? ' unread' : '') + (it.pin ? ' pinned' : ''), 'data-chat': it.id, onclick: () => openChat(it.id) },
       avatar(it.id),
       h('div', { class: 'mid' },
-        h('div', { class: 'l1' }, h('span', { class: 'name', dir: 'auto', text: it.name }), it.last ? h('span', { class: 'when', text: shortWhen(it.last.ts) }) : null, it.pin ? h('span', { class: 'pinmark', title: t('pinned') }, icon('pin')) : null),
+        h('div', { class: 'l1' }, core.isChannel(it.id) ? h('span', { class: 'chanmark', title: t('channel') }, icon('volume')) : null, h('span', { class: 'name', dir: 'auto', text: it.name }), core.isQuiet(it.id) ? h('span', { class: 'quietmark', title: t('quietOn') }, icon('volumeOff')) : null, it.last ? h('span', { class: 'when', text: shortWhen(it.last.ts) }) : null, it.pin ? h('span', { class: 'pinmark', title: t('pinned') }, icon('pin')) : null),
         h('div', { class: 'l2' }, prev, it.unread ? h('span', { class: 'badge', text: String(it.unread) }) : null))));
   }
   morphKids(el, rows);
   updateTitle(items);
 }
 
+const quietButton = id => {
+  const b = h('button', { class: 'btn wide', id: 'quietinfo', type: 'button', onclick: async () => { await core.setQuiet(id, !core.isQuiet(id)); label(); renderComposer(); } });
+  const label = () => b.replaceChildren(icon(core.isQuiet(id) ? 'bell' : 'volumeOff'), core.isQuiet(id) ? t('quietOff') : t('quietOn'));
+  label(); return h('div', { class: 'section' }, b);
+};
 const pinButton = id => {
   const b = h('button', { class: 'btn wide', id: 'pinbtn', type: 'button', onclick: async () => { await core.pin(id, !core.topped.includes(id)); label(); } });
   const label = () => b.replaceChildren(icon('pin'), core.topped.includes(id) ? t('pinOff') : t('pinOn'));
@@ -917,7 +931,8 @@ function renderHead() {
   const g = core.groups.get(id), c = core.contacts.get(id);
   const direct = !g && core.isDirect(id);
   let status;
-  if (g) status = h('span', { text: g.members.map(m => m === core.myId ? t('you') : core.displayName(m)).join('، ') });
+  if (g && core.isChannel(g)) status = h('span', { text: t('channel') + ' · ' + t('followersN', core.followers(g)) });
+  else if (g) status = h('span', { text: g.members.map(m => m === core.myId ? t('you') : core.displayName(m)).join('، ') });
   else if (core.isOnline(id)) status = h('span', { class: 'on', text: core.via(id) === 'bt' ? t('onlineBt') : core.via(id) === 'vpn' ? t('onlineVpn') : core.via(id) === 'net' ? t('onlineNet') : t('online') });
   else status = h('span', { text: c && c.lastSeen ? t('lastSeen', shortWhen(c.lastSeen)) : t('offline') });
   // two lines on a phone: who (name and status, full width) above the action buttons
@@ -927,10 +942,10 @@ function renderHead() {
       avatar(id, 'sm'),
       h('div', { class: 'mid', onclick: () => infoDialog(id) }, h('b', { dir: 'auto', text: g ? g.name : core.displayName(id) }), status)),
     h('div', { class: 'hacts' },
-      g && !g.closed ? h('button', { class: 'iconbtn', id: 'gcallbtn', title: t('groupCall'), 'aria-label': t('groupCall'), onclick: () => startGroupCall(id) }, icon('phone')) : null,
+      g && !g.closed && !core.isChannel(g) ? h('button', { class: 'iconbtn', id: 'gcallbtn', title: t('groupCall'), 'aria-label': t('groupCall'), onclick: () => startGroupCall(id) }, icon('phone')) : null,
       !direct ? null : h('button', { class: 'iconbtn', title: t('voiceCall'), 'aria-label': t('voiceCall'), onclick: () => startCall(id, false) }, icon('phone')),
       !direct ? null : h('button', { class: 'iconbtn', title: t('videoCall'), 'aria-label': t('videoCall'), onclick: () => startCall(id, true) }, icon('video')),
-      (g && g.closed) || (!g && !direct) ? null : h('button', { class: 'iconbtn', id: 'gamebtn', title: gui.title(), 'aria-label': gui.title(), onclick: () => gui.pick(id, dialog, closeDialog) }, icon('gamepad')),
+      (g && (g.closed || core.isChannel(g))) || (!g && !direct) ? null : h('button', { class: 'iconbtn', id: 'gamebtn', title: gui.title(), 'aria-label': gui.title(), onclick: () => gui.pick(id, dialog, closeDialog) }, icon('gamepad')),
       h('button', { class: 'iconbtn', title: t('contactInfo'), 'aria-label': t('contactInfo'), onclick: () => infoDialog(id) }, icon('info'))));
   renderTyping();
 }
@@ -1076,7 +1091,14 @@ function sysText(m) {
   switch (m.text) {
     case 'added': return t('addedNote');
     case 'group-created': return t('groupCreated');
-    case 'group-joined': return t('groupCreated');
+    case 'group-joined': return t('groupJoined');
+    case 'channel-created': return t('channelCreated');
+    case 'channel-joined': return t('channelJoined');
+    case 'member-invited': return t('memberInvited', core.displayName(m.who));
+    case 'member-joined': return t('memberJoined', core.displayName(m.who));
+    case 'invite-declined': return t('inviteDeclined', core.displayName(m.who));
+    case 'follower-joined': return t('followerJoined', core.displayName(m.who));
+    case 'follower-left': return t('followerLeft', core.displayName(m.who));
     case 'member-left': return t('memberLeft', core.displayName(m.who));
     case 'member-added': return t('memberAdded', core.displayName(m.who));
     case 'member-removed': return t('memberRemoved', core.displayName(m.who));
@@ -1114,7 +1136,7 @@ function onMessage(m, notify) {
       if (m.from !== core.myId && document.hasFocus() && !document.hidden) markRead(m.chat);
     }
   }
-  if (notify && m.from !== core.myId && (ui.chat !== m.chat || !document.hasFocus() || lock.locked)) {
+  if (notify && m.from !== core.myId && !core.isQuiet(m.chat) && (ui.chat !== m.chat || !document.hasFocus() || lock.locked)) {
     const who = core.displayName(m.from);
     // with the app's lock on, an alert says who wrote, never what
     const body = lock.on ? t('newMsg') : m.kind === 'text' ? m.text.slice(0, 120) : m.kind === 'call' ? callLabel(m) : m.kind === 'game' ? gui.logLabel(m) : m.kind === 'voice' ? t('voiceMsg') : m.kind === 'image' ? t('photo') : (m.file && m.file.name);
@@ -1153,9 +1175,18 @@ function rxPick(m) {
       emojiPanel(h, e => { close(); if (e !== myRx(m)) react(m, e); else exitSelect(); }, emoLabels()))));
 }
 /** Under the bubble: each emoji once, with how many; a tap says who. */
-function rxChips(m) {
-  const by = new Map();
+const rxCounts = m => {
+  const by = new Map(), g = core.groups.get(m.chat);
+  if (g && core.isChannel(g) && !core.staff(g)) {            // a channel's follower: the counts its owner and admins send
+    for (const [e, n] of Object.entries((m.rxSum || {}).s || {})) by.set(e, n);
+    const mine = myRx(m); if (mine && !by.has(mine)) by.set(mine, 1);
+    return by;
+  }
   for (const r of Object.values(m.rx || {})) if (r.e) by.set(r.e, (by.get(r.e) || 0) + 1);
+  return by;
+};
+function rxChips(m) {
+  const by = rxCounts(m);
   if (!by.size) return null;
   const n = [...by.values()].reduce((a, b) => a + b, 0), top = [...by].sort((a, b) => b[1] - a[1]).slice(0, 4);
   return h('button', { class: 'rxs' + (myRx(m) ? ' mine' : ''), type: 'button', 'aria-label': t('reactWho'), onclick: () => rxWho(m.id) }, top.map(([e]) => h('span', { text: e })), n > 1 ? h('i', { text: String(n) }) : null);
@@ -1163,7 +1194,19 @@ function rxChips(m) {
 async function rxWho(mid) {
   const m = await S.messages.get(mid); if (!m) return;
   let lay = null;
-  const close = () => lay.remove(), list = Object.entries(m.rx || {}).filter(([, r]) => r.e).sort((a, b) => b[1].at - a[1].at), can = core.reactable(m);
+  const g = core.groups.get(m.chat), counts = g && core.isChannel(g) && !core.staff(g);
+  const close = () => lay.remove(), can = core.reactable(m);
+  const list = counts ? [] : Object.entries(m.rx || {}).filter(([, r]) => r.e).sort((a, b) => b[1].at - a[1].at);
+  if (counts) {                                                      // a follower: how many for each, and mine
+    const mine = myRx(m);
+    lay = layer(h('div', { class: 'overlay sheetov', onclick: e => { if (e.target === e.currentTarget) close(); } },
+      h('div', { class: 'sheet', id: 'rxwho', role: 'dialog', 'aria-modal': 'true' },
+        h('header', {}, h('b', { text: t('reactions') }), h('button', { class: 'iconbtn', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close'))),
+        h('div', { class: 'rxlist' }, [...rxCounts(m)].sort((a, b) => b[1] - a[1]).map(([e, n]) => h('div', { class: 'sheetrow rxcount' }, h('span', { class: 'rxe', text: e }), h('b', { text: String(n) }))),
+          mine && can ? h('button', { class: 'sheetrow', id: 'rxmine', onclick: () => { close(); react(m, mine); } }, h('span', { class: 'rxe', text: mine }), h('span', { class: 'st' }, h('b', { text: t('you') }), h('small', { text: t('reactUndo') }))) : null),
+        h('p', { class: 'hint', text: t('channelRxHint') }))));
+    return;
+  }
   lay = layer(h('div', { class: 'overlay sheetov', onclick: e => { if (e.target === e.currentTarget) close(); } },
     h('div', { class: 'sheet', id: 'rxwho', role: 'dialog', 'aria-modal': 'true' },
       h('header', {}, h('b', { text: t('reactWho') }), h('button', { class: 'iconbtn', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close'))),
@@ -1186,6 +1229,35 @@ function onReacted(m, from, e) {
   else native.attention(who, body);
 }
 
+// ------------------------------------------------------------------ channels: what a follower has instead of the box
+function followBar(g) {
+  const quiet = core.isQuiet(g.id);
+  return h('div', { class: 'followbar', id: 'followbar' },
+    h('span', { class: 'fcount' }, icon('users'), t('followersN', core.followers(g))),
+    h('button', { class: 'btn', id: 'quietbtn', type: 'button', 'aria-pressed': String(quiet), onclick: async () => { await core.setQuiet(g.id, !quiet); renderComposer(); } }, icon(quiet ? 'volumeOff' : 'bell'), t(quiet ? 'quietOff' : 'quietOn')),
+    h('button', { class: 'btn danger', id: 'unfollowbtn', type: 'button', onclick: async () => { if (await ask(t('confirmUnfollow', g.name), { ok: t('unfollow'), danger: true })) { await core.leaveGroup(g.id); closeChat(); render(); toast(t('unfollowed')); } } }, icon('leave'), t('unfollow')));
+}
+
+// ------------------------------------------------------------------ invitations to groups and channels (2.1)
+function inviteText(inv) { return t(inv.kind === 'channel' ? 'inviteChannel' : 'inviteGroup', core.displayName(inv.by), inv.name); }
+function invitesDialog() {
+  const list = core.pendingInvites();
+  if (!list.length) { if (ui.dialog === 'invites') closeDialog(); return; }
+  dialog('invites', t('invitesTitle'), list.map(inv => h('div', { class: 'section invite', 'data-invite': inv.gid },
+    h('div', { class: 'invhead' }, avatar(inv.by, 'sm'), h('span', { class: 'st' }, h('b', { dir: 'auto', text: inv.name }), h('small', { text: inviteText(inv) + ' · ' + t(inv.kind === 'channel' ? 'followersN' : 'members', inv.n) }))),
+    inv.ok ? h('p', { class: 'hint', text: t('inviteWaiting') }) : h('div', { class: 'seg' },
+      h('button', { class: 'btn primary', 'data-accept': inv.gid, onclick: async () => { await core.acceptInvite(inv.gid); invitesDialog(); } }, icon('check'), t(inv.kind === 'channel' ? 'follow' : 'join')),
+      h('button', { class: 'btn', 'data-decline': inv.gid, onclick: async () => { await core.declineInvite(inv.gid); invitesDialog(); } }, icon('close'), t('decline'))))));
+}
+function onInvited(inv) {
+  renderList();
+  const title = core.displayName(inv.by), body = lock.on ? t('newInvite') : inviteText(inv);
+  if (native.popup && !document.hasFocus()) native.popup({ kind: 'msg', who: inv.by, ref: inv.by, title, body, tag: '👥 ' + t('newInvite'),
+    actions: [{ id: 'close', label: t('close'), style: 'plain' }, { id: 'open', label: t('open'), style: 'main' }], ttl: 8000 });
+  else native.attention(title, body);
+  sounds.play('msg');
+}
+
 // ------------------------------------------------------------------ composer
 function renderComposer() {
   const el = $('#composer'); if (!el) return;
@@ -1200,7 +1272,8 @@ function renderComposer() {
     return;
   }
   if (core.groups.has(id)) {
-    const may = core.canPost(id);
+    const g = core.groups.get(id), may = core.canPost(id);
+    if (core.isChannel(g) && may.why === 'channel') { el.append(followBar(g)); return; }
     if (!may.ok && may.why !== 'slow') { el.append(h('div', { class: 'notice', id: 'nopost', text: refusedText(may) })); return; }
   }
   if (ui.edit && ui.edit.chat === id) el.append(editBar());
@@ -1307,7 +1380,7 @@ function shareDialog() {
 function refusedText(may) {
   if (!may) return '';
   if (may.why === 'slow') return t('slowWait', Math.ceil((may.wait || 0) / 60000));
-  return t({ closed: 'groupClosed', removed: 'youRemoved', mode: 'onlyPosters', muted: 'youMuted', pairFirst: 'pairFirst' }[may.why] || 'stFailed');
+  return t({ closed: 'groupClosed', removed: 'youRemoved', mode: 'onlyPosters', channel: 'channelOnlyStaff', muted: 'youMuted', pairFirst: 'pairFirst' }[may.why] || 'stFailed');
 }
 
 function sendFiles(files) {
@@ -1970,18 +2043,20 @@ function takeOverDialog() {
   pw.focus();
 }
 
-function groupDialog() {
-  const name = h('input', { type: 'text', maxlength: 40, placeholder: t('groupNamePh') });
+function groupDialog(kind = 'group') {
+  const chan = kind === 'channel';
+  const name = h('input', { type: 'text', maxlength: 40, placeholder: t(chan ? 'channelNamePh' : 'groupNamePh') });
   const picks = [...core.contacts.values()].filter(c => !c.needsRepair && core.isDirect(c.id));   // I vouch only for whom I added
   const boxes = picks.map(c => { const cb = h('input', { type: 'checkbox', value: c.id }); return h('label', { class: 'pick' }, cb, avatar(c.id, 'sm'), h('span', { text: c.nick || c.name })); });
-  dialog('group', t('newGroup'), [h('label', { class: 'field' }, h('span', { text: t('groupName') }), name), h('div', { class: 'field' }, h('span', { text: t('groupMembers') }), boxes.length ? boxes : h('p', { class: 'hint', text: t('noChatsHint') }))],
+  dialog('group', t(chan ? 'newChannel' : 'newGroup'), [h('p', { class: 'hint', id: 'grouphint', text: t(chan ? 'channelHint' : 'groupInviteHint') }),
+    h('label', { class: 'field' }, h('span', { text: t(chan ? 'channelName' : 'groupName') }), name), h('div', { class: 'field' }, h('span', { text: t(chan ? 'channelInvite' : 'groupMembers') }), boxes.length ? boxes : h('p', { class: 'hint', text: t('noChatsHint') }))],
     [h('button', { class: 'btn primary', onclick: async () => {
       const ids = boxes.map(b => b.querySelector('input')).filter(i => i.checked).map(i => i.value);
       if (!name.value.trim()) { name.focus(); toast(t('nameRequired')); return; }
       if (!ids.length) { toast(t('needMembers')); return; }
-      const g = await core.createGroup(name.value, ids);
-      closeDialog(); render(); openChat(g.id);
-    } }, icon('group'), t('create'))]);
+      const g = await core.createGroup(name.value, ids, kind);
+      closeDialog(); render(); openChat(g.id); toast(t('invitesSent', ids.length), 5000);
+    } }, icon(chan ? 'volume' : 'group'), t('create'))]);
   name.focus();
 }
 
@@ -2006,7 +2081,7 @@ function infoDialog(id) {
 }
 
 function groupInfo(g) {
-  const myRole = core.role(g, core.myId), owner = myRole === 'owner', admin = myRole === 'admin', manage = (owner || admin) && !g.closed && !g.removed;
+  const myRole = core.role(g, core.myId), owner = myRole === 'owner', admin = myRole === 'admin', manage = (owner || admin) && !g.closed && !g.removed, chan = core.isChannel(g);
   const name = h('input', { type: 'text', maxlength: 40, value: g.name, disabled: !owner || g.closed });
   const rolesOf = id => id === g.owner ? t('roleOwner') : (g.admins || []).includes(id) ? t('roleAdmin') : '';
   const limitOf = id => ({ slow: t('limitSlow'), mute: t('limitMute') })[(g.limits || {})[id]] || '';
@@ -2018,11 +2093,13 @@ function groupInfo(g) {
     const items = [];
     const plainTarget = id !== g.owner && (owner || !(g.admins || []).includes(id)) && id !== core.myId;
     if (owner && id !== g.owner) items.push((g.admins || []).includes(id) ? ['shield', t('unmakeAdmin'), () => act({ unadmin: [id] })] : ['shield', t('makeAdmin'), () => act({ admin: [id] })]);
-    if (plainTarget) {
+    if (plainTarget && !chan) {
       const lim = (g.limits || {})[id];
       if (lim !== 'slow') items.push(['clock', t('limitSlowDo'), () => act({ limit: { [id]: 'slow' } })]);
       if (lim !== 'mute') items.push(['micOff', t('limitMuteDo'), () => act({ limit: { [id]: 'mute' } })]);
       if (lim) items.push(['check', t('limitFree'), () => act({ limit: { [id]: '' } })]);
+    }
+    if (plainTarget) {
       items.push(['leave', t('removeMember'), async () => { if (await ask(t('confirmRemoveMember', core.displayName(id)), { ok: t('removeMember'), danger: true })) act({ remove: [id] }); }, 'danger']);
       items.push(['ban', t('banMember'), async () => { if (await ask(t('confirmBan', core.displayName(id)), { ok: t('banMember'), danger: true })) act({ ban: [id] }); }, 'danger']);
     }
@@ -2033,10 +2110,19 @@ function groupInfo(g) {
     menu.style.left = Math.min(x, innerWidth - r.width - 8) + 'px';
     menu.style.top = Math.min(y, innerHeight - r.height - 8) + 'px';
   };
-  const members = g.members.map(id => h('div', { class: 'pick member' },
+  const staffOf = id => id === g.owner || (g.admins || []).includes(id);
+  const memberRow = id => h('div', { class: 'pick member' },
     avatar(id, 'sm'), h('span', { class: 'mn' }, h('b', { dir: 'auto', text: id === core.myId ? t('you') : core.displayName(id) }), h('small', { text: [rolesOf(id), limitOf(id)].filter(Boolean).join(' · ') })),
-    manage && id !== core.myId && id !== g.owner && (owner || !(g.admins || []).includes(id)) ? h('button', { class: 'iconbtn', title: t('memberActions'), 'aria-label': t('memberActions'), 'data-member': id, onclick: e => memberMenu(e, id) }, icon('dots')) : (id === g.owner ? icon('shield') : null)));
-  const addable = manage ? [...core.contacts.values()].filter(c => !g.members.includes(c.id) && !c.needsRepair && core.isDirect(c.id)) : [];
+    manage && id !== core.myId && id !== g.owner && (owner || !(g.admins || []).includes(id)) ? h('button', { class: 'iconbtn', title: t('memberActions'), 'aria-label': t('memberActions'), 'data-member': id, onclick: e => memberMenu(e, id) }, icon('dots')) : (id === g.owner ? icon('shield') : null));
+  // a channel: those who run it, then (for them only) its followers; a follower sees only how many
+  const members = chan ? [h('b', { class: 'subhead', text: t('channelStaff') }), ...g.members.filter(staffOf).map(memberRow),
+      manage ? h('b', { class: 'subhead', id: 'followerlist', text: t('followersN', core.followers(g)) }) : h('p', { class: 'hint', id: 'followercount', text: t('followersN', core.followers(g)) + ' · ' + t('followersHidden') }),
+      ...(manage ? g.members.filter(id => !staffOf(id)).map(memberRow) : [])]
+    : g.members.map(memberRow);
+  const invited = manage ? (g.invited || []) : [];
+  const invitedBox = invited.length ? h('div', { class: 'section', id: 'invitedlist' }, h('b', { text: t('invitedList') }), invited.map(id => h('div', { class: 'pick' }, avatar(id, 'sm'), h('span', { class: 'mn' }, h('b', { dir: 'auto', text: core.displayName(id) }), h('small', { text: core.isOnline(id) && !core._canInvite(id) ? t('inviteNeedsUpdate') : t('inviteWaitingThem') })),
+    h('button', { class: 'btn', 'data-uninvite': id, onclick: () => act({ uninvite: [id] }) }, t('inviteCancel'))))) : null;
+  const addable = manage ? [...core.contacts.values()].filter(c => !g.members.includes(c.id) && !invited.includes(c.id) && !c.needsRepair && core.isDirect(c.id)) : [];
   const boxes = addable.map(c => h('label', { class: 'pick' }, h('input', { type: 'checkbox', value: c.id }), avatar(c.id, 'sm'), h('span', { text: c.nick || c.name })));
   // who may post: everyone / admins / only the owner / chosen members (the owner chooses)
   let mode = g.mode || 'all';
@@ -2049,29 +2135,33 @@ function groupInfo(g) {
       posterBox.append(h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: posters.has(id), onchange: e => { if (e.target.checked) posters.add(id); else posters.delete(id); } }), avatar(id, 'sm'), h('span', { text: core.displayName(id) })));
   };
   drawPosters();
-  const modes = owner && !g.closed ? h('div', { class: 'section' }, h('b', { text: t('whoPosts') }),
+  const modes = chan ? h('p', { class: 'hint', text: t('channelRules') }) : owner && !g.closed ? h('div', { class: 'section' }, h('b', { text: t('whoPosts') }),
     h('div', { class: 'seg wrap', id: 'gmode' }, ['all', 'admins', 'owner', 'list'].map(m => h('button', { class: 'btn' + (mode === m ? ' on' : ''), 'data-mode': m, onclick: e => { mode = m; e.currentTarget.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); drawPosters(); } }, t('modes')[m]))),
     posterBox, h('p', { class: 'hint', text: t('rulesHint') })) : h('p', { class: 'hint', text: t('modeNow', t('modes')[mode]) });
   const banned = (g.banned || []).filter(id => !g.members.includes(id));
   const bannedBox = manage && banned.length ? h('div', { class: 'section' }, h('b', { text: t('bannedList') }), banned.map(id => h('div', { class: 'pick' }, avatar(id, 'sm'), h('span', { text: core.displayName(id) }), h('button', { class: 'btn', onclick: () => act({ unban: [id] }) }, t('unban'))))) : null;
   const closedNote = g.closed ? h('p', { class: 'notice', text: t('groupClosed') }) : g.removed ? h('p', { class: 'notice', text: t('youRemoved') }) : null;
   dialog('info', t('contactInfo'), [
-    h('div', { class: 'profilehead' }, avatar(g.id, 'lg'), h('b', { dir: 'auto', text: g.name }), h('span', { text: t('members', g.members.length) + (myRole === 'owner' || myRole === 'admin' ? ' · ' + rolesOf(core.myId) : '') })),
+    h('div', { class: 'profilehead' }, avatar(g.id, 'lg'), h('b', { dir: 'auto', text: g.name }), h('span', { text: (chan ? t('channel') + ' · ' + t('followersN', core.followers(g)) : t('members', g.members.length)) + (myRole === 'owner' || myRole === 'admin' ? ' · ' + rolesOf(core.myId) : '') })),
     closedNote,
-    h('label', { class: 'field' }, h('span', { text: t('groupName') }), name),
+    h('label', { class: 'field' }, h('span', { text: t(chan ? 'channelName' : 'groupName') }), name),
     modes,
-    h('div', { class: 'section' }, h('b', { text: t('groupMembers') }), members),
-    boxes.length ? h('div', { class: 'section' }, h('b', { text: t('addMembers') }), boxes) : null,
+    h('div', { class: 'section' }, chan ? null : h('b', { text: t('groupMembers') }), members),
+    invitedBox,
+    boxes.length ? h('div', { class: 'section' }, h('b', { text: t(chan ? 'channelInvite' : 'addMembers') }), h('p', { class: 'hint', text: t('inviteHint') }), boxes) : null,
     bannedBox,
-    pinButton(g.id), wallButton(g.id),
+    quietButton(g.id), pinButton(g.id), wallButton(g.id),
     h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true })) { await core.clearChat(g.id); closeDialog(); } } }, icon('trash'), t('clearChat'))),
     owner && !g.closed
       ? h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'gdelete', onclick: async () => { if (await ask(t('confirmDeleteGroup'), { ok: t('deleteGroup'), danger: true })) { await core.deleteGroup(g.id); closeDialog(); closeChat(); render(); toast(t('groupDeleted')); } } }, icon('trash'), t('deleteGroup')))
-      : h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(g.closed || g.removed ? t('confirmRemoveGroup') : t('confirmLeave'), { ok: g.closed || g.removed ? t('removeGroup') : t('leaveGroup'), danger: true })) { await core.leaveGroup(g.id); closeDialog(); closeChat(); render(); if (!g.closed && !g.removed) toast(t('leftGroup')); } } }, icon('leave'), g.closed || g.removed ? t('removeGroup') : t('leaveGroup'))),
+      : h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'gleave', onclick: async () => {
+        const gone = g.closed || g.removed, follow = chan && !admin;
+        if (await ask(gone ? t('confirmRemoveGroup') : follow ? t('confirmUnfollow', g.name) : t('confirmLeave'), { ok: gone ? t('removeGroup') : follow ? t('unfollow') : t('leaveGroup'), danger: true })) { await core.leaveGroup(g.id); closeDialog(); closeChat(); render(); if (!gone) toast(t(follow ? 'unfollowed' : 'leftGroup')); }
+      } }, icon('leave'), g.closed || g.removed ? t('removeGroup') : chan && !admin ? t('unfollow') : t('leaveGroup'))),
   ], manage ? [h('button', { class: 'btn primary', id: 'gsave', onclick: async () => {
     const add = boxes.map(b => b.querySelector('input')).filter(i => i.checked).map(i => i.value);
     const ch = { add };
-    if (owner) { ch.name = name.value; ch.mode = mode; ch.posters = [...posters]; }
+    if (owner) { ch.name = name.value; if (!chan) { ch.mode = mode; ch.posters = [...posters]; } }
     await core.updateGroup(g.id, ch); closeDialog(); renderHead(); renderComposer(); toast(t('saved'));
   } }, t('save'))] : null);
 }
@@ -2227,6 +2317,8 @@ const SECTION_BODY = {
     if (!L.linked) {
       const fresh = !core.contacts.size && !core.groups.size;
       out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide', id: 'linkjoin', disabled: !fresh, onclick: () => linkJoinDialog() }, icon('smartphone'), t('linkJoin')), h('p', { class: 'hint', text: fresh ? t('linkJoinHint') : t('linkJoinNotFresh') })));
+      // this device has its own contacts: the other account comes in as a second account here, and this one stays as it is
+      if (!fresh && A.list().length < A.MAX_ACCOUNTS) out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide primary', id: 'linkjoinacct', onclick: () => addAccount(true) }, icon('plus'), t('linkJoinNewAcct')), h('p', { class: 'hint', text: t('linkJoinNewAcctHint') })));
     } else if (!L.central) {
       out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide', id: 'linktake', onclick: () => takeOverDialog() }, icon('shield'), t('linkTake')), h('p', { class: 'hint', text: t('linkTakeHint') })));
       out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'linkleave', onclick: async () => { if (await ask(t('linkLeaveAsk'), { ok: t('linkLeave'), danger: true })) await L.leave(); } }, icon('leave'), t('linkLeave'))));

@@ -147,11 +147,14 @@ const openChatNamed = async (d, nm) => { await d.page.evaluate(() => { const l =
     // a desktop that tiles windows may have made A narrow, which hides the list while a chat is open
     await A.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.unmaximize(); w.setSize(1100, 800); }); await sleep(500);
     await pair(A, C, 'جدّي');
-    await A.page.click('.me .iconbtn[title="مجموعة جديدة"]');
+    await A.page.click('.me .iconbtn[title="مجموعة جديدة"]'); await A.page.click('#menu button:first-child');
     await A.page.fill('.dialog input[type=text]', 'العائلة');
     for (const cb of await A.page.$$('.dialog .pick input')) await cb.check();
     await A.page.click('.dialog footer .btn.primary');
     await A.page.waitForSelector('.head .mid b >> text=العائلة');
+    // invited: both accept from the banner, then they are in it (2.1)
+    await B.page.waitForSelector('#invbanner', { timeout: 20000 }); await B.page.click('#invbanner'); await B.page.click('[data-accept]'); await C.page.waitForSelector('#invbanner', { timeout: 20000 }); await C.page.click('#invbanner'); await C.page.click('[data-accept]'); 
+    await A.page.waitForFunction(() => { const c = window.__sharik.core; return [...c.groups.values()].some(g => g.members.length === 3); }, null, { timeout: 20000 });
     await send(A, 'أهلاً بالجميع');
     await C.page.waitForSelector('#list .row >> text=العائلة', { timeout: 20000 });
     await openChatNamed(C, 'العائلة');

@@ -77,6 +77,14 @@ async function onboard(d, nm) {
     check('its database is gone, the first one kept', one.length === 1 && one[0] === 'sharik', JSON.stringify(one));
     await P.fill('#lockpw', 'first-pass-1'); await P.press('#lockpw', 'Enter');
     check('the first account as it was, the switcher gone', await waitFor(async () => await name() === 'الأول' && !(await P.$('#acctbtn')) && /صديق/.test(await P.textContent('#list'))));
+    // a device with contacts cannot join another account, but can bring it in as a second account and go straight to linking
+    await P.click('#me button:first-child');
+    if (await P.$('#lockpw')) { await P.fill('#lockpw', 'first-pass-1'); await P.press('#lockpw', 'Enter'); }
+    await P.waitForSelector('.tile[data-sec=devices]'); await P.click('.tile[data-sec=devices]'); await P.waitForSelector('#linkjoin');
+    check('contacts here: joining is closed, a second account is offered', await P.isDisabled('#linkjoin') && await P.isVisible('#linkjoinacct'));
+    await P.click('#linkjoinacct');
+    check('the new account opens straight on the linking', await waitFor(() => P.evaluate(() => !!window.__sharik && !!window.__sharik.ui && window.__sharik.ui.dialog === 'linkjoin2').catch(() => false), 20000) && await P.evaluate(() => !window.__sharik.core.contacts.size));
+    check('two accounts now, the first kept', await P.evaluate(() => JSON.parse(localStorage.getItem('sharik.accounts')).length) === 2);
   } catch (e) { console.log('ERR', e.stack); fails++; }
   finally { for (const d of [A, B]) await d.app.evaluate(({ app }) => app.exit(0)).catch(() => {}); await sleep(300); try { fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 }); } catch (e) {} }
   console.log(fails ? `\n${fails} FAILED` : '\nALL OK'); process.exit(fails ? 1 : 0);

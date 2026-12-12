@@ -54,6 +54,7 @@ const DONE = ['sent', 'delivered', 'read'];
     const id = d => ev(d, () => window.__sharik.core.myId), dev = d => ev(d, () => window.__sharik.core.devId);
     const [a, a2dev, b] = [await id(A), await dev(A2), await id(B)];
     const gid = await ev(A, b => window.__sharik.core.createGroup('العائلة', [b]).then(g => g.id), b);
+    await waitFor(() => B.page.evaluate(gid => !!window.__sharik.core.invites[gid], gid), 20000); await B.page.evaluate(gid => window.__sharik.core.acceptInvite(gid), gid);   // invited: in it once accepted (2.1)
     await ev(A, b => window.__sharik.core.sendText(b, 'رسالة حديثة'), b);
     check('B got the recent message', await waitFor(() => hasMsg(B, { text: 'رسالة حديثة' })));
     // an old message (two months ago) that "the last month" must leave behind

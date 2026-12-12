@@ -227,6 +227,7 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     // ---------------------------------------------------------------- group roles
     const bId = await B.page.evaluate(() => window.__sharik.core.myId), aId = await A.page.evaluate(() => window.__sharik.core.myId);
     const gid = await A.page.evaluate(async id => { const g = await window.__sharik.core.createGroup('العائلة', [id]); return g.id || g; }, bId);
+    await waitFor(() => B.page.evaluate(gid => !!window.__sharik.core.invites[gid], gid), 20000); await B.page.evaluate(gid => window.__sharik.core.acceptInvite(gid), gid);
     check('B gets the group', await waitFor(() => B.page.evaluate(gid => window.__sharik.core.groups.has(gid), gid)));
     await A.page.evaluate(gid => window.__sharik.core.updateGroup(gid, { mode: 'owner' }), gid);
     check('mode reaches B', await waitFor(() => B.page.evaluate(gid => window.__sharik.core.groups.get(gid).mode === 'owner', gid)));
@@ -275,6 +276,8 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     await A.page.evaluate(([gid, id]) => window.__sharik.core.updateGroup(gid, { ban: [id] }), [gid, bId]);
     check('banned: B is out', await waitFor(() => B.page.evaluate(gid => { const g = window.__sharik.core.groups.get(gid); return !g || g.removed; }, gid)));
     await A.page.evaluate(([gid, id]) => window.__sharik.core.updateGroup(gid, { unban: [id], add: [id] }), [gid, bId]);
+    check('added back = invited again: not in before accepting', await waitFor(() => B.page.evaluate(gid => !!window.__sharik.core.invites[gid], gid)) && await B.page.evaluate(gid => window.__sharik.core.groups.get(gid).removed, gid));
+    await B.page.evaluate(gid => window.__sharik.core.acceptInvite(gid), gid);
     check('unbanned and added back', await waitFor(() => B.page.evaluate(gid => { const g = window.__sharik.core.groups.get(gid); return g && !g.removed; }, gid)));
     await A.page.evaluate(gid => window.__sharik.core.deleteGroup(gid), gid);
     check('deleted: read-only on B, gone on A', await waitFor(() => B.page.evaluate(gid => window.__sharik.core.groups.get(gid)?.closed, gid)) && !(await A.page.evaluate(gid => window.__sharik.core.groups.has(gid), gid)));
