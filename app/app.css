@@ -129,7 +129,8 @@ input, textarea { font: inherit; color: inherit; }
 [data-theme="light"] .meta .read { color: #fde68a; }
 .meta .fail { color: #fecaca; }
 .bubble.media { padding: .25rem; }
-.bubble.media img.photo { display: block; max-width: min(320px, 100%); max-height: 360px; border-radius: 12px; cursor: zoom-in; }
+/* a size not counted from the bubble: a percentage here let a large picture stretch its bubble far wider than itself */
+.bubble.media img.photo { display: block; max-width: min(320px, 72vw); max-height: 360px; border-radius: 12px; cursor: zoom-in; }
 .bubble.media .meta { position: absolute; bottom: .4rem; inset-inline-end: .6rem; background: rgba(0,0,0,.45); color: #fff; padding: 0 .4rem; border-radius: 8px; }
 .filecard { display: flex; align-items: center; gap: .6rem; min-width: min(220px, 100%); max-width: 100%; padding: .2rem 0; }
 .filecard .fi { width: 42px; height: 42px; border-radius: 10px; display: grid; place-items: center; background: rgba(255,255,255,.18); flex: none; }
@@ -759,9 +760,9 @@ body.callsmall .gamepill { bottom: 5.2rem; }
 .viewer .vwho b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .viewer .vwho small { color: #a9bddf; font-size: .8rem; }
 .vstage { flex: 1; min-height: 0; position: relative; overflow: hidden; display: grid; place-items: center; touch-action: none; }
-.vstage img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; cursor: zoom-in; }
+.vstage img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; cursor: zoom-in; }
 .vstage.zoomed { overflow: auto; display: block; }
-.vstage.zoomed img { max-width: none; max-height: none; display: block; margin: auto; cursor: grab; }
+.vstage.zoomed img { position: static; max-width: none; max-height: none; display: block; margin: auto; cursor: grab; }
 .vstage.grab img { cursor: grabbing; }
 
 /* ---- games (rules, levels) ---- */
@@ -1008,7 +1009,7 @@ body.gchat { --chatw: clamp(210px, 31vw, 330px); }
 .gchatpane > header { display: flex; align-items: center; gap: .4rem; padding: 4px 8px; border-bottom: 1px solid var(--line); flex: none; } .gchatpane > header b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
 .gchatpane .iconbtn { width: 34px; height: 34px; flex: none; }
 .gcmsgs { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: .3rem; padding: .5rem; } .gcmsgs > .msg:first-child { margin-top: auto; } .gcmsgs .hint { margin: auto; }
-.gcmsgs .msg { max-width: 92%; font-size: .9rem; } .gcmsgs .gcfrom { color: var(--accent); font-size: .72rem; padding-inline: .4rem; } .gcmsgs .voice { min-width: 0; } .gcmsgs .voice .wave { min-width: 0; overflow: hidden; } .gcmsgs img.photo { max-height: 45dvh; }
+.gcmsgs .msg { max-width: 92%; font-size: .9rem; } .gcmsgs .gcfrom { color: var(--accent); font-size: .72rem; padding-inline: .4rem; } .gcmsgs .voice { min-width: 0; } .gcmsgs .voice .wave { min-width: 0; overflow: hidden; } .gcmsgs img.photo { max-height: 45dvh; max-width: 230px; }
 .gcsay { display: flex; align-items: center; gap: .3rem; padding: 5px 6px; border-top: 1px solid var(--line); flex: none; }
 .gcsay input { flex: 1; min-width: 0; height: 36px; padding: 0 .8rem; border-radius: 99px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; font-size: .9rem; } .gcsay .iconbtn.rec { background: var(--danger); color: #fff; }
 .gchatpane .gemos { margin: 4px 6px; } .gchatpane .gemos[hidden] { display: none; } .gchatpane .gemos button { font-size: 1.3rem; }
@@ -1155,3 +1156,89 @@ body.gmoving, body.gmoving * { user-select: none !important; -webkit-user-select
 .row.lift { position: relative; z-index: 3; background: var(--panel2); box-shadow: var(--shadow); border-radius: 14px; cursor: grabbing; }
 /* under a finger a long press chooses the message itself: no text handles over it (its menu copies the text) */
 body.touch .msgs .msg, body.touch .msgs .msg .bubble { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+/* the lock's fingerprint: at the bottom, blinking while the sensor waits */
+.lockfpbox { display: flex; flex-direction: column; align-items: center; gap: .35rem; margin-top: .6rem; }
+.lockfp { width: 64px; height: 64px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--accent); display: grid; place-items: center; cursor: pointer; }
+.lockfp .ic { width: 34px; height: 34px; }
+.lockfp.listen .ic, .lockfp.tap .ic { animation: fpblink 1.6s ease-in-out infinite; }
+.lockfp.miss { color: var(--danger); animation: fpshake .4s; }
+.lockfphint { font-size: .84rem; color: var(--muted); }
+@keyframes fpblink { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@keyframes fpshake { 0%, 100% { transform: none; } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) { .lockfp.listen .ic, .lockfp.tap .ic, .lockfp.miss { animation: none; } }
+.lockbox:has(.lockfpbox) { min-height: calc(100dvh - 2.4rem); }
+.lockbox:has(.lockfpbox) > img { margin-top: auto; } .lockfpbox { margin-top: auto; padding-bottom: .4rem; }
+
+/* the microphone's test in Settings → Sounds */
+.mictest { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
+.micmeter { flex: 1; min-width: 120px; height: 10px; border-radius: 6px; background: var(--panel2, rgba(127,127,127,.18)); overflow: hidden; }
+.micmeter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2ecc71, #f5a623 75%, #e74c3c); transition: width .08s linear; }
+#micpick { max-width: 100%; padding: .5rem .7rem; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+/* a computer, the game filling the window: the chat at the start side, the game beside it */
+body.gdesk { --chatw: clamp(270px, 25vw, 380px); }
+body.gdesk .gamewin.full { width: calc(100% - var(--chatw)); margin-inline-start: var(--chatw); margin-inline-end: 0; }
+
+/* the small call: moved by its grip, folded to a round button */
+.callpill .cpgrip { display: grid; grid-template-columns: repeat(3, 3px); gap: 3px; padding: .55rem .35rem; cursor: grab; touch-action: none; align-self: stretch; align-content: center; }
+.callpill .cpgrip i { width: 3px; height: 14px; border-radius: 2px; background: rgba(255,255,255,.55); }
+.callpill.moving, .callpill.moving .cpgrip { cursor: grabbing; }
+.callpill.placed { transform: none; right: auto; bottom: auto; }
+body.gside .callpill.placed { inset-inline-end: auto; bottom: auto; }
+.callpill .cpdot { display: none; width: 46px; height: 46px; border-radius: 50%; border: 0; background: #065f46; color: #fff; place-items: center; touch-action: none; cursor: grab; }
+.callpill .cpdot .ic { width: 20px; height: 20px; }
+.callpill.folded { padding: 0; background: transparent; box-shadow: none; }
+.callpill.folded > *:not(.cpdot):not(audio) { display: none; }
+.callpill.folded .cpdot { display: grid; box-shadow: var(--shadow); animation: dotpulse 2s ease-in-out infinite; }
+@keyframes dotpulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(16,185,129,.5), var(--shadow); } 50% { box-shadow: 0 0 0 8px rgba(16,185,129,0), var(--shadow); } }
+@media (prefers-reduced-motion: reduce) { .callpill.folded .cpdot { animation: none; } }
+body.callsmall:has(.callpill.placed, .callpill.folded) .gamewin:not(.free) > header { padding-top: max(.7rem, env(safe-area-inset-top)); }
+
+/* a message changed after it was sent */
+.meta .edited { font-style: italic; opacity: .8; margin-inline-end: .3rem; }
+.editbar > .ic { color: var(--accent); }
+
+/* the official rules, under a foul */
+.poolfoul .poolrules { display: inline-block; margin: .2rem 0 .1rem; font-size: .82rem; color: #93c5fd; text-decoration: underline; text-underline-offset: 2px; }
+.poolfoul .poolrules:hover, .poolfoul .poolrules:focus-visible { color: #bfdbfe; }
+
+/* the last move keeps blinking softly, so the other player sees at once what was just played */
+@keyframes lastblink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes lastglow { 0%, 100% { filter: none; } 50% { filter: drop-shadow(0 0 4px #fff) brightness(1.35); } }
+.g-dots .ln.last { animation: lastblink 1.1s ease-in-out infinite; }
+.g-ttt .cell.last > *, .g-c4 .cell.last .disc, .g-rev .rsq.last > *, .g-gmk .gx.last .stone, .g-man .pit.last, .sq.last > *, .g-mor .mpc.last { animation: lastglow 1.4s ease-in-out infinite; }
+.g-ttt .cell.last { border-color: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  .g-dots .ln.last, .g-ttt .cell.last > *, .g-c4 .cell.last .disc, .g-rev .rsq.last > *, .g-gmk .gx.last .stone, .g-man .pit.last, .sq.last > *, .g-mor .mpc.last { animation: none; }
+  .g-dots .ln.last { stroke-dasharray: 1.2 .8; }
+}
+
+/* several accounts */
+.menu .menuhead { padding: .45rem .9rem .3rem; font-size: .78rem; opacity: .7; }
+#acctlist .dev.acct.cur { outline: 2px solid var(--accent); outline-offset: -2px; }
+#acctbtn { margin-inline-start: -.4rem; }
+
+/* the box and, inside it, the emoji button that adds to the text (the one beside the box sends at once) */
+.composer .tawrap { flex: 1; position: relative; display: flex; min-width: 0; }
+html[dir=rtl] .composer .tawrap textarea { padding-left: 2.6rem; }
+html[dir=ltr] .composer .tawrap textarea { padding-right: 2.6rem; }
+.composer .emoin { position: absolute; inset-inline-end: .35rem; bottom: .3rem; width: 34px; height: 34px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.composer .emoin:hover, .composer .emoin.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.composer .emoin svg { width: 19px; height: 19px; }
+html[dir=rtl] .composer textarea:placeholder-shown { direction: rtl; }
+
+/* the guide */
+.tour { display: flex; flex-direction: column; gap: .8rem; }
+.tourdots { display: flex; gap: .35rem; justify-content: center; margin-bottom: .2rem; }
+.tourdots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); transition: width .2s; }
+.tourdots i.done { background: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.tourdots i.on { width: 22px; border-radius: 4px; background: var(--accent); }
+.tourlist { margin: 0; padding-inline-start: 1.3rem; display: flex; flex-direction: column; gap: .35rem; line-height: 1.5; }
+.tourpick { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.tourcard { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .35rem; padding: .9rem .7rem; border-radius: 14px; border: 2px solid var(--line); background: var(--panel2); color: inherit; cursor: pointer; font: inherit; }
+.tourcard .ic, .tourcard svg { width: 26px; height: 26px; color: var(--accent); }
+.tourcard span { font-size: .82rem; opacity: .8; }
+.tourcard.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel2)); }
+.tournet .irkey { word-break: break-all; }
+@media (max-width: 420px) { .tourpick { grid-template-columns: 1fr; } }
+.perm .nol { color: var(--danger, #e5484d); font-size: .82rem; max-width: 9rem; text-align: center; }

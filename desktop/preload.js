@@ -2,7 +2,11 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 
-const listeners = { 'net:data': [], 'net:conn': [], 'net:closed': [], 'disc:peer': [], 'upd:progress': [], 'ui:away': [] };
+const listeners = { 'net:data': [], 'net:conn': [], 'net:closed': [], 'disc:peer': [], 'upd:progress': [], 'ui:away': [], 'ui:ring': [] };
+// the ringing window shows only these: plain texts, and a picture that is an image's data
+const str = (x, n) => String(x == null ? '' : x).slice(0, n);
+const ring = r => r && typeof r === 'object' ? { name: str(r.name, 60), avatar: /^data:image\//.test(String(r.avatar)) ? str(r.avatar, 200000) : '', dir: r.dir === 'ltr' ? 'ltr' : 'rtl',
+  txt: Object.fromEntries(['title', 'accept', 'video', 'decline', 'silence'].map(k => [k, str(r.txt && r.txt[k], 60)])) } : null;
 for (const ch of Object.keys(listeners)) ipcRenderer.on(ch, (_e, ...args) => listeners[ch].forEach(f => { try { f(...args); } catch (e) { console.error(e); } }));
 
 contextBridge.exposeInMainWorld('sharikNative', {
@@ -25,6 +29,8 @@ contextBridge.exposeInMainWorld('sharikNative', {
     setIroh: on => ipcRenderer.invoke('net:set-iroh', !!on),
     irohAllow: (ids, until) => ipcRenderer.invoke('net:iroh-allow', Array.isArray(ids) ? ids.slice(0, 2000).map(String) : [], Number(until) || 0),
     irohRenew: () => ipcRenderer.invoke('net:iroh-renew'),
+    // which of the accounts on this computer is open (its own key on the internet; the other's links are closed)
+    account: slot => ipcRenderer.invoke('net:account', String(slot || '').slice(0, 12)),
     onData: f => listeners['net:data'].push(f),
     onConnection: f => listeners['net:conn'].push(f),
     onClosed: f => listeners['net:closed'].push(f),
@@ -54,7 +60,9 @@ contextBridge.exposeInMainWorld('sharikNative', {
   // the window put away (minimized, hidden) or brought back: the app's lock counts from it
   onAway: f => listeners['ui:away'].push(f),
   // the call alert comes to the front, over other windows, while it rings
-  callUi: s => ipcRenderer.send('ui:call', s ? { step: String(s.step), dir: String(s.dir) } : null),
+  callUi: s => ipcRenderer.send('ui:call', s ? { step: String(s.step), dir: String(s.dir), video: !!s.video, ring: ring(s.ring) } : null),
+  // what was chosen in the small ringing window: accept, acceptVideo, decline, silence
+  onRing: f => listeners['ui:ring'].push(f),
   lang: l => ipcRenderer.send('ui:lang', String(l)),
   background: {
     status: () => ipcRenderer.invoke('bg:status'),

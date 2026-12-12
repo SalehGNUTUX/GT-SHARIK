@@ -3,6 +3,7 @@
 import * as C from './crypto.js';
 import { Socket, initiate, respond } from './channel.js';
 import * as S from './store.js';
+import * as A from './accounts.js';
 import { isAvatar } from './avatars.js';
 import { Link } from './link.js';
 import { isEmoji } from './emoji.js';
@@ -28,6 +29,8 @@ function cleanRe(re) {
 
 // reactions: an emoji per person on a message. One not yet confirmed by everyone is sent again when they are back
 const REACT_KINDS = ['text', 'image', 'voice', 'file'], REACT_KEEP = 14 * 86400000, REACT_MAX = 500;
+// a text of one's own may be changed for a day after it was sent; the change is sent again until each one has it
+export const EDIT_FOR = 86400000; const EDIT_MAX_LEN = 8000;
 /** A message's reactions, checked field by field: { person: { e: an emoji, or '' once taken back, at } } */
 export function cleanRx(rx) {
   if (!rx || typeof rx !== 'object') return undefined;
@@ -119,6 +122,7 @@ export class Core {
     for (const g of await S.groups.all()) this.groups.set(g.id, g);
     this._reindex();
     this.rxOut = (await S.kv.get('rxOut')) || {};
+    this.edOut = (await S.kv.get('edOut')) || {};
     this.topped = ((await S.kv.get('pins')) || []).filter(x => typeof x === 'string');      // chats kept on top, in this order (this device only)
     // anything that was "on the way" when the app closed goes back to the queue (what another own device holds: its business)
     const here = m => !m.holder || m.holder === this.devId;
@@ -224,7 +228,8 @@ export class Core {
   async wipe(why) {
     for (const conn of [...this.conns.values(), ...this.link.mine.values()]) { try { conn.channel.close(); } catch (e) {} }
     await S.wipe();
-    for (const k of Object.keys(localStorage)) if (k.startsWith('sharik.')) localStorage.removeItem(k);
+    // another account still on this device keeps the device's own choices; the next start opens it
+    if (!A.forget(A.current())) for (const k of Object.keys(localStorage)) if (k.startsWith('sharik.')) localStorage.removeItem(k);
     localStorage.setItem('sharik.wiped', why || '1');
     this.emit('wiped', why);
   }
@@ -1049,6 +1054,7 @@ export class Core {
     for (const m of await S.messages.byState('failed'))
       if (m.from === this.myId && m.file && m.ts > since && !String(m.error || '').startsWith('peer-') && (m.tries || 0) < AUTO_TRIES && m.todo && m.todo.includes(peerId) && this.isOnline(peerId) && (!m.holder || m.holder === this.devId)) await this.retry(m.id, true);
     for (const [mid, o] of Object.entries(this.rxOut)) if (o.todo.includes(peerId)) await this._sendReact(mid, peerId);
+    for (const [mid, o] of Object.entries(this.edOut)) if (o.todo.includes(peerId)) await this._sendEdit(mid, peerId);
     // receipts that could not be sent while the other device was away
     const unsentReads = await S.messages.byState('read-unsent');
     const ids = unsentReads.filter(m => m.from === peerId).map(m => m.id);
@@ -1191,6 +1197,44 @@ export class Core {
     if (news && x.from === this.myId) this.emit('reacted', x, from, m.e);
   }
 
+  // ------------------------------------------------------------------ editing a text
+  /** May I still change this message: my own text, in a chat I may write in, sent less than a day ago. */
+  editable(m) { return !!m && m.kind === 'text' && m.from === this.myId && !m.fw && this.canReact(m.chat) && Date.now() - m.ts < EDIT_FOR && !['failed', 'cancelled', 'pending'].includes(m.state); }
+  async editText(mid, text) {
+    const m = await S.messages.get(mid);
+    text = String(text || '').slice(0, EDIT_MAX_LEN);
+    if (!this.editable(m) || !text.trim() || text === m.text) return false;
+    const at = Math.max(Date.now(), (m.edited || 0) + 1);
+    await this._update(mid, x => { x.text = text; x.edited = at; });
+    this.edOut[mid] = { todo: this.recipients(m.chat), at: Date.now() };
+    const old = Object.keys(this.edOut); for (const k of old.slice(0, Math.max(0, old.length - REACT_MAX))) delete this.edOut[k];
+    await S.kv.set('edOut', this.edOut);
+    for (const id of this.edOut[mid].todo) if (this.isOnline(id)) await this._sendEdit(mid, id);
+    return true;
+  }
+  async _sendEdit(mid, pid) {
+    const m = await S.messages.get(mid);
+    if (!m || !m.edited || Date.now() - (this.edOut[mid] || { at: 0 }).at > REACT_KEEP) { if (this.edOut[mid]) { delete this.edOut[mid]; await S.kv.set('edOut', this.edOut); } return; }
+    this.sendTo(pid, { t: 'edit', id: mid, g: GID_RE.test(m.chat) ? m.chat : undefined, text: m.text, at: m.edited });
+  }
+  async _onEditAck(from, m) {
+    const o = this.edOut[m.id], x = o && await S.messages.get(m.id);
+    if (!o || !x || x.edited !== Number(m.at)) return;
+    o.todo = o.todo.filter(id => id !== from);
+    if (!o.todo.length) delete this.edOut[m.id];
+    await S.kv.set('edOut', this.edOut);
+  }
+  async _onEdit(conn, m) {
+    const from = conn.peerId, at = Number(m.at);
+    if (!MID_RE.test(m.id || '') || typeof m.text !== 'string' || !m.text.trim() || m.text.length > EDIT_MAX_LEN || !(at > 0 && at < 1e14)) return;
+    const x = await S.messages.get(m.id), chat = m.g === undefined ? from : m.g;
+    // only the one who wrote it changes it, in its own chat, and only a text
+    if (!x || x.chat !== chat || x.from !== from || x.kind !== 'text') return;
+    if (GID_RE.test(chat) ? !this._memberOf(chat, from) : !this.isDirect(from)) return;
+    if (!(x.edited >= at)) await this._update(m.id, y => { if (y.edited >= at) return; y.text = m.text; y.edited = at; });
+    this._send(conn, { t: 'edit-ack', id: m.id, at });
+  }
+
   /** Marks the chat's unread messages as read and tells their senders. */
   async markRead(chat) {
     const list = (await S.messages.chat(chat, 500)).filter(m => m.state === 'unread');
@@ -1274,6 +1318,8 @@ export class Core {
         return;
       case 'react': return this._onReact(conn, m);
       case 'react-ack': return this._onReactAck(from, m);
+      case 'edit': return this._onEdit(conn, m);
+      case 'edit-ack': return this._onEditAck(from, m);
       case 'typing': {
         const chat = m.g && GID_RE.test(m.g) ? m.g : from;
         if (chat !== from && !this._memberOf(chat, from)) return;

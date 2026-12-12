@@ -171,8 +171,18 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     await waitFor(async () => !(await G(A.page)) && !(await G(B.page)));
 
     // ---------------------------------------------------------------- emojis
-    await A.page.click('#emobtn');
-    check('emojis: the panel opens with its categories', await A.page.locator('#emopanel .emotab').count() === 7 && await A.page.locator('#emopanel .emo').count() > 50);
+    // beside the box: a tap sends the emoji at once, and the panel closes
+    await A.page.click('#emobtn'); await A.page.waitForSelector('#emopanel');
+    await A.page.click('#emopanel .emotab[data-cat="hearts"]'); const sent0 = await B.page.locator('.bubble.emoonly').count();
+    await A.page.click('#emopanel .emo >> nth=2');
+    check('emojis beside the box: sent at once, the box stays empty, the panel closes', await waitFor(async () => (await B.page.locator('.bubble.emoonly').count()) > sent0) && (await A.page.inputValue('#composer textarea')) === '' && !(await A.page.$('#emopanel')));
+    await A.page.click('#emoin'); await A.page.waitForSelector('#emopanel');
+    await A.page.click('#msgs', { position: { x: 30, y: 30 } }); await sleep(200);
+    check('emojis: a click elsewhere closes the panel', !(await A.page.$('#emopanel')));
+    // inside the box: it goes into the text
+    await A.page.click('#emoin');
+    await A.page.waitForSelector('#emopanel');
+    check('emojis: the panel opens with its categories', await A.page.locator('#emopanel .emotab').count() === 7 && await A.page.locator('#emopanel .emo').count() > 0);
     await A.page.click('#emopanel .emotab[data-cat="hearts"]'); await A.page.click('#emopanel .emo >> nth=0');
     check('emojis: a tap puts it in the box', (await A.page.inputValue('#composer textarea')) === '❤️');
     await A.page.press('#composer textarea', 'Enter');
@@ -182,7 +192,7 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     await A.page.click('#emopanel .emotab[data-cat="recent"]');
     check('emojis: the recent ones are kept', (await A.page.locator('#emopanel .emo').first().textContent()) === '❤️');
     await sleep(400); await shot(B, 'emoji'); await shot(A, 'emoji-panel');
-    await A.page.click('#emobtn');
+    await A.page.click('#emoin');
 
     // ---------------------------------------------------------------- playing during a call
     await A.page.click('.head .iconbtn[title="مكالمة صوتية"]');
@@ -197,6 +207,19 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     const ct = await A.page.textContent('#callpill #callstatus');
     check('in a call: the small bar counts the time', /^\d+:\d\d$/.test(ct) && ct !== '0:00', ct);
     await shot(A, 'play-in-call');
+    // the small bar: moved by its grip out of the game's way, folded to a round button, kept so (2.0)
+    const pb = () => A.page.evaluate(() => { const r = document.querySelector('#callpill').getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), fold: document.querySelector('#callpill').classList.contains('folded') }; });
+    const p0 = await pb(), gp = await (await A.page.$('#cpgrip')).boundingBox();
+    await A.page.mouse.move(gp.x + gp.width / 2, gp.y + gp.height / 2); await A.page.mouse.down();
+    await A.page.mouse.move(gp.x - 300, gp.y + 400, { steps: 8 }); await A.page.mouse.up(); await sleep(200);
+    let p1 = await pb(); check('the small call is moved by its grip', Math.abs(p1.y - p0.y) > 300 && Math.abs(p1.x - p0.x) > 200, JSON.stringify([p0, p1]));
+    check('…and the call goes on, nothing pressed by the move', await A.page.evaluate(() => window.__sharik.calls.call?.step === 'live' && !window.__sharik.calls.call.muted));
+    await A.page.click('#cpfold'); p1 = await pb();
+    check('folded: a small round button', p1.fold && p1.w <= 60 && p1.h <= 60 && await A.page.isVisible('#cpdot') && !(await A.page.isVisible('#callstatus')), JSON.stringify(p1));
+    await shot(A, 'call-folded');
+    await A.page.evaluate(() => window.__sharik.calls._state()); await sleep(200); p1 = await pb();
+    check('kept folded and in its place when drawn again', p1.fold && Math.abs(p1.y - (p0.y + 400)) < 120, JSON.stringify(p1));
+    await A.page.click('#cpdot'); p1 = await pb(); check('a tap opens it again', !p1.fold && await A.page.isVisible('#callstatus'));
     await A.page.click('#gameclose'); await okIf(A.page); await waitFor(async () => !(await G(A.page)));
     await A.page.evaluate(() => window.__sharik.calls.hangup());
     await waitFor(() => B.page.evaluate(() => !window.__sharik.calls.call));

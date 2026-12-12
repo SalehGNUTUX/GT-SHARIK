@@ -143,6 +143,29 @@ object Notifier {
     }
     class Labels(val title: String, val video: String)
 
+    /** A call going on: in the notifications while it lasts, with how long, and end / mute (the app may be off the screen). */
+    private const val ONGOING_ID = 5
+    class CallLabels(val live: String, val calling: String, val hangup: String, val mute: String, val unmute: String)
+    fun ongoingCall(app: Application, name: String, live: Boolean, since: Long, muted: Boolean, l: CallLabels, avatar: String? = null) {
+        fun act(req: Int, what: String) = PendingIntent.getBroadcast(app, req, Intent(app, CallActionReceiver::class.java).setAction(EXTRA_CALL).putExtra(EXTRA_CALL, what),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val b = NotificationCompat.Builder(app, CH_RUN)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(name.take(60).ifBlank { "?" })
+            .setContentText(if (live) l.live else l.calling)
+            .setLargeIcon(face(avatar))
+            .setContentIntent(openApp(app, 8))
+            .setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .addAction(NotificationCompat.Action.Builder(0, if (muted) l.unmute else l.mute, act(9, "mute")).build())
+            .addAction(NotificationCompat.Action.Builder(0, l.hangup, act(10, "hangup")).build())
+        if (live && since > 0) b.setWhen(since).setUsesChronometer(true).setShowWhen(true)
+        runCatching { app.getSystemService(NotificationManager::class.java).notify(ONGOING_ID, b.build()) }
+    }
+    fun cancelOngoing(ctx: Context) { ctx.getSystemService(NotificationManager::class.java).cancel(ONGOING_ID) }
+
     fun cancelCall(ctx: Context) { ctx.getSystemService(NotificationManager::class.java).cancel(CALL_ID) }
 
     fun clear(ctx: Context) { ctx.getSystemService(NotificationManager::class.java).cancel(MSG_ID) }
@@ -155,7 +178,10 @@ object Notifier {
 class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action == Notifier.EXTRA_ACT) { if (intent.getStringExtra(Notifier.EXTRA_ACT) == "game:decline") Engine.act("game:decline"); Notifier.cancelGame(ctx); return }
-        if (intent.getStringExtra(Notifier.EXTRA_CALL) == "decline") Engine.callAction("decline")
-        Notifier.cancelCall(ctx)
+        when (val what = intent.getStringExtra(Notifier.EXTRA_CALL)) {
+            "decline" -> { Engine.callAction("decline"); Notifier.cancelCall(ctx) }
+            "hangup", "mute" -> Engine.callAction(what)      // the call going on: its notification stays until it ends
+            else -> Notifier.cancelCall(ctx)
+        }
     }
 }

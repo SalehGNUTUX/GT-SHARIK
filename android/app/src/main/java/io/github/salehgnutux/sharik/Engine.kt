@@ -69,7 +69,8 @@ object Engine {
     private lateinit var wrapper: MutableContextWrapper
     var web: WebView? = null; private set
     var activity: MainActivity? = null; private set
-    private val OPEN_HOSTS = setOf("salehgnutux.github.io", "github.com", "codeberg.org", "gnutux.codeberg.page")
+    private val OPEN_HOSTS = setOf("salehgnutux.github.io", "github.com", "codeberg.org", "gnutux.codeberg.page",
+        "wpapool.com", "www.wepf.org")      // the official billiards rules, linked under a foul
     @Volatile var foreground = false
 
     private val main = Handler(Looper.getMainLooper())
@@ -219,7 +220,7 @@ object Engine {
             }
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                 if (req.url.host == DOMAIN) return false
-                // only the project's own pages (the About page's buttons) open, in the phone's browser; nothing else leaves
+                // only the project's own pages (the About page's buttons) and the billiards rules open, in the phone's browser; nothing else leaves
                 val u = req.url
                 if (u.scheme == "https" && u.host in OPEN_HOSTS && req.hasGesture())
                     runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -343,9 +344,9 @@ object Engine {
     }
 
     fun callAction(action: String) {
-        if (action !in setOf("accept", "acceptVideo", "decline")) return
+        if (action !in setOf("accept", "acceptVideo", "decline", "hangup", "mute")) return
         main.post {
-            Notifier.cancelCall(app)
+            if (action != "mute" && action != "hangup") Notifier.cancelCall(app)
             web?.evaluateJavascript("(window.__sharikCall ? window.__sharikCall('$action') : false)", null)
         }
     }
@@ -399,6 +400,7 @@ object Engine {
                     net.irohAllow((0 until minOf(keys.length(), 2000)).map { keys.optString(it) }, a.optLong(1, 0L)); answer(id, null)
                 }
                 "irohRenew" -> io.execute { call(id) { net.irohRenew() } }
+                "setAccount" -> { val s = a.optString(0); io.execute { call(id) { net.setAccount(if (Regex("^[a-z0-9]{1,12}$").matches(s)) s else "") } } }
                 "btStatus" -> answer(id, BtNet.status(app))
                 "btBonded" -> io.execute { call(id) { bt?.bonded() ?: JSONArray() } }
                 "btFind" -> { val act = activity ?: return fail(id, "no window"); act.btFind { mac, why -> if (mac != null) answer(id, JSONObject().put("mac", mac).put("name", why ?: mac)) else answer(id, JSONObject().put("error", why ?: "failed")) } }
@@ -428,6 +430,13 @@ object Engine {
                     }
                 }
                 "popupClose" -> { val k = a.optString(0); Popup.hide(k); if (k == "game") Notifier.cancelGame(app) }
+                "ongoingCall" -> {
+                    val o = a.optJSONObject(0)
+                    if (o == null) Notifier.cancelOngoing(app)
+                    else { val l = o.optJSONObject("labels") ?: JSONObject()
+                        Notifier.ongoingCall(app, o.optString("name"), o.optBoolean("live"), o.optLong("since"), o.optBoolean("muted"),
+                            Notifier.CallLabels(l.optString("live"), l.optString("calling"), l.optString("hangup"), l.optString("mute"), l.optString("unmute")), o.optString("avatar")) }
+                }
                 "incomingCall" -> {
                     val o = a.optJSONObject(0) ?: JSONObject(); val l = o.optJSONObject("labels") ?: JSONObject()
                     inCall = true; activity?.setCallMode(true)
@@ -449,6 +458,7 @@ object Engine {
                 "callUi" -> {
                     val o = a.optJSONObject(0)
                     if (o == null || o.optString("step") != "ringing") { Notifier.cancelCall(app); Popup.hide("call") }
+                    if (o == null) Notifier.cancelOngoing(app)
                     inCall = o != null
                     activity?.setCallMode(inCall)
                     if (o == null) releaseLocks()
@@ -491,6 +501,8 @@ object Engine {
                 "secret" -> { prefs().edit().putBoolean("secret", a.optBoolean(0)).apply(); activity?.runOnUiThread { activity?.applySecret() } }
                 "bioState" -> answer(id, Bio.state(app))
                 "bioAsk" -> activity?.let { act -> val fresh = a.optBoolean(0); act.runOnUiThread { Bio.ask(act, fresh, a.optString(1).take(80), a.optString(2).take(160), a.optString(3).take(40)) { r -> answer(id, r) } } } ?: answer(id, "cancel")
+                "bioListen" -> activity?.let { act -> act.runOnUiThread { Bio.listen(act, { web?.evaluateJavascript("(window.__sharikBioMiss ? window.__sharikBioMiss() : 0)", null) }) { r -> answer(id, r) } } } ?: answer(id, "cancel")
+                "bioStop" -> main.post { Bio.stop() }
                 "bioForget" -> Bio.forget()
                 "screenLight" -> { val on = a.optBoolean(0); activity?.runOnUiThread { activity?.window?.let { w -> val lp = w.attributes; lp.screenBrightness = if (on) 1f else -1f; w.attributes = lp } } }
                 "orient" -> { val land = a.optString(0) == "landscape"; activity?.runOnUiThread { activity?.requestedOrientation = if (land) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
@@ -549,6 +561,8 @@ object Engine {
 
     /** In a call: voice to the earpiece or the speaker; the CPU stays awake; at the ear the screen goes off. */
     private fun callAudio(active: Boolean, speaker: Boolean) {
+        // the service's types follow: with a call on, it also uses the microphone (set while the app is in front)
+        if (Stay.inCall != active) { Stay.inCall = active; KeepAliveService.start(app) }
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (active) { am.mode = AudioManager.MODE_IN_COMMUNICATION; @Suppress("DEPRECATION") run { am.isSpeakerphoneOn = speaker } }
         else { am.mode = AudioManager.MODE_NORMAL; @Suppress("DEPRECATION") run { am.isSpeakerphoneOn = false } }

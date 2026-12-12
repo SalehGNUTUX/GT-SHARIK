@@ -1,0 +1,58 @@
+// The microphone and the voice's clean-up: a real microphone is chosen, the computer's own sound ("Monitor of …") never
+// is, a computer with nothing else is told so plainly, and the strong clean-up gives a working track.
+// node test/voice.js <desktop dir> <output dir>
+const { _electron } = require('playwright');
+const fs = require('fs'), path = require('path'), os = require('os');
+const DESK = process.argv[2], OUT = process.argv[3];
+const ELECTRON = require(path.join(DESK, 'node_modules', 'electron'));
+let fails = 0;
+const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + what + (ok || !more ? '' : ' — ' + more)); if (!ok) fails++; };
+
+(async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sharik-voice-')), home = path.join(base, 'a'); fs.mkdirSync(home);
+  const app = await _electron.launch({ executablePath: ELECTRON, args: [DESK], cwd: DESK,
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), SHARIK_PROFILE: 'a', SHARIK_DEBUG: '1', SHARIK_TEST_NET: '1', SHARIK_FAKE_MEDIA: '1' } });
+  const page = await app.firstWindow();
+  const ev = (f, a) => page.evaluate(f, a);
+  try {
+    await page.waitForSelector('.onboard input[type=text]'); await page.fill('.onboard input[type=text]', 'Mic-T'); await page.click('.onboard .avgrid button:nth-child(3)'); await page.click('.onboard .btn.primary'); await page.waitForSelector('#list');
+    // the devices as a Linux computer gives them; the real enumerateDevices is kept for the fake microphone itself
+    const fake = list => ev(l => {
+      const md = navigator.mediaDevices; md.__real = md.__real || md.enumerateDevices.bind(md);
+      md.enumerateDevices = async () => l.map(d => ({ kind: 'audioinput', groupId: d.g, deviceId: d.id, label: d.label }));
+      window.__asked = []; md.__gum = md.__gum || md.getUserMedia.bind(md);
+      md.getUserMedia = async c => { window.__asked.push(JSON.parse(JSON.stringify(c))); return md.__gum({ audio: true }); };
+    }, list);
+    const ask = () => ev(async () => { const v = await import('./js/voice.js'); try { const s = await v.micStream(); const tr = s.getAudioTracks()[0]; const r = { ok: tr.readyState, id: (window.__asked.at(-1).audio.deviceId || {}).exact || '', ns: window.__asked.at(-1).audio.noiseSuppression }; tr.stop(); return r; } catch (e) { return { err: e.name }; } });
+    const MON = { id: 'm1', g: 'g1', label: 'Monitor of Built-in Audio Analog Stereo' };
+    await fake([{ id: 'default', g: 'g1', label: 'Default' }, MON]);
+    check('voice isolation is on from the start', await ev(async () => (await import('./js/voice.js')).voiceClean()) === 'strong');
+    check('only the computer\'s own sound: not used, said plainly', (await ask()).err === 'NoRealMic');
+    await fake([{ id: 'default', g: 'g1', label: 'Default' }, MON, { id: 'r1', g: 'g2', label: 'Built-in Audio Analog Stereo' }]);
+    let r = await ask(); check('a default that is the computer\'s own sound: the real microphone instead', r.id === 'r1' && r.ok === 'live', JSON.stringify(r));
+    await fake([{ id: 'default', g: 'g2', label: 'Default' }, MON, { id: 'r1', g: 'g2', label: 'Built-in Audio Analog Stereo' }, { id: 'r2', g: 'g3', label: 'USB headset' }]);
+    r = await ask(); check('a real default stays the default', r.id === '' && r.ns === true, JSON.stringify(r));
+    await ev(() => localStorage.setItem('sharik.dev.mic', 'r2')); r = await ask(); check('the one chosen is used', r.id === 'r2', JSON.stringify(r));
+    await ev(() => localStorage.setItem('sharik.dev.mic', 'gone')); r = await ask(); check('a chosen one now unplugged: back to the default', r.id === '', JSON.stringify(r));
+    await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'off')); r = await ask(); check('no clean-up: the browser\'s own off too', r.ns === false, JSON.stringify(r));
+    await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'strong')); r = await ask(); check('the strong clean-up gives a live track', r.ok === 'live' && r.ns === true, JSON.stringify(r));
+    check('it is kept on this device only, not sent to linked ones', await ev(async () => { const s = await (await fetch('js/link.js')).text(); const m = s.match(/const SETTINGS = (\/.*\/);/); return !!m && !new RegExp(m[1].slice(1, -1)).test('sharik.dev.mic') && !new RegExp(m[1].slice(1, -1)).test('sharik.dev.voiceClean'); }));
+    // Settings → Sounds
+    await page.click('.bar .chip:last-of-type'); await page.click('[data-sec=sounds]'); await page.waitForSelector('#voiceset');
+    const opts = await ev(() => [...document.querySelectorAll('#micpick option')].map(o => o.textContent));
+    check('the list has the real microphones only', opts.length === 3 && !opts.some(o => /monitor/i.test(o)), opts.join(' | '));
+    await page.selectOption('#micpick', 'r1'); check('picking one keeps it', await ev(() => localStorage.getItem('sharik.dev.mic')) === 'r1');
+    await page.click('#vc-std'); check('the level is kept', await ev(() => localStorage.getItem('sharik.dev.voiceClean')) === 'std' && await ev(() => document.querySelector('#vc-std').getAttribute('aria-pressed')) === 'true');
+    await ev(() => { navigator.mediaDevices.enumerateDevices = navigator.mediaDevices.__real; navigator.mediaDevices.getUserMedia = navigator.mediaDevices.__gum; localStorage.removeItem('sharik.dev.mic'); });
+    await page.click('#mictest');
+    const moved = await (async () => { for (let i = 0; i < 30; i++) { const w = await ev(() => parseFloat(document.querySelector('.micmeter i').style.width) || 0); if (w > 0) return w; await page.waitForTimeout(100); } return 0; })();
+    check('the test shows the voice moving', moved > 0, String(moved));
+    await page.screenshot({ path: path.join(OUT, 'voice-set.png') });
+    await page.click('#mictest'); check('and stops', await ev(() => document.querySelector('.micmeter i').style.width === '0px' || document.querySelector('.micmeter i').style.width === '0'));
+    await ev(() => { const md = navigator.mediaDevices; md.enumerateDevices = async () => [{ kind: 'audioinput', groupId: 'g', deviceId: 'default', label: 'Default' }, { kind: 'audioinput', groupId: 'g', deviceId: 'm', label: 'Monitor of X' }]; });
+    await page.click('#mictest'); await page.waitForTimeout(300);
+    check('no real microphone: the reason is in the section', /صوت الحاسوب|computer's own sound/.test(await page.textContent('#micmsg')));
+  } catch (e) { console.log('ERR', e.stack); fails++; }
+  finally { await app.evaluate(({ app }) => app.exit(0)).catch(() => {}); try { fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 }); } catch (e) {} }
+  console.log(fails ? `\n${fails} FAILED` : '\nALL OK'); process.exit(fails ? 1 : 0);
+})();

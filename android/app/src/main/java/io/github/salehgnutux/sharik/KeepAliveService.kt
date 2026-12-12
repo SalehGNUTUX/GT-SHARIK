@@ -46,8 +46,10 @@ class KeepAliveService : Service() {
     private fun foreground(n: android.app.Notification) {
         if (Build.VERSION.SDK_INT < 29) { startForeground(Notifier.RUNNING_ID, n); return }
         val want = Stay.typesFor(this)
+        val mic = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         val tries = listOf(want, want and ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION.inv(),
             want and (ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK).inv(),
+            want and (ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or mic).inv(),
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0).distinct()
         for (t in tries) if (runCatching { if (t == 0) startForeground(Notifier.RUNNING_ID, n) else startForeground(Notifier.RUNNING_ID, n, t) }.isSuccess) { shownTypes = want; return }
     }

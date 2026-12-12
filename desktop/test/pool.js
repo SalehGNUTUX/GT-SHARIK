@@ -49,7 +49,7 @@ async function shoot(p, frac = 0.55) {
     check('the tile keeps its choices folded, like the other tiles', await A.page.isHidden('#gmore-pool') && (await A.page.getAttribute('#gfold-pool', 'aria-expanded')) === 'false');
     await A.page.click('#gfold-pool');
     check('the arrow opens them', await A.page.isVisible('#gmore-pool .glook') && (await A.page.getAttribute('#gfold-pool', 'aria-expanded')) === 'true');
-    check('the tile offers cloth, frame, the cue, the shot clock and the ball paths', (await A.page.$$('#gpick-pool .glook')).length === 5 && (await A.page.$$('#gpick-pool .glook .sw')).length === 20);
+    check('the tile offers cloth, frame, the cue, the shot clock, the ball paths and the last black (any pocket by default)', (await A.page.$$('#gpick-pool .glook')).length === 6 && /تفوز في أي جيب/.test(await A.page.textContent('#gpick-pool .glook:last-child .gopt.on')) && (await A.page.$$('#gpick-pool .glook .sw')).length === 20);
     await A.page.click('#gpick-pool .glook .sw[title="سوداء ذهبية"]');
     await A.page.locator('#gpick-pool .gseg:not(.glook) .gopt').nth(1).click();   // the English balls, to see the choice kept
     await A.page.click('#gpick-pool .glook .sw[title="أخضر عشبي"]'); await A.page.click('#gpick-pool .glook .sw[title="بلوط فاتح"]');
@@ -120,6 +120,7 @@ async function shoot(p, frac = 0.55) {
         check('the other then has two shots', t.turn === 1 && (t.extra === 1 || t.last.second), JSON.stringify({ turn: t.turn, extra: t.extra, foul: t.last && t.last.foul }));
         check('the foul notice shows, with the penalty', await waitFor(() => A.page.locator('#poolfoul:not([hidden])', { hasText: 'الجزاء' }).count().then(n => n > 0), 8000), await A.page.textContent('#poolfoul'));
         await A.page.screenshot({ path: path.join(OUT, 'pool-foul.png') });
+        check('the foul notice links to the official rules, opened outside', await A.page.evaluate(() => { const l = document.querySelector('#poolfoul a.poolrules'); return !!l && /^https:\/\/(wpapool\.com|www\.wepf\.org)\//.test(l.href) && l.target === '_blank' && /noopener/.test(l.rel); }));
         await A.page.evaluate(() => document.querySelector('#poolfoul .pooltipsoff').click());
         check('the explanations can be switched off, on this device', await A.page.evaluate(() => localStorage.getItem('sharik.poolTips') === 'off') && (await A.page.$('#poolfoul[hidden]')) && !!(await A.page.$('#pooltips.off')));
         await A.page.click('#pooltips');

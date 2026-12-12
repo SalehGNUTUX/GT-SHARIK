@@ -47,6 +47,21 @@ export async function play(kind, tone = choice(kind), loop = kind === 'call', pr
   a.play().catch(() => {});
 }
 
+/** The tone the caller hears while the other side rings (made here: nothing to load). One beep of a second every four. */
+let back = null;
+export const ringingBack = () => !!back;
+export function ringback(on) {
+  if (!on) { if (back) { clearInterval(back.t); back.ctx.close().catch(() => {}); back = null; } return; }
+  if (back) return;
+  try {
+    const ctx = new AudioContext(), g = ctx.createGain(), o = ctx.createOscillator();
+    g.gain.value = 0; o.frequency.value = 425; o.connect(g); g.connect(ctx.destination); o.start();
+    const beep = () => { const t = ctx.currentTime + .05; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.09, t + .04); g.gain.setValueAtTime(.09, t + 1); g.gain.linearRampToValueAtTime(0, t + 1.04); };
+    ctx.resume().catch(() => {}); beep();
+    back = { ctx, t: setInterval(beep, 4000) };
+  } catch (e) { back = null; }
+}
+
 export function stop(kind) {
   if (phone()) { native.sound.stop(kind); return; }
   const a = players[kind];

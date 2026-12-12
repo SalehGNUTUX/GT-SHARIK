@@ -10,6 +10,7 @@ import { LEVELS } from './game-ai.js';
 import { CARDS } from './cards.js';
 import { poolView, FELT, FRAME, CUE } from './pool-ui.js';
 import { gameWindow } from './game-win.js';
+import { micStream } from './voice.js';
 import { FELTS, FRAMES, CLOCKS, CUES } from './pool.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -45,7 +46,7 @@ const TX = {
     multi: 'للجميع', pair: 'لاثنين', size: 'الحجم', diff: 'الصعوبة', diffs: { easy: 'سهل', medium: 'متوسط', hard: 'صعب' }, seeds: n => `${n} بذور`,
     needUpdate: 'يحتاج إصداراً أحدث من «شارك» عند الطرف الآخر',
     alone: 'العب على هذا الجهاز', aloneHint: 'ضد الجهاز، أو مع شخص بجانبك تتبادلان الدور.', vsAi: 'ضد الجهاز', twoHere: 'شخصان هنا', level: 'المستوى',
-    optsShow: 'الخيارات', optsHide: 'إخفاء الخيارات', beta: 'تجريبية', lookOf: { felt: 'القماش', frame: 'الإطار', cue: 'عصاك (تظهر لك وللخصم، وعصاه تبقى عادية)', clock: 'وقت كل ضربة', guide: 'مسارات الكرات' }, guideOn: 'ظاهرة', guideOff: 'مخفية (أصعب)', clockOpen: 'مفتوح', secs: n => `${n} ث`,
+    optsShow: 'الخيارات', optsHide: 'إخفاء الخيارات', beta: 'تجريبية', lookOf: { felt: 'القماش', frame: 'الإطار', cue: 'عصاك (تظهر لك وللخصم، وعصاه تبقى عادية)', clock: 'وقت كل ضربة', guide: 'مسارات الكرات', black: 'الكرة السوداء الأخيرة' }, blackAny: 'تفوز في أي جيب', blackCall: 'في الجيب المسمّى فقط', guideOn: 'ظاهرة', guideOff: 'مخفية (أصعب)', clockOpen: 'مفتوح', secs: n => `${n} ث`,
     felts: { green: 'أخضر البطولات', grass: 'أخضر عشبي', blue: 'أزرق', red: 'أحمر', wine: 'خمري', purple: 'بنفسجي', teal: 'فيروزي', tan: 'جملي', black: 'فحمي' },
     cues: { classic: 'كلاسيكية', ebony: 'أبنوس', royal: 'ملكية زرقاء', carbon: 'كربون', rose: 'خمرية', gold: 'سوداء ذهبية' },
     frames: { walnut: 'جوز داكن', oak: 'بلوط فاتح', mahogany: 'ماهوجني', black: 'أسود لامع', white: 'أبيض عصري' }, histTitle: 'سجل اللعب', histAll: 'سجل اللعب كله', histWith: n => `سجل اللعب مع «${n}»`, histNone: 'لم تُلعب أي جولة بعد.',
@@ -92,7 +93,7 @@ const TX = {
     multi: 'Everyone', pair: 'Two', size: 'Size', diff: 'Difficulty', diffs: { easy: 'Easy', medium: 'Medium', hard: 'Hard' }, seeds: n => `${n} seeds`,
     needUpdate: 'Needs a newer Sharik on their side',
     alone: 'Play on this device', aloneHint: 'Against the computer, or with someone next to you, taking turns.', vsAi: 'Computer', twoHere: 'Two here', level: 'Level',
-    optsShow: 'Options', optsHide: 'Hide options', beta: 'Beta', lookOf: { felt: 'Cloth', frame: 'Frame', cue: 'Your cue (both see it; theirs stays classic)', clock: 'Time per shot', guide: 'Ball paths' }, guideOn: 'Shown', guideOff: 'Hidden (harder)', clockOpen: 'Open', secs: n => `${n} s`,
+    optsShow: 'Options', optsHide: 'Hide options', beta: 'Beta', lookOf: { felt: 'Cloth', frame: 'Frame', cue: 'Your cue (both see it; theirs stays classic)', clock: 'Time per shot', guide: 'Ball paths', black: 'The last black ball' }, blackAny: 'Wins in any pocket', blackCall: 'Only in the called pocket', guideOn: 'Shown', guideOff: 'Hidden (harder)', clockOpen: 'Open', secs: n => `${n} s`,
     felts: { green: 'Tournament green', grass: 'Grass green', blue: 'Blue', red: 'Red', wine: 'Wine', purple: 'Purple', teal: 'Teal', tan: 'Camel', black: 'Charcoal' },
     cues: { classic: 'Classic', ebony: 'Ebony', royal: 'Royal blue', carbon: 'Carbon', rose: 'Wine', gold: 'Black and gold' },
     frames: { walnut: 'Dark walnut', oak: 'Light oak', mahogany: 'Mahogany', black: 'Black gloss', white: 'Modern white' }, histTitle: 'Game history', histAll: 'All game history', histWith: n => `Game history with ${n}`, histNone: 'No round played yet.',
@@ -324,6 +325,7 @@ export function initGameUi(x) {
       { key: 'cue', vals: CUES, label: (v, T_) => h('i', { class: 'swatch cue', title: T_.cues[v], 'aria-label': T_.cues[v], css: { background: `linear-gradient(90deg, ${CUE[v][1][1]} 0 38%, ${CUE[v][2]} 38% 44%, ${CUE[v][3][1]} 44% 66%, ${CUE[v][4]} 66% 70%, ${CUE[v][5]} 70% 100%)` } }) },
       { key: 'clock', vals: CLOCKS, text: true, label: (v, T_) => v ? T_.secs(v) : T_.clockOpen },
       { key: 'guide', vals: ['on', 'off'], text: true, label: (v, T_) => v === 'on' ? T_.guideOn : T_.guideOff },
+      { key: 'black', vals: ['any', 'call'], text: true, label: (v, T_) => v === 'any' ? T_.blackAny : T_.blackCall },
     ],
   };
   function lookRows(g, opt, T_) {
@@ -436,19 +438,24 @@ export function initGameUi(x) {
   // billiards wants the width: its chat starts hidden; a square board leaves room for it. Each choice is kept.
   const chatKey = s => 'sharik.gameChat.' + (s.g === 'pool' ? 'pool' : 'board');
   const chatOpen = s => !!chatOf(s) && (localStorage.getItem(chatKey(s)) || (s.g === 'pool' ? 'off' : 'on')) === 'on';
-  function setChat(s, on) { localStorage.setItem(chatKey(s), on ? 'on' : 'off'); ui.more = false; ui.missed = 0; ui.peek = null; render(); }
+  // a computer, the game filling the window: the chat beside it, as on a phone on its side, on from the start
+  const deskFull = s => !!s && s.step === 'playing' && !ui.min && !wide() && innerWidth >= 900 && !gwin.free(s.g === 'pool');
+  const DESK_CHAT = 'sharik.gameChat.desk';
+  const chatOn = s => deskFull(s) ? !!chatOf(s) && localStorage.getItem(DESK_CHAT) !== 'off' : chatOpen(s);
+  function setChat(s, on) { localStorage.setItem(deskFull(s) ? DESK_CHAT : chatKey(s), on ? 'on' : 'off'); ui.more = false; ui.missed = 0; ui.peek = null; render(); }
   function rotate(on) { ui.rot = on; ui.more = false; render(); }
   /** The screen's direction and the phone's own bars follow the game: given back when it is made small or ends. */
   function screenFor(s) {
     const side = onSide(s), want = !!s && s.step === 'playing' && !ui.min && ui.rot;
     document.body.classList.toggle('gside', side);
-    document.body.classList.toggle('gchat', side && chatOpen(s));
+    const desk = deskFull(s), pane = (side || desk) && chatOn(s);
+    document.body.classList.toggle('gchat', pane); document.body.classList.toggle('gdesk', desk && pane);
     if (native && native.orient && want !== !!ui.rotOn) { ui.rotOn = want; native.orient(want ? 'landscape' : 'auto'); }
     if (native && native.fullScreen && side !== !!ui.fullOn) { ui.fullOn = side; native.fullScreen(side); }
-    chatPane(side && chatOpen(s) ? s : null);
+    chatPane(pane ? s : null);
   }
   let sized = '';
-  window.addEventListener('resize', () => { const k = String(wide()); if (k !== sized) { sized = k; if (games.s) render(); } });
+  window.addEventListener('resize', () => { const k = wide() + '/' + (innerWidth >= 900); if (k !== sized) { sized = k; if (games.s) render(); } });
 
   /** The chat beside the game: an element of its own, outside the redrawn window, so what is being typed is never lost. */
   function chatPane(s) {
@@ -499,7 +506,7 @@ export function initGameUi(x) {
   core.on('deleted', m => { const p = ui.pane, el = p && m && p.seen.get(m.id); if (el) { el.remove(); p.seen.delete(m.id); } });
   core.on('message', (m, fresh) => {
     const s = games.s;
-    if (!onSide(s) || chatOf(s) !== m.chat) return;
+    if (!(onSide(s) || deskFull(s)) || chatOf(s) !== m.chat) return;
     if (ui.pane) { paneMsg(m); if (m.from !== core.myId && x.markRead && document.hasFocus() && !document.hidden) x.markRead(m.chat); return; }
     // the chat is hidden: how many are waiting, and the words for a few seconds
     if (!fresh || m.from === core.myId || !shown(m) || m.kind === 'call') return;
@@ -544,7 +551,7 @@ export function initGameUi(x) {
       else if (s.step !== 'playing' || await ask(T_.confirmLeave, { ok: T_.leave, danger: true })) { if (games.s === s) games.leave(); }
     } }, icon('close'));
     const head = side ? h('header', {},
-      chatOf(s) ? h('button', { class: 'iconbtn gchatbtn' + (chatOpen(s) ? ' on' : ''), id: 'gchatbtn', type: 'button', title: chatOpen(s) ? T_.chatHide : T_.chat, 'aria-label': T_.chat, 'aria-expanded': String(chatOpen(s)), onclick: () => setChat(s, !chatOpen(s)) }, icon('comments'), ui.missed ? h('i', { class: 'gbadge', text: String(Math.min(99, ui.missed)) }) : null) : gameIcon(s.g),
+      chatOf(s) ? h('button', { class: 'iconbtn gchatbtn' + (chatOn(s) ? ' on' : ''), id: 'gchatbtn', type: 'button', title: chatOn(s) ? T_.chatHide : T_.chat, 'aria-label': T_.chat, 'aria-expanded': String(chatOn(s)), onclick: () => setChat(s, !chatOn(s)) }, icon('comments'), ui.missed ? h('i', { class: 'gbadge', text: String(Math.min(99, ui.missed)) }) : null) : gameIcon(s.g),
       h('span', { class: 'gap' }),
       h('button', { class: 'iconbtn' + (ui.more ? ' on' : ''), id: 'gamemore', type: 'button', title: T_.more, 'aria-label': T_.more, 'aria-expanded': String(ui.more), onclick: () => { ui.more = !ui.more; render(); } }, icon('dots')), quit)
     : h('header', {}, gameIcon(s.g), h('b', { text: T_.names[s.g] + optLabel(s) }), BETA.has(s.g) ? h('em', { class: 'gtag beta', text: T_.beta }) : null,
@@ -554,6 +561,7 @@ export function initGameUi(x) {
       h('button', { class: 'iconbtn' + (gameMuted() ? ' off' : ''), id: 'gamemute', type: 'button', title: gameMuted() ? T_.soundOn : T_.soundOff, 'aria-label': gameMuted() ? T_.soundOn : T_.soundOff, 'aria-pressed': String(gameMuted()),
         onclick: () => { localStorage.setItem('sharik.gameSound', gameMuted() ? 'on' : 'off'); render(); } }, icon(gameMuted() ? 'volumeOff' : 'volume')),
       h('button', { class: 'iconbtn', id: 'gameinfo', title: T_.info, 'aria-label': T_.info, onclick: () => infoSheet(s.g) }, icon('info')),
+      deskFull(s) && chatOf(s) ? h('button', { class: 'iconbtn gchatbtn' + (chatOn(s) ? ' on' : ''), id: 'gchatbtn', type: 'button', title: chatOn(s) ? T_.chatHide : T_.chat, 'aria-label': T_.chat, 'aria-expanded': String(chatOn(s)), onclick: () => setChat(s, !chatOn(s)) }, icon('comments')) : null,
       h('button', { class: 'iconbtn', id: 'gamesize', type: 'button', title: gwin.free(s.g === 'pool') ? T_.winFull : T_.winFree, 'aria-label': gwin.free(s.g === 'pool') ? T_.winFull : T_.winFree, onclick: () => { gwin.toggle(); render(); } }, icon(gwin.free(s.g === 'pool') ? 'expand' : 'window')),
       s.step === 'playing' ? h('button', { class: 'iconbtn', id: 'gamemin', title: T_.minimize, 'aria-label': T_.minimize, onclick: () => { ui.min = true; render(); } }, icon('minus')) : null,
       quit);
@@ -779,8 +787,8 @@ export function initGameUi(x) {
   }
   async function startVoice(chat) {
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-    catch (e) { toast('🎤 ✗'); return; }
+    try { stream = await micStream(); }
+    catch (e) { toast(t(e.name === 'NoRealMic' ? 'noMicReal' : 'noMedia')); return; }
     const mime = window.MediaRecorder && MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
     const parts = [];

@@ -211,8 +211,14 @@ export class Games {
   _newer(g, opts, ids) {
     const o = GAMES[g].options(opts);
     if (g !== 'mem' && g !== 'pool') return o;
-    const deck = g === 'pool' ? { ...o, two: 1 } : { ...o, deck: 1 };
-    return ids.every(id => id === 'ai' || id === 'guest' || this.knows(id, g, deck)) ? GAMES[g].options(deck) : o;
+    const all = x => ids.every(id => id === 'ai' || id === 'guest' || this.knows(id, g, x));
+    if (g === 'mem') { const deck = { ...o, deck: 1 }; return all(deck) ? GAMES[g].options(deck) : o; }
+    // billiards: each newer rule only when every device has it; an older one plays the rules it knows, the same on both
+    const old8 = x => { const y = { ...x, black: 'call' }; delete y.any8; return y; };
+    const deck = { ...o, two: 1 };
+    if (all(deck)) return GAMES[g].options(deck);
+    if (all(old8(deck))) return GAMES[g].options(old8(deck));
+    return GAMES[g].options(old8(o));
   }
   knows(id, g, opts) { return peerKnows(g, GAMES[g].options(opts), this.core.peerApp(id), String((this.core.info && this.core.info.version) || '')); }
 

@@ -60,6 +60,7 @@
       setIroh: function (on) { return call('setIroh', !!on); },
       irohAllow: function (keys, until) { return call('irohAllow', Array.isArray(keys) ? keys.slice(0, 2000).map(String) : [], Number(until) || 0); },
       irohRenew: function () { return call('irohRenew'); },
+      account: function (slot) { return call('setAccount', String(slot || '').slice(0, 12)); },
       onData: function (f) { L.data.push(f); },
       onConnection: function (f) { L.conn.push(f); },
       onClosed: function (f) { L.closed.push(f); },
@@ -87,6 +88,8 @@
     // the app's look (colours, the person's picture, direction) is added by the page before it goes
     popup: function (o) { Promise.resolve(window.__sharikLook ? window.__sharikLook(o) : o).catch(function () { return o; }).then(function (x) { send('popup', x); }); },
     popupClose: function (kind) { send('popupClose', kind || ''); },
+    // a call going on: Android's notification shows it (time, end, mute) with the app off the screen; null: gone
+    ongoingCall: function (o) { if (!o) { send('ongoingCall', null); return; } Promise.resolve(window.__sharikLook ? window.__sharikLook(o) : o).catch(function () { return o; }).then(function (x) { send('ongoingCall', x); }); },
     incomingCall: function (o) { Promise.resolve(window.__sharikLook ? window.__sharikLook(o) : o).catch(function () { return o; }).then(function (x) { send('incomingCall', x); }); },
     focus: function () { send('focus'); },
     callAudio: function (active, speaker) { send('callAudio', !!active, !!speaker); },
@@ -97,6 +100,11 @@
       state: function () { return call('bioState'); },
       enable: function (title, text, cancel) { return call('bioAsk', true, title, text, cancel); },
       ask: function (title, text, cancel) { return call('bioAsk', false, title, text, cancel); },
+      // a finger on the sensor without Android's own window: 'ok', 'cancel', 'changed', 'lockout', 'prompt' (only Android's window can) or 'no';
+      // onMiss(f): a finger that is not the phone owner's
+      listen: function () { return call('bioListen'); },
+      stop: function () { send('bioStop'); },
+      onMiss: function (f) { window.__sharikBioMiss = f; },
       forget: function () { send('bioForget'); },
     },
     screenLight: function (on) { send('screenLight', !!on); },

@@ -237,6 +237,16 @@ class LanNet(private val events: (JSONObject) -> Unit) {
         return irohInfo()
     }
 
+    /** Another account on this phone (app/js/accounts.js): its own key on the internet, none of the old links left. */
+    @Volatile private var slot = ""
+    fun setAccount(s: String): Boolean {
+        if (s == slot) return true
+        slot = s
+        for (id in conns.keys.toList()) close(id)
+        iroh?.let { if (it.useKey(if (s.isEmpty()) "iroh.key" else "iroh-$s.key")) irohOn = false }
+        return true
+    }
+
     fun irohInfo(): JSONObject {
         val id = if (irohOn) iroh?.id() else null
         return JSONObject().put("on", id != null).put("id", id ?: JSONObject.NULL)

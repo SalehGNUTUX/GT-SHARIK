@@ -216,7 +216,9 @@ class Net {
     }
     if (probe) {
       s.rtt = await greet();
-      if (s.rtt !== null) s.rtt = Math.min(s.rtt, (await greet()) ?? s.rtt);
+      // a second greeting: the quicker one counts, and one lost on the way does not yet mean "no internet"
+      const again = await greet();
+      s.rtt = s.rtt === null ? again : again === null ? s.rtt : Math.min(s.rtt, again);
       s.net = s.rtt !== null;
     }
     return s;
@@ -266,6 +268,20 @@ class Net {
     if (!this.irohOpts) return this.irohInfo();
     if (this.iroh) await this.iroh.renew(); else try { require('fs').unlinkSync(this.irohOpts.keyFile); } catch (e) {}
     return this.irohInfo();
+  }
+
+  /** Another account on this computer (see app/js/accounts.js): its own key on the internet, and nothing of the one
+   *  before stays connected. slot: '' for the first account, else a few lowercase letters and digits. */
+  async setAccount(slot) {
+    slot = /^[a-z0-9]{1,12}$/.test(String(slot)) ? String(slot) : '';
+    if (this.slot === slot) return true;
+    this.slot = slot;
+    for (const s of [...this.sockets.values()]) s.destroy();
+    if (this.irohOpts) {
+      const path = require('path'), file = path.join(path.dirname(this.irohOpts.keyFile), slot ? `iroh-${slot}.key` : 'iroh.key');
+      if (file !== this.irohOpts.keyFile) { if (this.iroh) await this.iroh.stop(); this.iroh = null; this.irohOpts = { ...this.irohOpts, keyFile: file }; }
+    }
+    return true;
   }
 
   stop() {

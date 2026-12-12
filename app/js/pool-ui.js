@@ -33,23 +33,23 @@ const COL = { 1: '#f2c200', 2: '#1f4fc4', 3: '#d32020', 4: '#5b2a86', 5: '#f2711
 const ballCol = (n, style) => n === 0 ? '#f4f1e8' : style === 'uk' ? (n === 8 ? '#111' : n < 8 ? '#c8161d' : '#f3c315') : COL[n > 8 ? n - 8 : n];
 
 const TX = {
-  ar: { beta: 'تجريبية', power: 'القوة', spin: 'الدوران', pullShort: 'وجّه العصا، ثم اسحب للخلف واترك', pull: 'وجّه العصا بإصبعك من الأمام أو أمسكها نفسها وأدرها، ثم دون رفعه اسحب للخلف واترك للضرب — أو استعمل شريط القوة', pullMouse: 'صوّب بالفأرة أو أمسك العصا نفسها وأدرها، ثم اسحب للخلف واترك للضرب — أو استعمل شريط القوة', inHand: 'الكرة في يدك: اسحب البيضاء إلى حيث تريد', inKitchen: 'ضع البيضاء خلف الخط', callPocket: 'اختر جيب الكرة السوداء', onEight: 'على السوداء',
+  ar: { beta: 'تجريبية', power: 'القوة', spin: 'الدوران', pullShort: 'وجّه العصا، ثم اسحب للخلف واترك', pull: 'وجّه العصا بإصبعك من الأمام أو أمسكها نفسها وأدرها، ثم دون رفعه اسحب للخلف واترك للضرب — أو استعمل شريط القوة', pullMouse: 'صوّب بالفأرة أو أمسك العصا نفسها وأدرها، ثم اسحب للخلف واترك للضرب — أو استعمل شريط القوة', inHand: 'الكرة في يدك: اسحب البيضاء إلى حيث تريد', inKitchen: 'ضع البيضاء خلف الخط', callPocket: 'اختر جيب الكرة السوداء', anyPocket: 'أسقط الكرة السوداء في أي جيب لتفوز', onEight: 'على السوداء',
     locked: '🔒 العصا مثبّتة — انقر على الطاولة لتحريرها', clickLock: 'انقر لتثبيت العصا', rotate: 'تدوير الشاشة أفقياً', unrotate: 'إرجاع الشاشة كما كانت', twoShots: 'ضربتان', secondShot: 'الضربة الثانية', felt: 'لون القماش', solids: 'الكاملة (1–7)', stripes: 'المخططة (9–15)', reds: 'الحمراء', yellows: 'الصفراء', open: 'الطاولة مفتوحة', yourTurn: 'دورك', theirTurn: 'دور الآخر', shoot: 'اضرب', fine: 'تدقيق التصويب',
     fouls: { scratch: 'خطأ: سقطت البيضاء', nohit: 'خطأ: لم تلمس أي كرة', wrongfirst: 'خطأ: لمستَ كرة ليست لك أولاً', weakbreak: 'خطأ: كسرة ضعيفة', norail: 'خطأ: لم تصل أي كرة إلى الحافة' },
     tipsOff: 'إيقاف الرسائل التوضيحية', tipsOn: 'إظهار الرسائل التوضيحية', foul: 'خطأ', clockLeft: n => `⏱ ${n}`, why: { time: 'انتهى وقت الضربة.', scratch: 'سقطت الكرة البيضاء في الجيب.', nohit: 'لم تلمس الكرة البيضاء أي كرة.', wrongEight: 'لمست البيضاء السوداء أولاً قبل أن تُنهي مجموعتك.', wrongNotEight: 'كان على البيضاء أن تلمس السوداء أولاً.',
       wrongGroup: 'لمست البيضاء أولاً كرة من مجموعة الخصم.', weakbreak: 'كسرة ضعيفة: لم تدخل كرة ولم تصل أربع كرات إلى الحواف.', norail: 'بعد التلامس لم تدخل كرة ولم تصل أي كرة إلى الحافة.' },
     penaltyTwo: n => `الجزاء: ينتقل الدور إلى «${n}» وله ضربتان، من حيث تقف البيضاء.`, penaltyTwoKitchen: n => `الجزاء: ينتقل الدور إلى «${n}» وله ضربتان، ويضع البيضاء خلف الخط.`,
     penalty: n => `الجزاء: ينتقل الدور إلى «${n}» والكرة في يده، يضع البيضاء حيث يشاء.`, penaltyKitchen: n => `الجزاء: ينتقل الدور إلى «${n}» والكرة في يده، يضع البيضاء خلف الخط.`,
-    theirBall: 'أدخلتَ كرة من مجموعة الخصم', theirBallWhy: n => `تُحسب له وتبقى في الجيب، وينتقل الدور إلى «${n}».`, tapClose: 'انقر للإغلاق',
+    theirBall: 'أدخلتَ كرة من مجموعة الخصم', theirBallWhy: n => `تُحسب له وتبقى في الجيب، وينتقل الدور إلى «${n}».`, tapClose: 'انقر للإغلاق', rulesUs: 'القانون الرسمي: اتحاد البلياردو العالمي (WPA) ↗', rulesUk: 'القانون الرسمي: الاتحاد الدولي للبلياردو ذي الكرات الثماني (IEPF) ↗',
     respot: 'سقطت السوداء في الكسرة: أُعيدت إلى مكانها', assigned: g => `صارت لك ${g}`, ballInHandFor: n => `الكرة في يد ${n}` },
-  en: { beta: 'Beta', power: 'Power', spin: 'Spin', pullShort: 'Steer the cue, then pull back and let go', pull: 'Steer the cue with a finger in front, or hold the stick itself and turn it; then without lifting pull back and let go to shoot — or use the power bar', pullMouse: 'Aim with the mouse, or hold the stick itself and turn it; then pull back and let go to shoot — or use the power bar', inHand: 'Ball in hand: drag the cue ball where you like', inKitchen: 'Place the cue ball behind the line', callPocket: 'Pick the pocket for the 8', onEight: 'On the 8',
+  en: { beta: 'Beta', power: 'Power', spin: 'Spin', pullShort: 'Steer the cue, then pull back and let go', pull: 'Steer the cue with a finger in front, or hold the stick itself and turn it; then without lifting pull back and let go to shoot — or use the power bar', pullMouse: 'Aim with the mouse, or hold the stick itself and turn it; then pull back and let go to shoot — or use the power bar', inHand: 'Ball in hand: drag the cue ball where you like', inKitchen: 'Place the cue ball behind the line', callPocket: 'Pick the pocket for the 8', anyPocket: 'Pot the 8 in any pocket to win', onEight: 'On the 8',
     locked: '🔒 Cue fixed — click the table to free it', clickLock: 'Click to fix the cue', rotate: 'Turn the screen sideways', unrotate: 'Turn the screen back', twoShots: 'two shots', secondShot: 'second shot', felt: 'Cloth colour', solids: 'solids (1–7)', stripes: 'stripes (9–15)', reds: 'reds', yellows: 'yellows', open: 'Open table', yourTurn: 'Your turn', theirTurn: 'Their turn', shoot: 'Shoot', fine: 'Fine aim',
     fouls: { scratch: 'Foul: the cue ball went in', nohit: 'Foul: no ball was hit', wrongfirst: 'Foul: the wrong ball first', weakbreak: 'Foul: a weak break', norail: 'Foul: no ball reached a cushion' },
     tipsOff: 'Stop the explanations', tipsOn: 'Show the explanations', foul: 'Foul', clockLeft: n => `⏱ ${n}`, why: { time: 'The time for the shot ran out.', scratch: 'The cue ball went into a pocket.', nohit: 'The cue ball hit no ball.', wrongEight: 'The cue ball hit the 8 first, before your group was cleared.', wrongNotEight: 'The cue ball had to hit the 8 first.',
       wrongGroup: 'The cue ball first hit a ball of the other group.', weakbreak: 'A weak break: no ball went in and fewer than four balls reached a cushion.', norail: 'After the contact no ball went in and none reached a cushion.' },
     penaltyTwo: n => `Penalty: ${n} plays next with two shots, from where the cue ball lies.`, penaltyTwoKitchen: n => `Penalty: ${n} plays next with two shots, placing the cue ball behind the line.`,
     penalty: n => `Penalty: ${n} plays next with ball in hand, placing the cue ball anywhere.`, penaltyKitchen: n => `Penalty: ${n} plays next with ball in hand, placing the cue ball behind the line.`,
-    theirBall: 'You potted a ball of the other group', theirBallWhy: n => `It counts for them and stays down; ${n} plays next.`, tapClose: 'Tap to close',
+    theirBall: 'You potted a ball of the other group', theirBallWhy: n => `It counts for them and stays down; ${n} plays next.`, tapClose: 'Tap to close', rulesUs: 'Official rules: World Pool-Billiard Association (WPA) ↗', rulesUk: 'Official rules: International Eightball Pool Federation (IEPF) ↗',
     respot: 'The 8 fell on the break: back on its spot', assigned: g => `You have the ${g}`, ballInHandFor: n => `Ball in hand for ${n}` },
 };
 
@@ -136,10 +136,17 @@ export function poolView(env) {
   const tipsOn = () => localStorage.getItem('sharik.poolTips') !== 'off';
   tipsBtn.addEventListener('click', () => { localStorage.setItem('sharik.poolTips', tipsOn() ? 'off' : 'on'); if (!tipsOn()) notice.hidden = true; paintInfo(); });
   /** A message in the middle of the table: what happened and what it costs (a foul), or why the turn passed. */
-  function tell(kind, title, lines) {
+  // the official rules, for whoever wants to read the rule behind a foul: the World Pool-Billiard Association (American
+  // balls) and the International Eightball Pool Federation (red and yellow); fixed addresses, opened outside the app
+  const RULES = { us: 'https://wpapool.com/rules-of-play/', uk: 'https://www.wepf.org/iro_rules.php' };
+  function rulesLink(st) {
+    const uk = st && st.style === 'uk';
+    return h('a', { class: 'poolrules', href: RULES[uk ? 'uk' : 'us'], target: '_blank', rel: 'noopener noreferrer', onclick: e => e.stopPropagation() }, T()[uk ? 'rulesUk' : 'rulesUs']);
+  }
+  function tell(kind, title, lines, extra) {
     if (!tipsOn()) return;
     const off = h('button', { class: 'pooltipsoff', type: 'button', onclick: e => { e.stopPropagation(); localStorage.setItem('sharik.poolTips', 'off'); notice.hidden = true; paintInfo(); } }, T().tipsOff);
-    notice.replaceChildren(h('b', { text: title }), ...lines.map(x => h('p', { text: x })), h('small', { text: T().tapClose }), off);
+    notice.replaceChildren(h('b', { text: title }), ...lines.map(x => h('p', { text: x })), extra || null, h('small', { text: T().tapClose }), off);
     notice.className = 'poolfoul ' + kind; notice.hidden = false;
     clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { notice.hidden = true; }, 6500);
   }
@@ -315,7 +322,7 @@ export function poolView(env) {
     if (live && st.bih) {                                          // where the cue ball may go
       c.fillStyle = 'rgba(255,255,255,.06)'; c.fillRect(0, 0, st.bih === 'kitchen' ? HEAD_X : W, H);
     }
-    if (live && targetOf(st, st.turn) === 'eight') {             // the called pocket
+    if (live && targetOf(st, st.turn) === 'eight' && !st.any8) {             // the called pocket
       const P = AIM[v.call >= 0 ? v.call : 0];
       if (v.call >= 0) { c.strokeStyle = '#fbbf24'; c.lineWidth = 8; c.beginPath(); c.arc(P.x, P.y, 62, 0, Math.PI * 2); c.stroke(); }
     }
@@ -397,7 +404,7 @@ export function poolView(env) {
     if (l.foul) {
       const w = L.why, f = l.foul;
       const why = f === 'wrongfirst' ? (l.first === 8 ? w.wrongEight : l.target === 'eight' ? w.wrongNotEight : w.wrongGroup) : w[f];
-      tell('foul', L.foul + (l.p === env.mySeat() ? '' : ' — ' + env.nameOf(l.p)), [why, (st.two ? (st.bih === 'kitchen' ? L.penaltyTwoKitchen : L.penaltyTwo) : st.bih === 'kitchen' ? L.penaltyKitchen : L.penalty)(env.nameOf(st.turn))]);
+      tell('foul', L.foul + (l.p === env.mySeat() ? '' : ' — ' + env.nameOf(l.p)), [why, (st.two ? (st.bih === 'kitchen' ? L.penaltyTwoKitchen : L.penaltyTwo) : st.bih === 'kitchen' ? L.penaltyKitchen : L.penalty)(env.nameOf(st.turn))], rulesLink(st));
     } else if (st.turn !== l.p && l.pocketed && l.pocketed.length && st.grp[l.p]) {
       // potted only the other group's balls: no foul, but the turn passes
       const mineIn = l.pocketed.some(b => groupOf(b.n) === st.grp[l.p]);
@@ -421,7 +428,7 @@ export function poolView(env) {
   }
   function autoCall() {                            // the pocket nearest to where the 8 would go
     const st = v.s && v.s.st;
-    if (!st || v.callSet || targetOf(st, st.turn) !== 'eight') return;
+    if (!st || v.callSet || st.any8 || targetOf(st, st.turn) !== 'eight') return;
     const balls = curBalls(), cue = balls.find(b => b.n === 0), tr = traceAim(balls, cue.x, cue.y, v.aim.x, v.aim.y);
     const e = st.b.find(b => b.n === 8);
     let dx = v.aim.x, dy = v.aim.y;
@@ -442,7 +449,7 @@ export function poolView(env) {
     if (!ready()) return;
     const p = toWorld(e), st = v.s.st, cue = curBalls().find(b => b.n === 0);
     // a pocket, when shooting at the 8: call it
-    if (targetOf(st, st.turn) === 'eight') {
+    if (targetOf(st, st.turn) === 'eight' && !st.any8) {
       const k = AIM.findIndex(P => (P.x - p.x) ** 2 + (P.y - p.y) ** 2 < 110 * 110);
       if (k >= 0) { v.call = k; v.callSet = true; redraw(); return; }
     }
@@ -567,7 +574,7 @@ export function poolView(env) {
     if (m.sx * m.sx + m.sy * m.sy > 2500) { m.sx = Math.trunc(m.sx * 0.99); m.sy = Math.trunc(m.sy * 0.99); }
     if (!m.dx && !m.dy) return;
     if (st.bih) { if (!v.place || !canPlace(st, v.place.x, v.place.y)) { flash(T().inHand); return; } m.cx = v.place.x; m.cy = v.place.y; }
-    if (targetOf(st, st.turn) === 'eight') { if (v.call < 0) { flash(T().callPocket); return; } m.call = v.call; }
+    if (targetOf(st, st.turn) === 'eight' && !st.any8) { if (v.call < 0) { flash(T().callPocket); return; } m.call = v.call; }
     v.power = 0; paintControls();
     env.play(m);
   }
@@ -598,7 +605,7 @@ export function poolView(env) {
     info.replaceChildren(chip(0), chip(1));
     let line = '';
     if (Date.now() < v.msgUntil) line = v.msg;
-    else if (!st.over && env.canPlay() && !v.anim) line = st.bih ? (st.bih === 'kitchen' ? L.inKitchen : L.inHand) : targetOf(st, st.turn) === 'eight' ? L.callPocket : el.closest('.side') ? L.pullShort : mouseUsed ? L.pullMouse : L.pull;
+    else if (!st.over && env.canPlay() && !v.anim) line = st.bih ? (st.bih === 'kitchen' ? L.inKitchen : L.inHand) : targetOf(st, st.turn) === 'eight' ? (st.any8 ? L.anyPocket : L.callPocket) : el.closest('.side') ? L.pullShort : mouseUsed ? L.pullMouse : L.pull;
     if (line && v.locked && !st.over && env.canPlay() && !v.anim) line = L.locked + ' · ' + line;
     else if (line && !v.locked && mouseUsed && !st.over && env.canPlay() && !v.anim && !st.bih) line = L.clickLock + ' · ' + line;
     if (!tipsOn() && Date.now() >= v.msgUntil && !st.bih && targetOf(st, st.turn) !== 'eight') line = v.locked ? '🔒' : '';

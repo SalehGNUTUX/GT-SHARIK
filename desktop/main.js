@@ -2,7 +2,7 @@
 // The interface (app/) runs sandboxed with no Node access; this process only offers raw LAN networking
 // and file saving through a narrow IPC surface. Nothing is ever loaded from the internet.
 'use strict';
-const { app, BrowserWindow, ipcMain, protocol, session, shell, Notification, Menu, Tray, nativeImage, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, session, shell, Notification, Menu, Tray, nativeImage, clipboard, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -17,7 +17,7 @@ app.setPath('userData', path.join(app.getPath('appData'), 'gt-sharik', profile |
 if (!profile && !app.requestSingleInstanceLock()) { app.quit(); }
 try { fs.mkdirSync(app.getPath('userData'), { recursive: true, mode: 0o700 }); fs.chmodSync(app.getPath('userData'), 0o700); } catch (e) {}
 
-const APP_DIR = path.join(__dirname, 'app');
+const APP_DIR = path.join(__dirname, 'app'), RING_DIR = path.join(__dirname, 'ring');
 // calls stay on the local network: let WebRTC use the real LAN addresses instead of mDNS names
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 // a release takes no debugger from the command line: whoever sits at the computer could walk around the app's lock with it
@@ -67,6 +67,36 @@ function setAutostart(on) {
 
 // ------------------------------------------------------------------ tray: Sharik keeps running when its window is closed
 const TRAY_TEXT = { ar: { open: 'فتح شارك', quit: 'إنهاء', tip: 'شارك — يعمل في الخلفية' }, en: { open: 'Open Sharik', quit: 'Quit', tip: 'Sharik — running in the background' } };
+// ------------------------------------------------------------------ the ringing window (ring/)
+let ringWin = null, ringInfo = null;
+const RING_ACTS = ['accept', 'acceptVideo', 'decline', 'silence'];
+function ringUp(st) {
+  ringInfo = { ...st.ring, video: !!st.video };
+  if (ringWin && !ringWin.isDestroyed()) { ringWin.webContents.reload(); return; }
+  const wa = screen.getPrimaryDisplay().workArea, W = 380, H = 170;
+  ringWin = new BrowserWindow({
+    width: W, height: H, x: Math.round(wa.x + wa.width - W - 16), y: Math.round(wa.y + wa.height - H - 16),
+    frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    alwaysOnTop: true, show: false, title: 'شارك — GT-SHARIK', icon: ICON,
+    webPreferences: { preload: path.join(__dirname, 'ring', 'ring-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false, devTools: !app.isPackaged },
+  });
+  ringWin.setAlwaysOnTop(true, 'screen-saver'); ringWin.setVisibleOnAllWorkspaces(true);
+  ringWin.webContents.on('will-navigate', e => e.preventDefault());
+  ringWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  ringWin.once('ready-to-show', () => { if (ringWin) ringWin.show(); });
+  ringWin.on('closed', () => { ringWin = null; });
+  ringWin.loadURL('app://ring/ring.html');
+}
+function ringDown() { const w = ringWin; ringWin = null; ringInfo = null; if (w && !w.isDestroyed()) w.destroy(); }
+// only the ringing window itself asks and answers here
+ipcMain.handle('ring:info', e => ringWin && e.sender === ringWin.webContents ? ringInfo : null);
+ipcMain.on('ring:act', (e, a) => {
+  if (!ringWin || e.sender !== ringWin.webContents || !RING_ACTS.includes(a)) return;
+  if (win && !win.isDestroyed()) win.webContents.send('ui:ring', a);
+  if (a === 'accept' || a === 'acceptVideo') { ringDown(); showWindow(); }
+  else if (a === 'decline') ringDown();
+});
+
 function showWindow() { if (!win) createWindow(); if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 // the tray icon: a click opens the window, or puts it away when it is already in front
 function toggleWindow() {
@@ -198,6 +228,8 @@ function setupIpc() {
   cleanParts();
 
   handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, host: os.hostname(), user: os.userInfo().username, debug: !app.isPackaged && !!process.env.SHARIK_DEBUG,
+    // the tests: the guide comes up by itself only for the one that asks for it (never in a release)
+    noTour: !app.isPackaged && !!process.env.SHARIK_DEBUG && !process.env.SHARIK_TOUR,
     edition: EDITION, profile, downloads: downloadsDir() }));
   handle('net:listen', p => network.listen(p));
   handle('net:connect', (h, p) => network.connect(h, p));
@@ -210,6 +242,7 @@ function setupIpc() {
   handle('net:set-overlay', on => network.setOverlay(on));
   handle('net:iroh', () => network.irohInfo());
   handle('net:set-iroh', on => network.setIroh(!!on));
+  handle('net:account', slot => network.setAccount(String(slot || '')));
   handle('net:iroh-allow', (ids, until) => network.irohAllow(ids, until));
   handle('net:iroh-renew', () => network.irohRenew());
   handle('disc:start', info => network.startDiscovery(info));
@@ -261,12 +294,15 @@ function setupIpc() {
   handle('upd:install', to => updater.install(p => emit('upd:progress', p), to === 'global' ? 'global' : undefined));
   on('ui:focus', () => showWindow());
   on('ui:lang', l => { if (l === 'ar' || l === 'en') { uiLang = l; buildTray(); } });
-  // an incoming call: the window comes up over the others while it rings
+  // an incoming call: unless the app is already in front, a small window of its own comes up over the others while it
+  // rings (a desktop may refuse to bring the main window forward by itself, as KDE on Wayland does)
   on('ui:call', st => {
     if (!win) return;
     const ringing = !!(st && st.dir === 'in' && st.step === 'ringing');
-    if (ringing) { showWindow(); win.setAlwaysOnTop(true, 'screen-saver'); win.flashFrame(true); }
-    else if (win.isAlwaysOnTop()) win.setAlwaysOnTop(false);
+    if (ringing) {
+      win.flashFrame(true);
+      if (!(win.isVisible() && !win.isMinimized() && win.isFocused()) && st.ring) ringUp(st);
+    } else ringDown();
   });
   handle('bg:status', () => ({ tray: !!prefs.tray, autostart: autostartOn() }));
   handle('bg:set', (k, v) => {
@@ -311,7 +347,7 @@ function createWindow() {
   // never navigate away or open other windows; https links go to the real browser
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://sharik/')) e.preventDefault(); });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
-  win.on('focus', () => win.flashFrame(false));
+  win.on('focus', () => { win.flashFrame(false); if (ringWin) ringDown(); });   // the app in front: its own call screen is enough
   // closing the window only puts it down to the taskbar (a click there, or on the tray icon, brings it back);
   // Sharik keeps running; "Quit" in the tray menu ends it
   // — unless it is the computer shutting down or the session ending: KDE (Wayland) then asks every window to close
@@ -332,9 +368,12 @@ app.whenReady().then(() => {
   // serve the interface from app:// (a secure origin, so WebCrypto, camera and microphone work)
   protocol.handle('app', req => {
     const u = new URL(req.url);
-    if (u.host !== 'sharik') return new Response('not found', { status: 404 });
-    const p = path.normalize(path.join(APP_DIR, decodeURIComponent(u.pathname)));
-    if (!p.startsWith(APP_DIR + path.sep)) return new Response('denied', { status: 403 });
+    // app://sharik/: the app; app://ring/: the ringing window's three files only (it is not the app: none of the app's
+    // channels answer it, see fromApp)
+    const dir = u.host === 'sharik' ? APP_DIR : u.host === 'ring' ? RING_DIR : null;
+    if (!dir || (dir === RING_DIR && !/^\/ring\.(html|css|js)$/.test(u.pathname))) return new Response('not found', { status: 404 });
+    const p = path.normalize(path.join(dir, decodeURIComponent(u.pathname)));
+    if (!p.startsWith(dir + path.sep)) return new Response('denied', { status: 403 });
     let body;
     try { body = fs.readFileSync(p); } catch (e) { return new Response('not found', { status: 404 }); }
     const type = MIME[path.extname(p).toLowerCase()] || 'application/octet-stream';

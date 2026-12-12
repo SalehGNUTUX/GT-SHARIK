@@ -57,8 +57,12 @@ async function phone(d, w = 360, h = 780) {
       if (k === 'cell') { await A.page.click('#netstate'); await sleep(400); check('on mobile data nothing is said of Wi-Fi or a cable', !/واي فاي|سلكية|محلية/.test(await A.page.textContent('.dialog')), await A.page.textContent('#netrows')); await ph.shot({ path: path.join(OUT, 'st-cell-dialog.png') }); await A.page.evaluate(() => window.__sharikBack()); } }
     say({ ...W, rssi: -50, net: true, rtt: 88 }); await is('wifi', 4);
     await A.page.click('#netstate'); await A.page.waitForSelector('#netrows .netrow'); await sleep(300);
-    check('the window says the network, the internet and the address', (await A.page.$$('#netrows .netrow')).length === 3 && /192\.168\.1\.7/.test(await A.page.textContent('#netrows')));
+    check('the window says the network, the internet and the address', (await A.page.$$('#netrows .netrow')).length >= 3 && /192\.168\.1\.7/.test(await A.page.textContent('#netrows')));
+    check('and how steady it is, measured a few times in a row', await waitFor(async () => /الاستقرار.*مستقر جداً/.test(await A.page.textContent('#netrows')) && !/يُقاس/.test(await A.page.textContent('#netrows')), 15000), await A.page.textContent('#netrows'));
     await ph.shot({ path: path.join(OUT, 'st-dialog.png') });
+    const st = await A.page.evaluate(async () => { const { steadiness: f } = await import('./js/net-state.js');
+      return [f({ rtts: [50, 52, 49, 51, 50] }), f({ rtts: [40, 160, 60, 300, 80] }), f({ rtts: [50, null, 55, null, 52, 60] }), f({ rssis: [-50, -70, -52, -71, -55] }), f({ rtts: [50, 50, 50], drops: 3 }), f({ rtts: [50] })].map(x => x && x.level); });
+    check('steady, wavering, losing, a swinging signal, drops; nothing said too early', JSON.stringify(st) === '[4,1,2,2,2,null]', JSON.stringify(st));
     await A.page.evaluate(() => window.__sharikBack());
 
     console.log('\n2. the buttons of a video call');

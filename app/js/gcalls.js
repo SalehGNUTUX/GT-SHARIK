@@ -7,10 +7,10 @@
 // Offers, answers and network candidates travel inside the encrypted, authenticated channel of core.js, like the
 // two-person calls, so nobody can step into the middle.
 import { randomId } from './crypto.js';
+import { micStream } from './voice.js';
 
 const CID_RE = /^[0-9a-f]{24}$/, GRP_RE = /^g:[0-9a-f]{24}$/;
 const MAX = 8, RING = 45000, ALONE = 90000;
-const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 const CAM = facing => ({ width: { ideal: 640 }, height: { ideal: 480 }, facingMode: facing });
 
 export class GroupCalls {
@@ -122,7 +122,7 @@ export class GroupCalls {
 
   async _media(c, video) {
     c.local = new MediaStream();
-    try { (await navigator.mediaDevices.getUserMedia({ audio: AUDIO })).getAudioTracks().forEach(t => c.local.addTrack(t)); } catch (e) { this.emit('notice', 'no-mic'); }
+    try { (await micStream()).getAudioTracks().forEach(t => c.local.addTrack(t)); } catch (e) { this.emit('notice', e.name === 'NoRealMic' ? 'no-mic-real' : 'no-mic'); }
     if (video) { try { (await navigator.mediaDevices.getUserMedia({ video: CAM(c.facing) })).getVideoTracks().forEach(t => c.local.addTrack(t)); c.cam = true; } catch (e) { this.emit('notice', 'no-cam'); } }
     this.emit('local', c.local);
   }

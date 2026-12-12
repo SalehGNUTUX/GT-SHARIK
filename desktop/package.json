@@ -1,7 +1,7 @@
 {
   "name": "gt-sharik",
   "productName": "GT-SHARIK",
-  "version": "1.10.1",
+  "version": "2.0.0",
   "description": "شارك — GT-SHARIK: family messenger and file sharing on the local network",
   "homepage": "https://salehgnutux.github.io/GT-SHARIK/",
   "author": {
@@ -26,6 +26,7 @@
       "net.js",
       "updater.js",
       "app/**/*",
+      "ring/**/*",
       "package.json",
       "!node_modules/@number0/**"
     ],

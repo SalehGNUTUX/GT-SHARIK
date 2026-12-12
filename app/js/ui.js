@@ -5,6 +5,7 @@ import { GroupCalls } from './gcalls.js';
 import { Games } from './games.js';
 import { initGameUi } from './game-ui.js';
 import * as S from './store.js';
+import * as A from './accounts.js';
 import { emojiPanel, onlyEmojis, bigEmojis } from './emoji.js';
 import { Walls, WALLS } from './walls.js';
 import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, shareText, SITE, REPO } from './i18n.js';
@@ -13,6 +14,7 @@ import { NetState, describe } from './net-state.js';
 import { AppLock, MIN as LOCK_MIN, AFTER as LOCK_AFTER } from './lock.js';
 import { patternPad, isPattern, DOTS } from './pattern.js';
 import * as sounds from './sounds.js';
+import { micStream, mics, micId, setMic, voiceClean, setVoiceClean, meter } from './voice.js';
 import { avatarUrl, builtin, AVATAR_COUNT, photoFromFile } from './avatars.js';
 
 // ------------------------------------------------------------------ tiny DOM helper
@@ -85,7 +87,10 @@ async function boot() {
   if (window.top !== window) { document.body.textContent = 'GT-SHARIK'; return; }
   if (!native) { $('#root').append(h('div', { class: 'onboard' }, h('div', { class: 'card center' }, h('img', { class: 'logo', src: 'logo.png', alt: '' }), h('p', { text: t('noNative') })))); return; }
   sounds.initSounds(native);
+  if (native.onRing) native.onRing(a => window.__sharikCall(a));
   if (native.lang) native.lang(getLang());
+  // the open account (accounts.js): its own key on the internet, nothing left connected of the one before
+  if (native.net && native.net.account) await native.net.account(A.current()).catch(() => {});
   core = new Core(native);
   await core.init();
   await walls.load(id => core.contacts.has(id) || core.groups.has(id));
@@ -99,8 +104,16 @@ async function boot() {
   window.__sharikTick = () => { core._tick(); return 1; };
   wire();
   initLock();
+  // a call goes on with the app off the screen: a phone may pause the other side's sound then; it plays on
+  document.addEventListener('visibilitychange', () => {
+    if (!(calls.call || gcalls.call)) return;
+    for (const m of document.querySelectorAll('#call video, #call audio')) if (m.srcObject && m.paused) m.play().catch(() => {});
+  });
+  // a click anywhere else closes the emoji panel
+  document.addEventListener('pointerdown', e => { if (ui.emoOpen && ui.emoClose && !e.target.closest('.emowrap, #emobtn, #emoin')) ui.emoClose(); }, true);
+  document.addEventListener('dragstart', () => { ui.innerDrag = true; }); document.addEventListener('dragend', () => { ui.innerDrag = false; });
   ui.net = new NetState(native, { mayProbe: () => !!native.updates && localStorage.getItem('sharik.autoUpdate') !== '0', onChange: async () => { try { ui.irohOn = !!(native.net.iroh && (await native.net.iroh()).on); } catch (e) { ui.irohOn = false; } paintNet(); } });
-  if (!core.profile) onboarding(); else render();
+  if (!core.profile) onboarding(); else { render(); if (!localStorage.getItem(TOUR)) localStorage.setItem(TOUR, 'old'); }   // already in use: the guide stays in the settings
   if (native.shareIn) { native.shareIn.onArrive(() => takeShare()); takeShare(); }
   setTimeout(() => autoCheck(), 8000);
   setInterval(() => autoCheck(), 6 * 3600 * 1000);
@@ -138,9 +151,19 @@ function wire() {
       const live = !!(c && c.step !== 'ringing'), sp = !!(c && c.speaker), was = ui.callAudio || {};
       if (live !== !!was.live || (live && sp !== was.sp)) { ui.callAudio = { live, sp }; native.callAudio(live, sp); }
     }
-    if (native.callUi) native.callUi(c ? { cid: c.cid, step: c.step, dir: c.dir, video: c.video } : null);
+    // a computer: a small window of its own comes up over the others while a call rings (answer, decline, silence)
+    const ring = c && c.dir === 'in' && c.step === 'ringing' ? { name: core.displayName(c.peer), avatar: avatarUrl((core.contacts.get(c.peer) || {}).avatar, c.peer),
+      dir: document.documentElement.dir, txt: { title: t(c.video ? 'incomingVideo' : 'incomingVoice'), accept: t('accept'), video: t('videoCall'), decline: t('decline'), silence: t('ringSilence') } } : null;
+    if (native.callUi) native.callUi(c ? { cid: c.cid, step: c.step, dir: c.dir, video: c.video, ring } : null);
+    // a phone: the call going on stays in Android's notifications (how long, end it, mute), sent again only when it changes
+    if (native.ongoingCall) {
+      const on = c && !(c.dir === 'in' && c.step === 'ringing') ? { cid: c.cid, who: c.peer, name: core.displayName(c.peer), video: !!c.video, live: c.step === 'live', since: c.since || 0, muted: !!c.muted,
+        labels: { title: t(c.video ? 'videoCall' : 'voiceCall'), live: t('callLive'), calling: t('calling'), hangup: t('hangup'), mute: t('mute'), unmute: t('unmute') } } : null;
+      const key = on ? [on.cid, on.live, on.since, on.muted].join('/') : '';
+      if (key !== ui.ongoingKey) { ui.ongoingKey = key; native.ongoingCall(on); }
+    }
   });
-  calls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'net-voice' ? 'netVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
+  calls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'net-voice' ? 'netVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : n === 'no-mic-real' ? 'noMicReal' : 'noMic')));
   gcalls.isBusy = () => !!calls.call;
   // a game comes during a call (an invitation, or it starts): the call becomes its small bar, once per game
   games.on('state', s => {
@@ -160,7 +183,7 @@ function wire() {
     }
     if (ui.chat && core.groups.has(ui.chat)) renderHead();
   });
-  gcalls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'net-voice' ? 'netVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : 'noMic')));
+  gcalls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'net-voice' ? 'netVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : n === 'no-mic-real' ? 'noMicReal' : 'noMic')));
   gcalls.on('incoming', c => {
     const g = core.groups.get(c.grp), text = t('groupCallFrom', core.displayName(c.from)) + (g ? ' — ' + g.name : '');
     if (native.popup) native.popup({ kind: 'gcall', who: c.from, ref: c.grp, title: g ? g.name : t('brand'), body: text, tag: '📞 ' + t('groupCall'),
@@ -202,6 +225,7 @@ function onboarding() {
     go.disabled = true;
     await core.saveProfile(name.value, avatar);
     render();
+    if (!localStorage.getItem(TOUR) && !core.info.noTour) tour();          // the first time on this device: the guided steps
   } }, t('start'));
   clear($('#root')).append(h('div', { class: 'onboard' }, h('div', { class: 'card' },
     h('img', { class: 'logo', src: 'logo.png', alt: '' }),
@@ -209,6 +233,15 @@ function onboarding() {
     h('label', { class: 'field' }, h('span', { text: t('yourName') }), name),
     h('div', { class: 'field' }, h('span', { text: t('pickAvatar') }), grid),
     h('div', { class: 'section' }, go),
+    // an account already on another device: brought here, with its chats (linked devices)
+    h('div', { class: 'section' }, h('button', { class: 'btn wide ghost', id: 'objoin', type: 'button', onclick: async e => {
+      e.currentTarget.disabled = true;
+      await core.saveProfile(name.value.trim() || suggestName(), avatar);
+      render(); linkJoinDialog();
+    } }, icon('smartphone'), t('acctJoinHere'))),
+    A.list().length > 1 ? h('div', { class: 'section' }, h('button', { class: 'btn wide ghost', id: 'obback', type: 'button', onclick: async () => {
+      await S.wipe(); A.forget(A.current()); location.reload();
+    } }, icon('back'), t('acctBackTo', A.list().find(a => a.slot !== A.current()).name || '?'))) : null,
     h('p', { class: 'lockline' }, icon('lock'), te('privacyText')),
   )));
   name.addEventListener('keydown', e => { if (e.key === 'Enter') go.click(); });
@@ -276,13 +309,98 @@ function avatar(id, cls = '') {
 }
 
 function renderMe() {
-  clear($('#me')).append(
+  A.remember(A.current(), core.profile.name, core.profile.avatar);
+  put(clear($('#me')),
     h('button', { title: t('tipSettings'), onclick: () => settingsDialog() }, avatar(core.myId, 'sm')),
     h('button', { class: 'who', id: 'netstate', onclick: netDialog }, h('b', { dir: 'auto', text: core.profile.name }), h('span', {})),
+    A.list().length > 1 ? h('button', { class: 'iconbtn', id: 'acctbtn', title: t('acctSwitch'), 'aria-label': t('acctSwitch'), onclick: e => accountsMenu(e) }, icon('chevronDown')) : null,
     h('button', { class: 'iconbtn', id: 'playalone', title: t('tipPlay'), 'aria-label': t('tipPlay'), onclick: () => gui.pickLocal(dialog, closeDialog) }, icon('gamepad')),
     h('button', { class: 'iconbtn', title: t('tipGroup'), onclick: groupDialog }, icon('group')),
     h('button', { class: 'iconbtn primary', title: t('tipAdd'), onclick: addDialog }, icon('personAdd')));
   paintNet();
+}
+
+// ------------------------------------------------------------------ the guide (the first time, and from the settings)
+// One step at a time, each with what to do right there: the way to reach the others (home network only, or the internet
+// too), the permissions, the lock, adding someone. Nothing is changed without the person choosing it.
+const TOUR = 'sharik.tour';
+function tour(at = 0, fromSettings = false) {
+  const phone = native.platform === 'phone', global = core.info.edition === 'global' && !!native.net.setIroh;
+  const steps = [
+    { k: 'hello', title: t('tourHelloT'), body: () => [h('p', { text: te('tourHello') }),
+      h('ul', { class: 'tourlist' }, ['tourHello1', 'tourHello2', 'tourHello3'].map(x => h('li', { text: t(x) })))] },
+    { k: 'net', title: t('tourNetT'), body: () => {
+      if (!global) return [h('p', { text: t('tourNetLocal') }), h('p', { class: 'hint' }, icon('info'), t('tourNetLocalMore'))];
+      const box = h('div', { class: 'tournet' });
+      const draw = () => {
+        clear(box);
+        box.append(h('div', { class: 'tourpick' },
+          h('button', { class: 'tourcard' + (!core.iroh ? ' on' : ''), id: 'tourlocal', type: 'button', onclick: async () => { if (core.iroh) await core.setIroh(false); draw(); } },
+            icon('house'), h('b', { text: t('tourNetHome') }), h('span', { text: t('tourNetHomeHint') })),
+          h('button', { class: 'tourcard' + (core.iroh ? ' on' : ''), id: 'tournetall', type: 'button', onclick: async e => { e.currentTarget.disabled = true; if (!core.iroh) await core.setIroh(true); if (!core.iroh) toast(t('tourNetFailed'), 6000); draw(); } },
+            icon('globe'), h('b', { text: t('tourNetFar') }), h('span', { text: t('tourNetFarHint') }))));
+        if (core.iroh) box.append(h('div', { class: 'section notice', id: 'tournext' }, h('b', { text: t('tourNetNext') }),
+          h('ol', { class: 'tourlist' }, ['tourNetStep1', 'tourNetStep2', 'tourNetStep3'].map(x => h('li', { text: t(x) }))),
+          h('div', { class: 'fp irkey', dir: 'ltr', text: core.iroh.match(/.{1,8}/g).join(' ') }),
+          h('button', { class: 'btn', type: 'button', onclick: () => navigator.clipboard.writeText(core.iroh).then(() => toast(t('copied'))) }, icon('copy'), t('tourCopyKey'))));
+        else box.append(h('p', { class: 'hint' }, icon('shield'), t('tourNetHomeSafe')));
+      };
+      draw(); return [h('p', { text: t('tourNetAsk') }), box];
+    } },
+    { k: 'perms', title: t('tourPermsT'), body: () => {
+      const media = h('div', { class: 'bglist', id: 'tourmedia' });
+      const row = (k, ic, title, hint, ask) => {
+        const b = h('button', { class: 'btn gold', 'data-perm': k, type: 'button', onclick: async () => { b.disabled = true; const ok = await ask().then(() => true, () => false); b.replaceWith(h('span', { class: ok ? 'okl' : 'nol', text: t(ok ? 'bgAllowed' : 'tourRefused') })); } }, t('bgAllow'));
+        return h('div', { class: 'perm' }, h('span', { class: 'pi' }, icon(ic)), h('div', { class: 'pt' }, h('b', { text: t(title) }), h('span', { text: t(hint) })), b);
+      };
+      const stopAll = s => s.getTracks().forEach(x => x.stop());
+      media.append(row('mic', 'mic', 'tourMic', 'tourMicHint', () => micStream().then(stopAll)),
+        row('cam', 'video', 'tourCam', 'tourCamHint', () => navigator.mediaDevices.getUserMedia({ video: true }).then(stopAll)));
+      const rest = native.background ? SECTION_BODY.background()[0] : null;
+      return [h('p', { text: t(phone ? 'tourPermsPhone' : 'tourPermsPc') }), media, ...[rest].flat(3).filter(Boolean)];
+    } },
+    { k: 'add', title: t('tourAddT'), body: () => [h('p', { text: te('tourAdd') }),
+      h('ol', { class: 'tourlist' }, ['tourAdd1', 'tourAdd2', 'tourAdd3'].map(x => h('li', { text: t(x) }))),
+      h('p', { class: 'hint' }, icon('shield'), t('tourAddSafe')),
+      h('button', { class: 'btn primary wide', id: 'touradd', type: 'button', onclick: () => { localStorage.setItem(TOUR, 'done'); closeDialog(); addDialog(); } }, icon('personAdd'), t('tourAddNow'))] },
+    { k: 'lock', title: t('tourLockT'), body: () => [h('p', { text: t('tourLock') }),
+      h('button', { class: 'btn wide', id: 'tourlock', type: 'button', onclick: () => { localStorage.setItem(TOUR, 'done'); closeDialog(); settingsDialog('privacy'); } }, icon('lock'), t(lock.on ? 'tourLockChange' : 'tourLockNow'))] },
+    { k: 'more', title: t('tourMoreT'), body: () => [h('ul', { class: 'tourlist' }, ['tourMore1', 'tourMore2', 'tourMore3', 'tourMore4'].map(x => h('li', { text: t(x) }))),
+      h('p', { class: 'hint' }, icon('bulb'), t('tourAgain'))] },
+  ];
+  at = Math.max(0, Math.min(steps.length - 1, at));
+  const s = steps[at], last = at === steps.length - 1;
+  const end = () => { localStorage.setItem(TOUR, 'done'); closeDialog(); };
+  const dots = h('div', { class: 'tourdots', 'aria-hidden': 'true' }, steps.map((_, i) => h('i', { class: i === at ? 'on' : i < at ? 'done' : '' })));
+  dialog('tour', s.title, [h('div', { class: 'tour', 'data-step': s.k }, dots, s.body())],
+    [h('button', { class: 'btn ghost', id: 'tourskip', type: 'button', onclick: end }, t(last ? 'close' : 'tourSkip')),
+      at > 0 ? h('button', { class: 'btn', id: 'tourprev', type: 'button', onclick: () => tour(at - 1, fromSettings) }, t('tourPrev')) : null,
+      h('button', { class: 'btn primary', id: 'tournext2', type: 'button', onclick: () => last ? end() : tour(at + 1, fromSettings) }, t(last ? 'tourDone' : 'tourNextBtn'))],
+    // back: a step back; at the first step, to the settings it was opened from
+    at > 0 ? () => tour(at - 1, fromSettings) : fromSettings ? () => { ui.setPass = true; settingsDialog(); } : null);
+}
+
+// ------------------------------------------------------------------ several accounts (accounts.js)
+/** Another account: the app starts again on it (its own lock asks for its own password). */
+function switchAccount(slot) {
+  if (slot === A.current()) return;
+  if (calls.call || gcalls.call || (games.s && games.s.step === 'playing')) { toast(t('acctBusy'), 5000); return; }
+  A.use(slot); location.reload();
+}
+function addAccount() {
+  if (calls.call || gcalls.call || (games.s && games.s.step === 'playing')) { toast(t('acctBusy'), 5000); return; }
+  const slot = A.add(); if (!slot) { toast(t('acctFull', A.MAX_ACCOUNTS)); return; }
+  A.use(slot); location.reload();
+}
+const acctPic = a => h('div', { class: 'av sm' }, h('img', { src: avatarUrl(a.avatar, a.slot || 'main'), alt: '' }));
+function accountsMenu(e) {
+  e.stopPropagation();
+  const others = A.list().filter(a => a.slot !== A.current());
+  const items = others.map(a => ['user', a.name || '?', () => switchAccount(a.slot)]);
+  if (A.list().length < A.MAX_ACCOUNTS) items.push(['plus', t('acctAdd'), addAccount]);
+  items.push(['gear', t('acctManage'), () => settingsDialog('accounts')]);
+  const r = e.currentTarget.getBoundingClientRect();
+  popMenu(r.left, r.bottom, items, h('div', { class: 'menuhead' }, t('acctSwitch')));
 }
 
 /** A text that differs for a pattern. */
@@ -324,7 +442,7 @@ function drawLock(quiet) {
   for (const s of ['#root', '#modals', '#game', '#gchatpane']) { const e = $(s); if (e) e.inert = on; }
   if (!on) { if (old) old.remove(); return; }
   if (kind === 'reset') { if (!old || old.dataset.kind !== kind) { if (old) old.remove(); document.body.append(resetScreen()); } return; }
-  if (old && old.dataset.kind === kind) { old.classList.toggle('front', ask); $('#lockcancel').classList.toggle('hidden', !ask); $('#lockpw').focus(); if (ui.lockAsk) bioAsk(); return; }
+  if (old && old.dataset.kind === kind) { old.classList.toggle('front', ask); $('#lockcancel').classList.toggle('hidden', !ask); $('#lockpw').focus(); if (ui.lockAsk) bioStart(); return; }
   if (old) old.remove();
   const msg = h('p', { class: 'lockmsg', id: 'lockmsg', role: 'alert' });
   const submit = async v => {
@@ -348,12 +466,15 @@ function drawLock(quiet) {
   const timer = setInterval(tick, 500);
   const box = h('form', { class: 'lockbox', onsubmit: e => { e.preventDefault(); if (pad || ui.lockBusy) return; const v = pw.value; pw.value = ''; f.hide(); submit(v); } },
     h('img', { src: 'logo.png', alt: '' }), h('b', { text: t(kind === 'gate' ? tl('lockGate') : 'lockTitle') }), pad ? pad.el : f.box, msg, go,
-    lock.rec.bio && native.bio ? h('button', { class: 'btn wide', id: 'lockbio', type: 'button', onclick: () => bioAsk() }, icon('finger'), t('lockBioUse')) : null,
     lock.rec.bio && native.bio ? h('button', { class: 'lockforgot', id: 'lockforgot', type: 'button', onclick: () => bioAsk(true) }, t(tl('lockForgot'))) : null,
-    h('button', { class: 'btn wide ghost' + (ask ? '' : ' hidden'), id: 'lockcancel', type: 'button', onclick: lockCancel }, t('cancel')));
+    h('button', { class: 'btn wide ghost' + (ask ? '' : ' hidden'), id: 'lockcancel', type: 'button', onclick: lockCancel }, t('cancel')),
+    // the fingerprint at the bottom: it blinks while the sensor waits, and the pattern or the password can be given meanwhile
+    lock.rec.bio && native.bio ? h('div', { class: 'lockfpbox' },
+      h('button', { class: 'lockfp', id: 'lockbio', type: 'button', title: t('lockBioUse'), 'aria-label': t('lockBioUse'), onclick: () => bioAsk() }, icon('finger')),
+      h('span', { class: 'lockfphint', id: 'lockfphint', text: t(native.bio.listen ? (pad ? 'lockBioHint' : 'lockBioHintPw') : 'lockBioTap') })) : null);
   document.body.append(h('div', { class: 'lockscreen' + (ask ? ' front' : ''), id: 'lock', 'data-kind': kind, role: 'dialog', 'aria-modal': 'true', 'aria-label': t(kind === 'gate' ? tl('lockGate') : 'lockTitle') }, box));
   tick(); if (quiet || !(lock.rec.bio && native.bio)) pw.focus();
-  if (!quiet) bioAsk();
+  if (!quiet) bioStart();
 }
 /**
  * A new password or a new pattern, given twice. old: the password there is now is asked in the same form.
@@ -421,6 +542,7 @@ function resetOpen() { if (ui.reset && Math.abs(Date.now() - ui.reset) < 120000)
 function lockOpened(byHand) {
   const fn = lock.locked ? ui.lockAsk : ui.gate, tip = byHand && lock.locked && !fn;
   lock.locked = false; ui.used = Date.now(); ui.leftAt = 0; ui.lockAsk = null; ui.gate = null;
+  if (ui.bioListen && native.bio && native.bio.stop) native.bio.stop();
   drawLock();
   if (fn) fn();
   if (ui.chat && document.hasFocus()) markRead(ui.chat);
@@ -441,6 +563,28 @@ async function bioTip() {
   dialog('biotip', t('lockBio'), h('p', { text: t('lockBioTip') }), [h('button', { class: 'btn', id: 'biolater', onclick: closeDialog }, t('lockBioLater')),
     h('button', { class: 'btn primary', id: 'biogo', onclick: async () => { closeDialog(); if (lock.on && !lock.locked) await bioEnable(); } }, icon('finger'), t('lockBioAdd'))]);
 }
+/** A finger on the sensor is waited for without covering the screen; where the phone cannot, its own question after a tap. */
+async function bioStart() {
+  if (!lock.rec || !lock.rec.bio || !native.bio || ui.bioBusy || ui.bioListen || document.hidden || ui.reset || !$('#lock')) return;
+  if (!native.bio.listen) { bioAsk(); return; }
+  const fp = () => $('#lockbio'), say = x => { const m = $('#lockmsg'); if (m) m.textContent = x; };
+  ui.bioListen = true; if (fp()) fp().classList.add('listen');
+  if (native.bio.onMiss) native.bio.onMiss(() => { const b = fp(); if (!b) return; b.classList.remove('miss'); void b.offsetWidth; b.classList.add('miss'); say(t('lockBioMiss')); });
+  const r = await native.bio.listen().catch(() => 'no');
+  ui.bioListen = false; if (fp()) fp().classList.remove('listen');
+  if (!$('#lock') || ui.reset) return;
+  if (r === 'ok') { await lock.passed(); lockOpened(); return; }
+  if (r === 'changed') { bioChanged(); return; }
+  if (r === 'lockout') say(t('lockBioLockout'));
+  // this phone reads the finger only in its own window: opened by a tap on the fingerprint, never over the pattern unasked
+  if (r === 'prompt' || r === 'no') { const s = $('#lockfphint'); if (s) s.textContent = t('lockBioTap'); if (fp()) fp().classList.add('tap'); }
+}
+/** A fingerprint added to the phone since: the password has to be given once more, and the choice made again. */
+async function bioChanged() {
+  await lock.option('bio', false);
+  for (const q of ['#lockbio', '#lockforgot', '.lockfpbox']) { const b = $(q); if (b) b.remove(); }
+  $('#lockmsg').textContent = t(tl('lockBioChanged')); $('#lockpw').focus();
+}
 /** The phone's own fingerprint question, where the person turned it on; the password always remains. */
 async function bioAsk(forgot) {
   if (!lock.rec || !lock.rec.bio || !native.bio || ui.bioBusy || document.hidden || ui.reset || !$('#lock')) return;
@@ -450,9 +594,10 @@ async function bioAsk(forgot) {
   if (!$('#lock')) return;
   if (r === 'ok' && forgot === true) { ui.reset = Date.now(); drawLock(); return; }
   if (r === 'ok') { await lock.passed(); lockOpened(); return; }
-  // a fingerprint added to the phone since: the password has to be given once more, and the choice made again
-  if (r === 'changed') { await lock.option('bio', false); for (const q of ['#lockbio', '#lockforgot']) { const b = $(q); if (b) b.remove(); } $('#lockmsg').textContent = t(tl('lockBioChanged')); }
+  if (r === 'changed') { bioChanged(); return; }
   $('#lockpw').focus();
+  // the phone's window put away: the sensor is waited for again, unasked, where the phone allows it
+  if (native.bio.listen && !$('#lockbio.tap')) bioStart();
 }
 /** Locked at the start, and again after the chosen time out of the app (or five minutes untouched in front of it). */
 function initLock() {
@@ -466,7 +611,7 @@ function initLock() {
     if (ui.leftAt && (now - ui.leftAt >= after || now < ui.leftAt)) { lockNow(); return; }
     if (!(calls.call || gcalls.call) && now - ui.used >= Math.max(after, 5 * 60000)) lockNow();
   };
-  const back = () => { due(); ui.leftAt = 0; ui.used = Date.now(); if (lock.locked) bioAsk(); };
+  const back = () => { due(); ui.leftAt = 0; ui.used = Date.now(); if (lock.locked) bioStart(); };
   document.addEventListener('visibilitychange', () => document.hidden ? out() : back());
   // a computer's window: put away to the taskbar (said by the shell), or another window in front of it (from a minute on)
   if (native.onAway) native.onAway(away => away ? out() : back());
@@ -576,9 +721,21 @@ function netRows() {
   const why = n.kind === 'cell' && n.tone === 'warn' ? t('netWhy')[core.info.edition === 'global' ? 'cellOff' : 'cellLocal'] : n.kind === 'none' ? t('netWhy').none : '';
   morphKids(box, [n.kind === 'none' ? null : row(t('netKinds')[n.kind], levelWord(radio), netPic(n.kind, radio, false), 'ok'),
     n.kind === 'net' ? null : row(t('netNetRow'), net, icon('globe'), n.net === true ? 'ok' : n.net === false ? 'bad' : 'warn'),
+    steadyRow(row),
     s.ip ? row(t('netIp'), s.ip, null, '') : null, why ? h('p', { class: 'hint', text: why }) : null, h('p', { class: 'hint' }, icon('shield'), t('netPrivacy'))].filter(Boolean));
 }
-function netDialog() { dialog('net', t('netTitle'), h('div', { id: 'netrows' })); netRows(); if (ui.net) ui.net.look(true); }
+/** How steady it is: a word, and what it was judged from. */
+function steadyRow(row) {
+  const st = ui.net && ui.net.steady(), busy = ui.net && ui.net.burstOn;
+  if (!st && !busy) return null;
+  const join = (...x) => x.filter(Boolean).join(' · ');
+  const val = !st ? t('netMeasuring') : join(t('netSteady')[st.level], st.jitter !== null && t('netJitter', st.jitter), st.loss ? t('netLoss', st.loss) : '', st.drops ? t('netDrops', st.drops) : '', busy ? t('netMeasuring') : '');
+  return row(t('netSteadyRow'), val, icon('bolt'), !st ? 'warn' : st.level >= 3 ? 'ok' : st.level >= 2 ? 'warn' : 'bad');
+}
+function netDialog() {
+  dialog('net', t('netTitle'), h('div', { id: 'netrows' })); netRows();
+  if (ui.net) ui.net.look(true).then(() => ui.net.burst(5, 700, () => { if (ui.dialog === 'net') netRows(); }));
+}
 
 let listSeq = 0;
 async function renderList() {
@@ -716,7 +873,7 @@ function renderWelcome() {
 
 function openChat(id) {
   if (!core.contacts.has(id) && !core.groups.has(id)) { ui.chat = null; renderWelcome(); $('#app').classList.remove('chatting'); return; }
-  if (ui.chat !== id) { ui.sel = null; ui.reply = null; }
+  if (ui.chat !== id) { ui.sel = null; ui.reply = null; ui.edit = null; }
   ui.chat = id;
   ui.msgMap = new Map();
   for (const u of ui.urls.values()) URL.revokeObjectURL(u);
@@ -743,14 +900,15 @@ window.__sharikBack = () => {
   if (ui.dialog && ui.dlgBack) { ui.dlgBack(); return true; }        // a step inside another window: to that window
   if (ui.dialog) { if (ui.dialog === 'pair') core.cancelPairing(); closeDialog(); return true; }
   if (gui && gui.back()) return true;
-  if (ui.emoOpen && $('.emowrap *')) { $('#emobtn').click(); return true; }
+  if (ui.emoOpen && $('.emowrap *')) { ui.emoClose(); return true; }
+  if (ui.edit) { endEdit(); return true; }
   if (ui.chat) { closeChat(); return true; }
   if (ui.filter) { ui.filter = ''; const s = $('.search input'); if (s) s.value = ''; renderList(); return true; }
   return false;                                                     // the main page: the shell asks for a second press
 };
 window.__sharikExitText = () => t('backAgain');
 
-function closeChat() { ui.sel = null; ui.reply = null; ui.chat = null; $('#app').classList.remove('chatting'); renderWelcome(); renderList(); }
+function closeChat() { ui.sel = null; ui.reply = null; ui.edit = null; ui.chat = null; $('#app').classList.remove('chatting'); renderWelcome(); renderList(); }
 
 function renderHead() {
   const id = ui.chat, el = $('#head'); if (!el) return;
@@ -815,7 +973,7 @@ function msgNodes(m, prev) {
 }
 
 function meta(m, mine) {
-  const el = h('div', { class: 'meta' }, h('span', { text: time(m.ts) }));
+  const el = h('div', { class: 'meta' }, m.edited ? h('span', { class: 'edited', text: t('edited') }) : null, h('span', { text: time(m.ts) }));
   if (mine && m.kind !== 'call' && m.kind !== 'game') el.append(stateIcon(m));
   return el;
 }
@@ -1045,10 +1203,11 @@ function renderComposer() {
     const may = core.canPost(id);
     if (!may.ok && may.why !== 'slow') { el.append(h('div', { class: 'notice', id: 'nopost', text: refusedText(may) })); return; }
   }
-  if (ui.reply && ui.reply.chat === id) el.append(replyBar());
+  if (ui.edit && ui.edit.chat === id) el.append(editBar());
+  else if (ui.reply && ui.reply.chat === id) el.append(replyBar());
   if (ui.rec) return renderRecording(el);
   const ta = h('textarea', { rows: 1, placeholder: t('writeMsg'), dir: 'auto', maxlength: 8000 });
-  ta.value = ui.drafts && ui.drafts[id] || '';
+  ta.value = ui.edit && ui.edit.chat === id ? ui.edit.text : ui.drafts && ui.drafts[id] || '';
   const file = h('input', { type: 'file', multiple: true, class: 'hidden', onchange: () => { sendFiles([...file.files]); file.value = ''; } });
   const action = h('button', { class: 'sendbtn' });
   const setAction = () => {
@@ -1056,15 +1215,23 @@ function renderComposer() {
     action.replaceChildren(icon(hasText ? 'send' : 'mic'));
     action.title = hasText ? t('send') : t('record');
   };
-  const send = () => { const v = ta.value; if (!v.trim()) return; ta.value = ''; (ui.drafts ||= {})[id] = ''; autosize(); setAction(); core.sendText(id, v, takeReply(id)); };
+  const send = () => {
+    const v = ta.value; if (!v.trim()) return;
+    // changing a message already sent: the draft that was there before comes back
+    if (ui.edit && ui.edit.chat === id) { const e = ui.edit; ui.edit = null; core.editText(e.id, v); (ui.drafts ||= {})[id] = e.draft || ''; renderComposer(); return; }
+    ta.value = ''; (ui.drafts ||= {})[id] = ''; autosize(); setAction(); core.sendText(id, v, takeReply(id));
+  };
   const autosize = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
-  ta.addEventListener('input', () => { (ui.drafts ||= {})[id] = ta.value; autosize(); setAction(); if (ta.value) core.typing(id); });
+  ta.addEventListener('input', () => { if (ui.edit && ui.edit.chat === id) { ui.edit.text = ta.value; autosize(); setAction(); return; } (ui.drafts ||= {})[id] = ta.value; autosize(); setAction(); if (ta.value) core.typing(id); });
+  ta.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.edit && ui.edit.chat === id) { e.preventDefault(); e.stopPropagation(); endEdit(); } });
   ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
   ta.addEventListener('paste', e => { const fs = [...(e.clipboardData && e.clipboardData.files || [])]; if (fs.length) { e.preventDefault(); sendFiles(fs); } });
   action.addEventListener('click', () => { if (ta.value.trim()) send(); else startRecording(); });
   setAction();
-  // the emoji panel, above the box; a tap puts the emoji where the cursor is
-  const emoBtn = h('button', { class: 'iconbtn', id: 'emobtn', title: t('emojis'), 'aria-label': t('emojis'), 'aria-expanded': String(!!ui.emoOpen) }, icon('smile'));
+  // the emoji panel, above the box, two ways: the button beside the box sends the emoji at once; the one inside the box
+  // puts it where the cursor is, to add words or more emojis before sending (and while changing a message, both do)
+  const emoBtn = h('button', { class: 'iconbtn', id: 'emobtn', type: 'button', title: t('emoSend'), 'aria-label': t('emoSend'), 'aria-expanded': String(ui.emoOpen === 'send') }, icon('smile'));
+  const emoIn = h('button', { class: 'emoin', id: 'emoin', type: 'button', title: t('emoInsert'), 'aria-label': t('emoInsert'), 'aria-expanded': String(ui.emoOpen === 'insert') }, icon('smile'));
   const insert = e => {
     const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
     ta.value = ta.value.slice(0, a) + e + ta.value.slice(b);
@@ -1073,19 +1240,26 @@ function renderComposer() {
     if (window.innerWidth > 760) ta.focus();
   };
   const panelBox = h('div', { class: 'emowrap' });
-  const togglePanel = open => {
-    ui.emoOpen = open; emoBtn.setAttribute('aria-expanded', String(open)); emoBtn.classList.toggle('on', open);
-    panelBox.replaceChildren(...(open ? [emojiPanel(h, insert, emoLabels())] : []));
+  const sendEmo = e => { if (ui.edit && ui.edit.chat === id) { insert(e); return; } core.sendText(id, e, takeReply(id)); togglePanel(false); };
+  // mode: false (closed), 'send' or 'insert'
+  const togglePanel = mode => {
+    ui.emoOpen = mode || false;
+    emoBtn.setAttribute('aria-expanded', String(mode === 'send')); emoBtn.classList.toggle('on', mode === 'send');
+    emoIn.setAttribute('aria-expanded', String(mode === 'insert')); emoIn.classList.toggle('on', mode === 'insert');
+    panelBox.replaceChildren(...(mode ? [emojiPanel(h, mode === 'send' ? sendEmo : insert, emoLabels())] : []));
   };
-  emoBtn.addEventListener('click', () => togglePanel(!ui.emoOpen));
+  ui.emoClose = () => togglePanel(false);
+  emoBtn.addEventListener('click', e => { e.stopPropagation(); togglePanel(ui.emoOpen === 'send' ? false : 'send'); });
+  emoIn.addEventListener('click', e => { e.stopPropagation(); togglePanel(ui.emoOpen === 'insert' ? false : 'insert'); });
   ta.addEventListener('focus', () => { if (ui.emoOpen && window.innerWidth <= 760) togglePanel(false); });   // phone: the keyboard or the panel, not both
   el.append(panelBox, h('div', { class: 'composer' },
-    h('button', { class: 'iconbtn', title: t('attach'), onclick: () => file.click() }, icon('attach')), file, emoBtn, ta, action));
-  togglePanel(!!ui.emoOpen);
+    h('button', { class: 'iconbtn', title: t('attach'), onclick: () => file.click() }, icon('attach')), file, emoBtn, h('div', { class: 'tawrap' }, ta, emoIn), action));
+  togglePanel(ui.emoOpen === 'send' || ui.emoOpen === 'insert' ? ui.emoOpen : false);
   // drag and drop files onto the chat
   const main = $('#main');
   main.ondragover = e => { e.preventDefault(); };
-  main.ondrop = e => { e.preventDefault(); const fs = [...e.dataTransfer.files]; if (fs.length) sendFiles(fs); };
+  // only what comes from outside the app: a picture dragged within it is not a new file to send
+  main.ondrop = e => { e.preventDefault(); if (ui.innerDrag) { ui.innerDrag = false; return; } const fs = [...e.dataTransfer.files]; if (fs.length) sendFiles(fs); };
   setTimeout(() => { autosize(); if (window.innerWidth > 760) ta.focus(); }, 0);
 }
 
@@ -1147,8 +1321,8 @@ function sendFiles(files) {
 
 async function startRecording() {
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-  catch (e) { toast(t('noMedia')); return; }
+  try { stream = await micStream(); }
+  catch (e) { toast(t(e.name === 'NoRealMic' ? 'noMicReal' : 'noMedia')); return; }
   const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
   const rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
   const parts = [];
@@ -1183,6 +1357,7 @@ function msgMenu(e, m) {
   const items = [];
   if (canReply(m)) items.push(['reply', t('reply'), () => startReply(m)]);
   if (m.kind === 'text') items.push(['copy', t('copy'), () => { navigator.clipboard.writeText(m.text).then(() => toast(t('copied'))); }]);
+  if (m.chat === ui.chat && core.editable(m)) items.push(['edit', t('editMsg'), () => startEdit(m)]);
   if (shareable(m)) items.push(['forward', t('forward'), () => forwardDialog([m])], ['share', t('shareMsg'), () => shareSheet([m])]);
   if (!ui.sel) items.push(['selectAll', t('select'), () => enterSelect(m)]);
   if (m.file && m.file.path) items.push(['folder', t('showFolder'), () => native.files.show(m.file.path)]);
@@ -1289,6 +1464,19 @@ function quoteBox(re) {
   if (re.kind === 'image') blobUrl(re.id).then(u => { if (u) q.append(h('img', { class: 'qimg', src: u, alt: '' })); });
   return q;
 }
+/** Changing a text already sent, in the same box it was written in. */
+function startEdit(m) {
+  exitSelect(); ui.reply = null;
+  ui.edit = { chat: m.chat, id: m.id, text: m.text, orig: m.text, draft: (ui.drafts || {})[m.chat] || '' };
+  renderComposer();
+  const ta = $('#composer textarea'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); ta.dispatchEvent(new Event('input')); }
+}
+function endEdit() { if (!ui.edit) return; ui.edit = null; renderComposer(); }
+function editBar() {
+  return h('div', { class: 'replybar editbar', id: 'editbar' }, icon('edit'),
+    h('div', { class: 'quote' }, h('div', { class: 'qt' }, h('b', { text: t('editMsg') }), h('span', { dir: 'auto', text: String(ui.edit.orig).split('\n')[0].slice(0, 160) }))),
+    h('button', { class: 'iconbtn', id: 'editclose', title: t('cancel'), 'aria-label': t('cancel'), onclick: endEdit }, icon('close')));
+}
 function replyBar() {
   return h('div', { class: 'replybar', id: 'replybar' }, icon('reply'), quoteBox(ui.reply.re),
     h('button', { class: 'iconbtn', id: 'replyclose', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => { ui.reply = null; renderComposer(); } }, icon('close')));
@@ -1333,7 +1521,9 @@ function msgGestures(wrap, m) {
   }, { passive: true });
   wrap.addEventListener('touchmove', e => {
     if (e.touches.length !== 1 || mode === 'press') return;
-    const x = e.touches[0].clientX - sx, y = e.touches[0].clientY - sy;
+    slide(e.touches[0].clientX - sx, e.touches[0].clientY - sy);
+  }, { passive: true });
+  const slide = (x, y) => {
     if (!mode) {
       if (Math.abs(x) < 10 && Math.abs(y) < 10) return;
       clearTimeout(press); press = null;
@@ -1345,7 +1535,18 @@ function msgGestures(wrap, m) {
     wrap.style.transform = `translateX(${dx}px)`;
     hint.replaceChildren(icon(dx > 0 ? 'reply' : 'share'));
     hint.className = 'swipehint ' + (dx > 0 ? 'l' : 'r') + (Math.abs(dx) > 56 ? ' on' : '');
-  }, { passive: true });
+  };
+  // the mouse, from a picture, a video, a file or a voice message (on text it selects words, as it should): the same slide as
+  // a finger's, to reply or to share; the browser's own drag of the picture would drop it back into the chat as a new file
+  wrap.addEventListener('dragstart', e => e.preventDefault());
+  wrap.addEventListener('mousedown', e => {
+    if (e.button !== 0 || ui.sel || !e.target.closest('img, video, canvas, .filecard, .voice, .vnote, .media, .thumb')) return;
+    e.preventDefault();
+    sx = e.clientX; sy = e.clientY; dx = 0; mode = null;
+    const mv = ev => { if (!(ev.buttons & 1)) { up(); return; } slide(ev.clientX - sx, ev.clientY - sy); };
+    const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); const was = mode; end(); if (was === 'swipe') { pressAt = Date.now() - 500; } };
+    window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
+  });
   const end = () => {
     clearTimeout(press); press = null;
     if (mode === 'swipe') {
@@ -1500,8 +1701,8 @@ async function saveCopy(m) {
 }
 
 // ------------------------------------------------------------------ the photo viewer
-// Full screen; ✕ closes, ⋮ offers reply, forward, share, save and delete. Double tap / double click, pinch or
-// Ctrl + wheel zoom; when zoomed, the photo is dragged (finger or mouse) to look around.
+// Full screen, the whole photo in sight; ✕ closes, ⋮ offers reply, forward, share, save and delete. Double tap / double
+// click, pinch or the wheel zoom around the pointer; when zoomed, the photo is dragged (finger or mouse) to look around.
 function viewer(m, src) {
   closeMenu();
   let z = 1, lay = null, lastTap = 0, pinch = null, drag = null;
@@ -1539,7 +1740,7 @@ function viewer(m, src) {
   };
   stage.addEventListener('click', e => { if (e.target === stage && z === 1) close(); });
   img.addEventListener('dblclick', e => { if (Date.now() - lastTap < 600) return; zoom(z > 1 ? 1 : 2.5, e.clientX, e.clientY); });
-  stage.addEventListener('wheel', e => { if (!e.ctrlKey && z === 1 && e.deltaY > 0) return; if (!e.ctrlKey && z > 1) return; e.preventDefault(); zoom(z * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX, e.clientY); }, { passive: false });
+  stage.addEventListener('wheel', e => { e.preventDefault(); if (!e.deltaY) return; zoom(z * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX, e.clientY); }, { passive: false });
   const dist = t2 => Math.hypot(t2[0].clientX - t2[1].clientX, t2[0].clientY - t2[1].clientY);
   stage.addEventListener('touchstart', e => {
     if (e.touches.length === 2) pinch = { d: dist(e.touches), z };
@@ -1911,9 +2112,42 @@ function wallPicker(chat) {
 function wallDialog(chat) { dialog('wall', t('wallChat'), wallPicker(chat), null, () => infoDialog(chat)); }
 const wallButton = chat => h('div', { class: 'section' }, h('button', { class: 'btn wide', id: 'wallbtn', type: 'button', onclick: () => wallDialog(chat) }, icon('palette'), t('wallChat')));
 
+/** The microphone used, a test of it, and how clean the voice is sent. */
+function voiceSection() {
+  const box = h('div', { class: 'section', id: 'voiceset' });
+  const msg = h('p', { class: 'hint', id: 'micmsg', role: 'status' });
+  const level = h('i'), bar = h('div', { class: 'micmeter', 'aria-hidden': 'true' }, level);
+  const sel = h('select', { id: 'micpick', 'aria-label': t('micPick'), onchange: e => { setMic(e.target.value); if (run) start(); } });
+  let run = null;
+  const halt = () => { if (run) { run.stop(); run.s.getTracks().forEach(x => x.stop()); run = null; } level.style.width = '0'; test.replaceChildren(icon('mic'), t('micTest')); };
+  const start = async () => {
+    halt();
+    try {
+      const s = await micStream();
+      run = { s, stop: meter(s, v => { if (!box.isConnected) { halt(); return; } level.style.width = Math.round(v * 100) + '%'; }) };
+      test.replaceChildren(icon('stop'), t('micStop')); msg.textContent = t('micSpeak'); fill();
+    } catch (e) { msg.textContent = t(e.name === 'NoRealMic' ? 'noMicReal' : 'noMedia'); fill(); }
+  };
+  const test = h('button', { class: 'btn', id: 'mictest', type: 'button', onclick: () => run ? halt() : start() }, icon('mic'), t('micTest'));
+  const fill = async () => {
+    const list = await mics(), cur = micId();
+    clear(sel).append(h('option', { value: '', text: t('micAuto') }), ...list.map((d, i) => h('option', { value: d.deviceId, text: d.label || t('micN', i + 1), selected: d.deviceId === cur })));
+    sel.disabled = !list.length;
+  };
+  const levels = h('div', { class: 'seg', id: 'voiceclean' });
+  const drawLevels = () => clear(levels).append(...[['off', 'vcOff'], ['std', 'vcStd'], ['strong', 'vcStrong']].map(([v, k]) =>
+    h('button', { class: 'btn' + (voiceClean() === v ? ' primary' : ''), type: 'button', id: 'vc-' + v, 'aria-pressed': String(voiceClean() === v), onclick: () => { setVoiceClean(v); drawLevels(); if (run) start(); } }, t(k))));
+  drawLevels(); fill();
+  box.append(h('b', { text: t('voiceTitle') }), h('div', { class: 'field' }, h('span', { text: t('micPick') }), sel),
+    h('div', { class: 'mictest' }, test, bar), msg,
+    h('div', { class: 'field' }, h('span', { text: t('voiceClean') }), levels), h('p', { class: 'hint', text: t('vcHint') }));
+  return box;
+}
+
 // ------------------------------------------------------------------ settings: tiles, each opening one section
 const SECTIONS = [
   { key: 'profile', icon: 'user', color: '#2ECC71', title: () => t('profile'), sub: () => t('secProfileSub') },
+  { key: 'accounts', icon: 'users', color: '#AB47BC', title: () => t('secAccounts'), sub: () => t('secAccountsSub', A.list().length) },
   { key: 'sounds', icon: 'bell', color: '#F5A623', title: () => t('secSounds'), sub: () => t('secSoundsSub') },
   { key: 'background', icon: 'bolt', color: '#FF7043', title: () => t('secBackground'), sub: () => native.platform === 'phone' ? t('secBackgroundSubPhone') : t('secBackgroundSubPc'), when: () => !!native.background },
   { key: 'appearance', icon: 'palette', color: '#9C8CFF', title: () => t('appearance'), sub: () => t('secAppearanceSub') },
@@ -1923,6 +2157,7 @@ const SECTIONS = [
   { key: 'files', icon: 'folder', color: '#7CB342', title: () => t('secFiles'), sub: () => t('secFilesSub') },
   { key: 'updates', icon: 'refresh', color: '#26C6DA', title: () => t('updates'), sub: () => t('secUpdatesSub'), when: () => !!native.updates },
   { key: 'share', icon: 'share', color: '#EC407A', title: () => t('secShare'), sub: () => t('secShareSub'), when: () => !!native.share },
+  { key: 'guide', icon: 'bulb', color: '#FFCA28', title: () => t('secGuide'), sub: () => t('secGuideSub') },
   { key: 'about', icon: 'info', color: '#90A4AE', title: () => t('about'), sub: () => t('secAboutSub') },
 ];
 
@@ -1947,6 +2182,27 @@ function openSettings(key) {
 }
 
 const SECTION_BODY = {
+  // the tile opens the guide itself (not a section)
+  guide() { setTimeout(() => tour(0, true)); return [h('i', { class: 'spinner' }), null]; },
+  accounts() {
+    const cur = A.current(), l = A.list();
+    const out = [h('p', { class: 'hint', text: t('acctIntro') })];
+    out.push(h('div', { class: 'section devs', id: 'acctlist' }, l.map(a => h('div', { class: 'dev acct' + (a.slot === cur ? ' cur' : ''), 'data-slot': a.slot || 'main' },
+      acctPic(a), h('div', { class: 'mid' }, h('b', { dir: 'auto', text: a.slot === cur ? core.profile.name : a.name || '?' }), h('span', { text: a.slot === cur ? t('acctThis') : t('acctLocked') })),
+      a.slot === cur ? null : h('button', { class: 'btn primary', 'data-go': a.slot || 'main', onclick: () => switchAccount(a.slot) }, t('acctOpen'))))));
+    if (l.length < A.MAX_ACCOUNTS) out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide', id: 'acctadd', onclick: addAccount }, icon('plus'), t('acctAdd')), h('p', { class: 'hint', text: t('acctAddHint') })));
+    else out.push(h('p', { class: 'hint', text: t('acctFull', A.MAX_ACCOUNTS) }));
+    out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide', id: 'acctmove', onclick: () => settingsDialog('devices') }, icon('link'), t('acctMove')), h('p', { class: 'hint', text: t('acctMoveHint') })));
+    if (l.length > 1) out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'acctdel', onclick: async () => {
+      if (calls.call || gcalls.call || games.s) { toast(t('acctBusy'), 5000); return; }
+      if (!(await ask(t('acctDelAsk', core.profile.name), { ok: t('acctDel'), danger: true }))) return;
+      // a device of a person's account says goodbye to the others first; the account's other devices keep it
+      if (core.link.linked && !core.link.central) { await core.link.leave(); return; }
+      await core.wipe('account');
+    } }, icon('trash'), t('acctDel'))));
+    out.push(h('p', { class: 'hint' }, icon('shield'), t('acctPrivacy')));
+    return [out, null];
+  },
   devices() {
     const L = core.link, live = () => ui.setSec === 'devices';
     const out = [h('p', { class: 'hint', text: t('linkIntro') })];
@@ -2044,6 +2300,7 @@ const SECTION_BODY = {
     return [[
       h('div', { class: 'section' }, h('b', { text: t('callTone') }), list('call'), vib),
       h('div', { class: 'section' }, h('b', { text: t('msgTone') }), list('msg')),
+      voiceSection(),
       h('p', { class: 'hint' }, icon('music'), t('toneFree')),
     ]];
   },
@@ -2417,10 +2674,14 @@ window.__sharikAct = a => {
   return false;
 };
 
-// Android: the answer / decline buttons of the call notification
+// Android: the answer / decline buttons of the call notification; a computer: its small ringing window (also: silence)
 window.__sharikCall = action => {
   const c = calls && calls.call;
+  // from the notification of a call going on
+  if (c && action === 'hangup') { calls.hangup(); return true; }
+  if (c && action === 'mute') { calls.toggleMute(); return true; }
   if (!c || c.dir !== 'in' || c.step !== 'ringing') return false;
+  if (action === 'silence') { sounds.stop('call'); return true; }
   if (action === 'decline') calls.decline();
   else unlocked(() => calls.accept(action === 'acceptVideo'), true);
   return true;
@@ -2434,6 +2695,8 @@ function renderCall(c) {
   const ringNow = !!(c && c.dir === 'in' && c.step === 'ringing');
   if (ringNow && ringingFor !== c.cid) { ringingFor = c.cid; sounds.play('call'); }
   if (!ringNow && ringingFor) { ringingFor = null; sounds.stop('call'); }
+  // calling out: the caller hears the other side ring
+  sounds.ringback(!!(c && c.dir === 'out' && (c.step === 'calling' || c.step === 'ringing')));
   clearInterval(renderCall.timer);
   frontLight(!!(c && c.light && c.facing === 'user' && c.cam));
   if (!c) { clear(el); ui.pip = null; ui.callMin = false; if (gcalls && gcalls.call) renderGroupCall(gcalls._last); return; }
@@ -2540,14 +2803,61 @@ function frontLight(on) {
   if (on !== !!ui.frontLight) { ui.frontLight = on; if (native.screenLight) native.screenLight(on); }
 }
 
-/** A call made small (to play or chat meanwhile): a pill at the top; the sound goes on in a hidden element. */
+/**
+ * A call made small (to play or chat meanwhile): a pill at the top; the sound goes on in a hidden element. It is moved by
+ * its grip wherever it hides nothing, and folded to a small round button; both are kept on this device.
+ */
+const PILL = 'sharik.callPill';
+function pillPlace() { try { const o = JSON.parse(localStorage.getItem(PILL)) || {}; return { x: Number.isFinite(o.x) ? o.x : null, y: Number.isFinite(o.y) ? o.y : null, fold: o.fold === true }; } catch (e) { return { x: null, y: null, fold: false }; } }
+function pillKeep(o) { localStorage.setItem(PILL, JSON.stringify({ x: o.x === null ? null : Math.round(o.x * 1000) / 1000, y: o.y === null ? null : Math.round(o.y * 1000) / 1000, fold: !!o.fold })); }
+/** Put where it was left (as parts of the screen, so a turned phone keeps it in sight), always wholly on the screen. */
+function pillPut(pill) {
+  const o = pillPlace();
+  pill.classList.toggle('folded', o.fold);
+  if (o.x === null) { pill.classList.remove('placed'); pill.style.left = pill.style.top = ''; return; }
+  const r = pill.getBoundingClientRect();
+  pill.classList.add('placed');
+  pill.style.left = Math.max(4, Math.min(innerWidth - r.width - 4, o.x * innerWidth)) + 'px';
+  pill.style.top = Math.max(4, Math.min(innerHeight - r.height - 4, o.y * innerHeight)) + 'px';
+}
+function pillDrag(pill, grip) {
+  grip.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    e.preventDefault(); e.stopPropagation();
+    const r = pill.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, id = e.pointerId;
+    let moved = false;
+    try { grip.setPointerCapture(id); } catch (x) {}
+    const mv = ev => {
+      if (ev.pointerId !== id) return;
+      if (!moved && Math.abs(ev.clientX - e.clientX) + Math.abs(ev.clientY - e.clientY) < 6) return;
+      moved = true; pill.classList.add('placed', 'moving');
+      const w = pill.offsetWidth, hh = pill.offsetHeight;
+      pill.style.left = Math.max(4, Math.min(innerWidth - w - 4, ev.clientX - dx)) + 'px';
+      pill.style.top = Math.max(4, Math.min(innerHeight - hh - 4, ev.clientY - dy)) + 'px';
+    };
+    const up = ev => {
+      if (ev.pointerId !== id) return;
+      grip.removeEventListener('pointermove', mv); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
+      pill.classList.remove('moving');
+      if (moved) { const q = pill.getBoundingClientRect(); pillKeep({ ...pillPlace(), x: q.left / innerWidth, y: q.top / innerHeight }); grip.dataset.moved = String(Date.now()); }
+    };
+    grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+  });
+}
+window.addEventListener('resize', () => { const p = $('#callpill'); if (p) pillPut(p); });
 function callPill(el, name, c, hang, open) {
-  const pill = h('div', { class: 'callpill', id: 'callpill' },
+  const fold = on => { pillKeep({ ...pillPlace(), fold: on }); pillPut(pill); };
+  // folded: one small round button, moved by itself, opened again by a tap
+  const dot = h('button', { class: 'cpdot', id: 'cpdot', type: 'button', title: t('callUnfold'), 'aria-label': t('callUnfold'), onclick: () => { if (Date.now() - Number(dot.dataset.moved || 0) < 400) return; fold(false); } }, icon(c.video ? 'video' : 'phone'));
+  const grip = h('span', { class: 'cpgrip', id: 'cpgrip', title: t('callMove'), 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
+  const pill = h('div', { class: 'callpill', id: 'callpill' }, grip, dot,
     h('button', { class: 'cpopen', onclick: open, title: t('callOpen') }, icon(c.video ? 'video' : 'phone'), h('b', { dir: 'auto', text: name }), h('span', { id: 'callstatus', text: c.since ? duration((Date.now() - c.since) / 1000) : t('connecting') })),
     h('button', { class: 'iconbtn' + (c.muted ? ' off' : ''), title: c.muted ? t('unmute') : t('mute'), onclick: () => c.grp ? gcalls.toggleMute() : calls.toggleMute() }, icon(c.muted ? 'micOff' : 'mic')),
-    h('button', { class: 'iconbtn end', title: t('hangup'), onclick: hang }, icon('hangup')));
+    h('button', { class: 'iconbtn end', title: t('hangup'), onclick: hang }, icon('hangup')),
+    h('button', { class: 'iconbtn cpfold', id: 'cpfold', type: 'button', title: t('callFold'), 'aria-label': t('callFold'), onclick: () => fold(true) }, icon('minus')));
   if (!c.grp) pill.append(h('audio', { class: 'remote', autoplay: true }));
   clear(el).append(pill);
+  pillDrag(pill, grip); pillDrag(pill, dot); pillPut(pill);
   document.body.classList.add('callsmall');
   if (!c.grp) { const cur = calls.call; if (cur && cur.remote) attachRemote(cur.remote); }
   else for (const p of c.peers) { const a = h('audio', { autoplay: true }); a.srcObject = p.stream; pill.append(a); }

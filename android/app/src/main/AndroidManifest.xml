@@ -30,6 +30,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- during a call only: Android cuts the microphone of an app off the screen unless its service says it uses it -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- optional, asked by the user: the whole call screen comes up over other apps when a call rings -->
@@ -95,7 +97,7 @@
         <service
             android:name=".KeepAliveService"
             android:exported="false"
-            android:foregroundServiceType="specialUse|connectedDevice|location|mediaPlayback">
+            android:foregroundServiceType="specialUse|connectedDevice|location|mediaPlayback|microphone">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local-network family messenger: keeps the encrypted LAN connections open so messages and calls from family devices arrive." />

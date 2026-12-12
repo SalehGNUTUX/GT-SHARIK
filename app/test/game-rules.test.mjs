@@ -155,3 +155,22 @@ console.log(JSON.stringify(tally)); console.log(fails ? fails + " FAILED" : "ALL
   const t = P.move(s0, 0, { timeout: 1 });
   ok('pool clock: time is a foul, two shots to the other, balls untouched', t && t.turn === 1 && t.extra === 1 && t.last.foul === 'time' && JSON.stringify(t.b) === JSON.stringify(s0.b) && t.bih === 'kitchen');
 }
+
+// billiards, the last black (2.0): by default it wins in any pocket; "only the called pocket" is an option chosen before play
+{
+  const P = GAMES.pool, { W: TW, H: TH } = await import('../js/pool.js');
+  ok('pool any8: by the choice, and only then', P.options({ black: 'any' }).any8 === 1 && P.options({ black: 'call' }).any8 === undefined && P.options({}).any8 === undefined);
+  // only the 8 left for player 0 (solids down): the 8 a little off the top-left pocket, the cue ball straight behind it
+  const table = o => { const s = P.init(o, 0, 'b8'); return { ...s, brk: false, open: false, bih: null, grp: ['s', 't'], turn: 0,
+    b: s.b.map(b => b.n === 0 ? { ...b, x: 600, y: 600, in: false } : b.n === 8 ? { ...b, x: 300, y: 300, in: false } : b.n < 8 ? { ...b, in: true } : { ...b, x: TW - 200 + (b.n % 3) * 70, y: TH - 160 - Math.floor(b.n / 3) * 70, in: false }) }; };
+  const shot = { dx: -1000, dy: -1000, p: 45, sx: 0, sy: 0 };
+  const a = P.move(table({ black: 'any' }), 0, { ...shot, call: 5 });
+  ok('pool any8: the 8 in another pocket than the called one wins', a && a.over && a.winner === 0 && a.why === 'eight', a && JSON.stringify({ w: a.winner, why: a.why, p: a.last.pocketed }));
+  const b = P.move(table({ black: 'any' }), 0, shot);
+  ok('pool any8: no pocket needs calling', b && b.over && b.winner === 0);
+  const c = P.move(table({ black: 'call' }), 0, { ...shot, call: 5 });
+  ok('pool called pocket (chosen): in another one it loses', c && c.over && c.winner === 1 && c.why === 'eightwrong', c && JSON.stringify({ w: c.winner, why: c.why }));
+  ok('pool called pocket (chosen): a pocket must be called', P.move(table({ black: 'call' }), 0, shot) === null);
+  const d = P.move(table({ black: 'call' }), 0, { ...shot, call: 0 });
+  ok('pool called pocket (chosen): in that one it wins', d && d.over && d.winner === 0);
+}

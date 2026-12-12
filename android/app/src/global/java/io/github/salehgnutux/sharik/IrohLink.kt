@@ -43,7 +43,7 @@ class IrohLink(private val ctx: Context, private val net: LanNet) : IrohPort {
         private const val MAX_STREAMS = 32
     }
 
-    private val keyFile = File(ctx.filesDir, "iroh.key")     // the app's private folder
+    @Volatile private var keyFile = File(ctx.filesDir, "iroh.key")     // the app's private folder (one per account)
     private var scope: CoroutineScope? = null
     @Volatile private var ep: Endpoint? = null
     @Volatile private var myId: String? = null
@@ -84,6 +84,14 @@ class IrohLink(private val ctx: Context, private val net: LanNet) : IrohPort {
     }
 
     override fun id(): String? = myId
+
+    @Synchronized
+    override fun useKey(name: String): Boolean {
+        val f = File(ctx.filesDir, name)
+        if (f.path == keyFile.path) return false
+        stop(); keyFile = f
+        return true
+    }
 
     @Synchronized
     override fun renew(): String? {

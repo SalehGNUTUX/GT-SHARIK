@@ -6,6 +6,8 @@ import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
@@ -49,17 +51,55 @@ object Bio {
         KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply { init(b.build()) }.generateKey()
     }
 
+    /** The key that a real fingerprint frees: null with the reason given to done ("changed" or "no"). */
+    private fun cipher(fresh: Boolean, done: (String) -> Unit): Cipher? = try {
+        if (fresh) { forget(); make() }
+        val k = store().getKey(KEY, null) as? SecretKey
+        if (k == null) { done("changed"); null } else Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, k) }
+    } catch (e: KeyPermanentlyInvalidatedException) { forget(); done("changed"); null } catch (e: Exception) { done("no"); null }
+
+    fun stop() { open?.cancel(); open = null }
+
+    /**
+     * Waits for a finger on the sensor without covering the screen, so the pattern or the password can be given meanwhile.
+     * miss: a finger that is not one of the phone's. done once: "ok", "cancel", "changed", "lockout" (too many tries, for a
+     * while), or "prompt" where this phone lets only its own question read the finger (a sensor under the screen).
+     */
+    @Suppress("DEPRECATION")
+    fun listen(act: Activity, miss: () -> Unit, done: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < 28) return done("no")
+        when (state(act)) { "ok" -> {}; "none" -> { forget(); return done("changed") }; else -> return done("no") }
+        val f = act.getSystemService(android.hardware.fingerprint.FingerprintManager::class.java)
+        if (f == null || !f.isHardwareDetected || !f.hasEnrolledFingerprints()) return done("prompt")
+        var said = false
+        val say = { r: String -> if (!said) { said = true; open = null; done(r) } }
+        val c = cipher(false, say) ?: return
+        open?.cancel()
+        val sig = CancellationSignal(); open = sig
+        try {
+            f.authenticate(android.hardware.fingerprint.FingerprintManager.CryptoObject(c), sig, 0, object : android.hardware.fingerprint.FingerprintManager.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(r: android.hardware.fingerprint.FingerprintManager.AuthenticationResult?) {
+                    say(if (runCatching { r?.cryptoObject?.cipher?.doFinal(ByteArray(16)) != null }.getOrDefault(false)) "ok" else "no")
+                }
+                override fun onAuthenticationFailed() { miss() }
+                override fun onAuthenticationError(code: Int, msg: CharSequence?) {
+                    say(when (code) {
+                        android.hardware.fingerprint.FingerprintManager.FINGERPRINT_ERROR_LOCKOUT, android.hardware.fingerprint.FingerprintManager.FINGERPRINT_ERROR_LOCKOUT_PERMANENT -> "lockout"
+                        android.hardware.fingerprint.FingerprintManager.FINGERPRINT_ERROR_CANCELED, android.hardware.fingerprint.FingerprintManager.FINGERPRINT_ERROR_USER_CANCELED -> "cancel"
+                        else -> "prompt"
+                    })
+                }
+            }, Handler(Looper.getMainLooper()))
+        } catch (e: Exception) { say("prompt") }
+    }
+
     /** fresh: being turned on, with a new key. done once, with "ok", "cancel", "changed" or "no". On the main thread. */
     fun ask(act: Activity, fresh: Boolean, title: String, text: String, cancel: String, done: (String) -> Unit) {
         if (Build.VERSION.SDK_INT < 28) return done("no")
         when (state(act)) { "ok" -> {}; "none" -> { forget(); return done(if (fresh) "no" else "changed") }; else -> return done("no") }
         var said = false
         val say = { r: String -> if (!said) { said = true; open = null; done(r) } }
-        val cipher = try {
-            if (fresh) { forget(); make() }
-            val k = store().getKey(KEY, null) as? SecretKey ?: return say("changed")
-            Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, k) }
-        } catch (e: KeyPermanentlyInvalidatedException) { forget(); return say("changed") } catch (e: Exception) { return say("no") }
+        val cipher = cipher(fresh, say) ?: return
         open?.cancel()
         val sig = CancellationSignal(); open = sig
         val b = BiometricPrompt.Builder(act).setTitle(title).setSubtitle(text).setNegativeButton(cancel, act.mainExecutor) { _, _ -> say("cancel") }

@@ -218,6 +218,20 @@ async function onboard(d, nm) {
     await ev(A, () => { window.__bio = 'cancel'; window.__sharik.lockNow(); }); await sleep(300); await ev(A, () => { window.__bio = 'ok'; }); await A.page.click('#lockforgot'); await A.page.click('#lockkind-pw');
     await A.page.fill('#lockpw1', 'كلمة-8642'); await A.page.fill('#lockpw2', 'كلمة-8642'); await A.page.click('#locknewgo');
     check('or a password in its place', await waitFor(async () => !(await L()).locked) && await ev(A, () => window.__sharik.lock.rec.kind === 'pw') && await is('كلمة-8642') === 'ok');
+    // the sensor waited for in silence (2.0): no window over the pattern
+    await ev(A, async () => { await window.__sharik.lock.set('0147', 'pattern'); const n = window.__sharik.native; window.__asked = 0; window.__stopped = 0;
+      n.bio = { state: async () => 'ok', enable: async () => 'ok', ask: async () => { window.__asked++; return 'cancel'; }, forget() {}, listen: () => new Promise(r => { window.__fin = r; }), stop() { window.__stopped++; if (window.__fin) window.__fin('cancel'); }, onMiss(f) { window.__miss = f; } };
+      await window.__sharik.lock.option('bio', true); window.__sharik.lockNow(); }); await sleep(500);
+    const fpAt = () => ev(A, () => { const f = document.querySelector('#lockbio'), p = document.querySelector('#lockpw'); if (!f || !p) return null; const a = f.getBoundingClientRect(), b = p.getBoundingClientRect(); return { listen: f.classList.contains('listen'), tap: f.classList.contains('tap'), below: a.top >= b.bottom, low: a.bottom > innerHeight * 0.75, asked: window.__asked }; });
+    let q = await fpAt(); check('the sensor waits, no window over the pattern: the fingerprint blinks at the bottom', !!q && q.listen && q.below && q.low && q.asked === 0, JSON.stringify(q));
+    await A.page.screenshot({ path: path.join(OUT, 'lock-fp.png') });
+    await ev(A, () => window.__miss()); check('a strange finger: said, the pattern still there', await ev(A, () => document.querySelector('#lockbio').classList.contains('miss') && !!document.querySelector('#lockmsg').textContent && !!document.querySelector('#lockpw')));
+    await draw('#lockpw', '0147'); check('the pattern opens meanwhile, and the sensor is let go', await waitFor(async () => !(await L()).locked) && await ev(A, () => window.__stopped >= 1));
+    await ev(A, () => window.__sharik.lockNow()); await sleep(400); await ev(A, () => window.__fin('ok'));
+    check('or the finger opens it, with no tap', await waitFor(async () => !(await L()).locked));
+    await ev(A, () => window.__sharik.lockNow()); await sleep(400); await ev(A, () => window.__fin('prompt')); await sleep(300);
+    q = await fpAt(); check('a phone that reads the finger only in its own window: not opened unasked, a tap opens it', !!q && q.tap && q.asked === 0, JSON.stringify(q));
+    await A.page.click('#lockbio'); check('…once tapped', await waitFor(() => ev(A, () => window.__asked === 1)));
     await ev(A, async () => { await window.__sharik.lock.set('0147', 'pattern'); window.__sharik.native.bio = null; window.__sharik.lock.option('after', 5); window.__sharik.lockNow(); });
     for (let i = 0; i < 5; i++) { await draw('#lockpw', '0367'); await waitFor(async () => (await L()).n === i + 1); await sleep(700); }
     check('five wrong ones: it must wait, the pad does not take a drawing', (await ev(A, () => window.__sharik.lock.wait())) > 30 && await A.page.isVisible('#lockpw.off') && await is('0147') === 'wait');

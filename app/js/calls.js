@@ -7,6 +7,7 @@
 // or a computer without a camera) without a new negotiation; a camera that is off sends nothing, and the other
 // side shows the picture of the person instead.
 import { randomId } from './crypto.js';
+import { micStream } from './voice.js';
 import { relayAudio, canOpus } from './relay-audio.js';
 import { relayVideo, canVideoRelay } from './relay-video.js';
 
@@ -15,7 +16,6 @@ const RING_TIMEOUT = 45000;
 // Sharik about once a minute (android Wake.kt); the call waits that long, then rings as soon as the device is back.
 const WAKE_WAIT = 95000;
 const CID_RE = /^[0-9a-f]{24}$/;
-const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 const CAM = facing => ({ width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: facing });
 
 /** Links on which a call's voice goes through the channel instead of WebRTC. */
@@ -53,8 +53,8 @@ export class Calls {
   /** Microphone and, if wanted, camera; whatever is missing is simply left out. */
   async _media(c, video) {
     c.local = new MediaStream();
-    try { (await navigator.mediaDevices.getUserMedia({ audio: AUDIO })).getAudioTracks().forEach(t => c.local.addTrack(t)); c.mic = true; }
-    catch (e) { c.mic = false; this.emit('notice', 'no-mic'); }
+    try { (await micStream()).getAudioTracks().forEach(t => c.local.addTrack(t)); c.mic = true; }
+    catch (e) { c.mic = false; this.emit('notice', e.name === 'NoRealMic' ? 'no-mic-real' : 'no-mic'); }
     c.cam = false;
     if (video) {
       try { (await navigator.mediaDevices.getUserMedia({ video: CAM(c.facing) })).getVideoTracks().forEach(t => c.local.addTrack(t)); c.cam = true; }

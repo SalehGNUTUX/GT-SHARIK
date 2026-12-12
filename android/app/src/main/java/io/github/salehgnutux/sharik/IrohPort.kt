@@ -17,4 +17,6 @@ interface IrohPort {
     fun allow(keys: List<String>, openUntil: Long)
     /** Calls a key; answers the LanNet id of the new stream. */
     fun connect(peer: String): Int
+    /** The file of the key, one per account on this device; answers whether it changed (then it is off). */
+    fun useKey(name: String): Boolean
 }

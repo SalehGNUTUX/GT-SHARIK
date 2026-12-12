@@ -47,12 +47,18 @@ object Stay {
         .put("silent", silent != null).put("bt", BtNet.status(c))
 
     /** The service's types for what is in use now (Android 10+). */
+    /** a call is on (Engine.callAudio): the service also says it uses the microphone */
+    @Volatile var inCall = false
+
     fun typesFor(c: Context): Int {
         if (Build.VERSION.SDK_INT < 29) return 0
         var t = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         if (Build.VERSION.SDK_INT >= 34) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         if (useLocation(c)) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         if (silent != null) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        // a call: the microphone keeps working with the app off the screen (Android 11+), and only then
+        if (inCall && Build.VERSION.SDK_INT >= 30 && c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         return t
     }
 

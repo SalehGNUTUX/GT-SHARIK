@@ -1,5 +1,7 @@
 // Local storage in IndexedDB. Everything stays on this device; keys are non-extractable CryptoKeys.
-const DB = 'sharik';
+// One database per account on this device (accounts.js): the open one, chosen when the app starts.
+import { dbName } from './accounts.js';
+const DB = dbName();
 let dbp = null;
 
 function db() {
