@@ -37,6 +37,8 @@ node app/test/game-ai.test.mjs      # مستويات اللاعب الآلي (ط
 | `test/channel.js` | المجموعات بالدعوة (القبول والرفض والإلغاء، ورفض المجموعة المفروضة)، والقنوات: إخفاء المتابعين، والنشر للإدارة وحدها، وعدّ التفاعلات، والكتم، وإلغاء المتابعة، والمشرف |
 | `test/overlay.js` | الشبكة الافتراضية (الشاملة) |
 | `test/iroh.js` | الإنترنت بالمفتاح (الشاملة) |
+| `test/qrlink.js` | جهاز بلا كاميرا: لا زر مسح، يعرض رمزه ويمسحه المركزي، والسر الخاطئ والرمز المرفوض لا يُقبلان، ونسخ المفتاح |
+| `test/irlink.js` | جهاز مرتبط وجهة اتصال لم يلتقيا قط يتصلان مباشرة عبر الإنترنت، والربط برمز QR (والبرهان الخاطئ يُرفض)، وزر تنقية الصوت في المكالمة |
 
 ```bash
 cd desktop
@@ -58,6 +60,8 @@ node test/e2e.js "$PWD" /tmp/shots
 cd desktop
 unshare -rn sh test/overlay-net.sh node test/overlay.js "$PWD" /tmp/shots
 unshare -rn sh test/overlay-net.sh node test/iroh.js    "$PWD" /tmp/shots
+unshare -rn sh test/overlay-net.sh node test/irlink.js  "$PWD" /tmp/shots
+unshare -rn sh test/overlay-net.sh node test/qrlink.js  "$PWD" /tmp/shots
 ```
 
 **في `iroh.js`** يضبط الاختبار `SHARIK_IROH_TEST`، فيعمل iroh بلا وسيط ولا بحث عن العناوين. تجد النسخ عناوين بعضها في مجلد مؤقت. يتحقق الاختبار من:

@@ -4,7 +4,22 @@
 const MIC = 'sharik.dev.mic', CLEAN = 'sharik.dev.voiceClean';
 export const CLEAN_LEVELS = ['off', 'std', 'strong'];
 export const voiceClean = () => { const v = localStorage.getItem(CLEAN); return CLEAN_LEVELS.includes(v) ? v : 'strong'; };      // on unless turned off
-export const setVoiceClean = v => { if (CLEAN_LEVELS.includes(v)) localStorage.setItem(CLEAN, v); };
+export const setVoiceClean = v => { if (CLEAN_LEVELS.includes(v)) { localStorage.setItem(CLEAN, v); if (v !== 'off') localStorage.setItem(CLEAN + 'On', v); } };
+/** The call screen's switch (2.1.1): off, or back to the level last chosen (strong at first). */
+export const toggleVoiceClean = () => { const on = voiceClean() === 'off'; const back = localStorage.getItem(CLEAN + 'On'); setVoiceClean(on ? (CLEAN_LEVELS.includes(back) && back !== 'off' ? back : 'strong') : 'off'); return on; };
+
+/** Opens the microphone again with the cleaning now chosen and gives the new track to swap(track), in a live call.
+ *  The old one is closed first (many phones cannot open the microphone twice). → the new track, or null. */
+export async function reopenMic(local, swap) {
+  const old = local.getAudioTracks()[0];
+  const was = old ? old.enabled : true;
+  if (old) { old.stop(); local.removeTrack(old); }
+  let tr = null;
+  try { tr = (await micStream()).getAudioTracks()[0] || null; } catch (e) { tr = null; }
+  if (tr) { tr.enabled = was; local.addTrack(tr); }
+  await swap(tr);
+  return tr;
+}
 export const micId = () => localStorage.getItem(MIC) || '';
 export const setMic = id => { if (id) localStorage.setItem(MIC, String(id).slice(0, 200)); else localStorage.removeItem(MIC); };
 

@@ -7,7 +7,7 @@
 // Offers, answers and network candidates travel inside the encrypted, authenticated channel of core.js, like the
 // two-person calls, so nobody can step into the middle.
 import { randomId } from './crypto.js';
-import { micStream } from './voice.js';
+import { micStream, toggleVoiceClean, reopenMic } from './voice.js';
 
 const CID_RE = /^[0-9a-f]{24}$/, GRP_RE = /^g:[0-9a-f]{24}$/;
 const MAX = 8, RING = 45000, ALONE = 90000;
@@ -73,6 +73,20 @@ export class GroupCalls {
     this._end();
   }
 
+  /** The voice cleaning on or off during the call (2.1.1): the microphone is opened again, sent to everyone. */
+  async toggleClean() {
+    const c = this.call;
+    if (!c || !c.local || c.busyClean) return;
+    toggleVoiceClean();
+    c.busyClean = true; this._state();
+    try {
+      await reopenMic(c.local, async tr => {
+        if (this.call !== c) { if (tr) tr.stop(); return; }
+        for (const p of c.peers.values()) if (p.aTx) await p.aTx.sender.replaceTrack(tr).catch(() => {});
+      });
+    } finally { c.busyClean = false; }
+    if (this.call === c) { this.emit('local', c.local); this._state(); }
+  }
   toggleMute() { const c = this.call; if (!c || !c.local) return; c.muted = !c.muted; c.local.getAudioTracks().forEach(t => { t.enabled = !c.muted; }); this._state(); }
   toggleSpeaker() { const c = this.call; if (!c) return; c.speaker = !c.speaker; this._state(); }
 

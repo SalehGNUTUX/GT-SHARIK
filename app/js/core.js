@@ -220,6 +220,8 @@ export class Core {
     const cur = c.acc ? await this.link.verify(c.acc) : null;
     if (cur && cur.a !== v.a) return false;
     c.acc = acc; c.accDevs = v.list.devs.map(d => ({ id: d.id, k: d.k })); c.accV = v.list.v;
+    // keys of devices no longer on the list are forgotten
+    for (const f of ['irs', 'irv']) if (c[f]) { const o = Object.fromEntries(Object.entries(c[f]).filter(([id]) => c.accDevs.some(d => d.id === id))); if (Object.keys(o).length) c[f] = o; else delete c[f]; }
     await S.contacts.put(c);
     this._reindex();
     for (const conn of [...this.conns.values()]) if (conn.peerId === c.id && !c.accDevs.some(d => d.id === conn.dev)) conn.channel.close();
@@ -273,13 +275,14 @@ export class Core {
     if (this.connecting.has(dev)) return;
     if ((this.lastTry.get('old|' + dev) || 0) > Date.now()) return;          // an older version that does not know this linked device
     const near = this.nearby.get(dev)?.port;
-    const first = dev === c.id, ir = (c.irs && c.irs[dev]) || (first ? c.ir : null);
+    const first = dev === c.id, ir = (c.irs && c.irs[dev]) || (first ? c.ir : null), irv = c.irv && c.irv[dev];
     // away from home: through the virtual network, if both are on one, or the internet by key (the one
     // tried longest ago first); a link over Bluetooth or the internet is replaced by a better one when it answers
     if (!near) {
       const ways = [];
       if (first && this.overlay && c.vpn && (!on || rank(on) < 2)) ways.push(['vpn|' + dev, VPN_EVERY, () => this.connect(dev, c.vpn, c.vport || PORT, false)]);
       if (this.iroh && ir && (!on || rank(on) < 1)) ways.push(['ir|' + dev, IR_EVERY, () => this.connect(dev, 'ir:' + ir, 0, false)]);
+      if (this.iroh && irv && irv !== ir && (!on || rank(on) < 1)) ways.push(['irv|' + dev, IR_EVERY, () => this.connect(dev, 'ir:' + irv, 0, false)]);
       const now = Date.now(), due = ways.filter(([k, every]) => now - (this.lastTry.get(k) || 0) >= (this.devId < dev ? every : 2 * every))
         .sort((a, b) => (this.lastTry.get(a[0]) || 0) - (this.lastTry.get(b[0]) || 0));
       if (due.length) { this.lastTry.set(due[0][0], now); due[0][2]().catch(() => {}); }
@@ -362,7 +365,7 @@ export class Core {
       if (!peerId && ID_RE.test(res.peer.id) && res.peer.id !== this.devId) peerId = res.peer.id;
       if (res.peer.id !== peerId) { sock.close(); throw new Error('wrong device'); }
       if (isVpn(host)) { const c = this.contacts.get(peerId); if (c && c.vport !== port) { c.vport = port; S.contacts.put(c); } else if (!c) this.addrPort = port; }
-      if (!res.needsCode && pair !== 'link') { this._register(res, sock, this.devId); return 'connected'; }
+      if (!res.needsCode && pair !== 'link' && pair !== 'offer') { this._register(res, sock, this.devId); return 'connected'; }
       if (!pair) {
         sock.close();
         if (this.link.isMine(peerId)) return 'needs-pair';
@@ -372,7 +375,7 @@ export class Core {
         if (c && !c.needsRepair && peerId === c.id) { c.needsRepair = true; await S.contacts.put(c); this.emit('contacts'); }
         return 'needs-pair';
       }
-      return await this._pairAsInitiator(res, sock, pair === 'link');
+      return await this._pairAsInitiator(res, sock, pair === 'link' || pair === 'offer' ? pair : false);
     } finally { this.connecting.delete(key); }
   }
 
@@ -415,9 +418,14 @@ export class Core {
     const n = this.native.net;
     if (!this.iroh || !n.irohAllow) return;
     const keys = [];
-    for (const c of this.contacts.values()) if (c.via !== 'group') { if (c.ir) keys.push(c.ir); for (const k of Object.values(c.irs || {})) keys.push(k); }
+    for (const c of this.contacts.values()) if (c.via !== 'group') {
+      if (c.ir) keys.push(c.ir);
+      // their other devices: only those still on their signed list (a device taken off it is not let in any more)
+      const on = id => !c.accDevs || c.accDevs.some(d => d.id === id);
+      for (const [id, k] of [...Object.entries(c.irs || {}), ...Object.entries(c.irv || {})]) if (on(id)) keys.push(k);
+    }
     keys.push(...this.link.irohKeys());
-    n.irohAllow([...new Set(keys)], Math.max(this.addrOpenUntil, this.link.openUntil())).catch(() => {});
+    n.irohAllow([...new Set(keys)], Math.max(this.addrOpenUntil, this.link.doorUntil())).catch(() => {});
   }
 
   /** The internet by key on or off (global edition): answers this device's key, or null when off. */
@@ -471,7 +479,7 @@ export class Core {
     try { res = await respond(sock, this.me, this.trust()); } catch (e) { sock.close(); return; }
     if (!res.needsCode) { this._register(res, sock, res.peer.id); return; }
     // a stranger through a virtual network: only while this device's owner lets someone add it by address
-    if ((isVpn(remote) && !this.overlay) || (isIr(remote) && !this.iroh) || ((isVpn(remote) || isIr(remote)) && !(this.addrOpenUntil > Date.now() || this.link.openUntil()))) { sock.close(); return; }
+    if ((isVpn(remote) && !this.overlay) || (isIr(remote) && !this.iroh) || ((isVpn(remote) || isIr(remote)) && !(this.addrOpenUntil > Date.now() || this.link.doorUntil()))) { sock.close(); return; }
     this._pairAsResponder(res, sock, remote);
   }
 
@@ -506,6 +514,7 @@ export class Core {
     // app: this version, so the other side offers only what both know (1.2 did not send it)
     // ir: this device's key on the internet (when on), so a contact added at home reaches it from afar too
     this._send(conn, { t: 'hi', name: this.profile.name, pv: this.profile.pv, app: String(this.info.version || ''), port: this.port, inv: 1, ...(this.iroh && this.isDirect(peerId) ? { ir: this.iroh } : {}) });
+    this._tellDevKeys(conn);
     if (!first) return;
     this._syncGroups(peerId);
     this.flushOutbox(peerId);
@@ -652,19 +661,27 @@ export class Core {
   // Both devices show the same 6-digit code; each user confirms that it matches. Someone in the middle
   // could only get matching codes by luck (one in a million), so a match proves the two are talking directly.
 
-  _pairState(p) { this.emit('pair', p ? { role: p.role, peer: p.peer, code: p.code, step: p.step, error: p.error, link: !!p.link } : null); }
+  _pairState(p) { this.emit('pair', p ? { role: p.role, peer: p.peer, code: p.code, step: p.step, error: p.error, link: !!p.link, qr: !!p.qr, offer: !!p.offer, central: !!p.asCentral } : null); }
 
-  async _pairAsInitiator(res, sock, link) {
+  /** mode: false (adding a contact), 'link' (this new device asks the central one), 'offer' (the central one calls a new
+   *  device whose code it scanned, 2.1.1). */
+  async _pairAsInitiator(res, sock, mode) {
     if (this.pairing) { sock.close(); throw new Error('busy'); }
-    const p = this.pairing = { role: 'out', peer: res.peer, spki: res.peerSpki, code: res.code, channel: res.channel, sock, step: 'wait', started: Date.now(), mine: false, theirs: false, link: !!link };
+    const link = !!mode, offer = mode === 'offer';
+    const p = this.pairing = { role: 'out', peer: res.peer, spki: res.peerSpki, code: res.code, channel: res.channel, sock, step: 'wait', started: Date.now(), mine: false, theirs: false, link, offer, asCentral: offer };
     this._pairState(p);
-    res.channel.send({ t: 'pair-req', ...(link ? { link: true } : {}) });
+    // linking by the QR code: the proof that this device saw the code, for the very device it names (see link.js)
+    const qr = offer ? await this.link.qrAdmitProof(res) : link ? await this.link.qrProof(res) : null;
+    if (offer && !qr) { this._endPair(p, 'failed'); return 'failed'; }
+    res.channel.send({ t: 'pair-req', ...(link ? { link: true } : {}), ...(offer ? { offer: true } : {}), ...(qr ? { qr } : {}) });
     let first;
     try { first = await res.channel.nextJson(30000); } catch (e) { this._endPair(p, 'failed'); return 'failed'; }
     if (first.t !== 'pair-shown') { this._endPair(p, first.t === 'pair-busy' ? 'busy' : 'cancelled'); return 'refused'; }
     p.step = 'compare';
-    this._pairState(p);
     this._pairListen(p);
+    // the other side took the proof: this side called exactly the device the code named, so there is nothing to compare
+    if (qr && first.qr === true) { this.link.qrJoin = null; this.link.qrAdmit = null; p.qr = true; await this.confirmPairing(true); return 'pairing'; }
+    this._pairState(p);
     return 'pairing';
   }
 
@@ -674,12 +691,21 @@ export class Core {
     try { req = await res.channel.nextJson(15000); } catch (e) { sock.close(); return; }
     if (req.t !== 'pair-req') { sock.close(); return; }
     // a device asking to be linked to this person: only while linking is open here (the central device)
-    const link = req.link === true;
-    if (this.pairing || (f && f.until > Date.now()) || !this.profile || (link && !(this.link.central && this.link.openUntil())) || (!link && (isVpn(host) || isIr(host)) && !(this.addrOpenUntil > Date.now()))) {
+    const link = req.link === true, offer = link && req.offer === true;     // offer: a central device that scanned this new one's code (2.1.1)
+    if (this.pairing || (f && f.until > Date.now()) || !this.profile || (link && !offer && !(this.link.central && this.link.openUntil())) || (offer && !this.link.offerOpen()) || (!link && (isVpn(host) || isIr(host)) && !(this.addrOpenUntil > Date.now()))) {
       res.channel.send({ t: 'pair-busy' }); await res.channel.flush().catch(() => {}); sock.close(); return;
     }
-    const p = this.pairing = { role: 'in', peer: res.peer, spki: res.peerSpki, code: res.code, channel: res.channel, sock, host, step: 'compare', started: Date.now(), mine: false, theirs: false, link };
-    res.channel.send({ t: 'pair-shown' });
+    // the QR code: a request that proves it saw this screen's code needs only a yes to the name; a wrong proof is refused
+    let qr = false;
+    if (offer || (link && req.qr !== undefined)) {
+      qr = offer ? await this.link.qrOfferCheck(res, req.qr) : await this.link.qrCheck(res, req.qr);
+      if (!qr) {
+        const g = this.pairFails.get(host) || { n: 0, until: 0 }; g.n++; if (g.n >= 3) g.until = Date.now() + Math.min(30, 2 ** (g.n - 3)) * 60000; this.pairFails.set(host, g);
+        res.channel.send({ t: 'pair-busy' }); await res.channel.flush().catch(() => {}); sock.close(); return;
+      }
+    }
+    const p = this.pairing = { role: 'in', peer: res.peer, spki: res.peerSpki, code: res.code, channel: res.channel, sock, host, step: 'compare', started: Date.now(), mine: false, theirs: false, link, qr, offer, asCentral: link && !offer };
+    res.channel.send({ t: 'pair-shown', ...(qr ? { qr: true } : {}) });
     this._pairState(p);
     this._pairListen(p);
     this.native.attention && this.native.attention('شارك', res.peer.name);
@@ -699,7 +725,7 @@ export class Core {
   async confirmPairing(ok) {
     const p = this.pairing;
     if (!p || p.step !== 'compare') return;
-    if (!ok) { p.channel.send({ t: 'pair-no' }); this._endPair(p, 'cancelled', true); return; }
+    if (!ok) { if (p.offer && p.role === 'in') this.link.closeOffer(); p.channel.send({ t: 'pair-no' }); this._endPair(p, 'cancelled', true); return; }     // a refused code is not offered again
     p.mine = true;
     p.channel.send({ t: 'pair-ok', name: this.profile.name, avatar: this.profile.avatar, pv: this.profile.pv, ...(p.link ? { dn: this.link._me().n } : {}) });
     p.step = 'wait-other';
@@ -1008,7 +1034,7 @@ export class Core {
     // a new one: only if I said yes to its invitation (a device before 2.1 still adds straight away, as it always did)
     // (or back in it after being removed: asked again too)
     const putsMeIn = gm.members.some(x => x && x.id === this.myId);
-    if ((!prev || (prev.removed && putsMeIn)) && putsMeIn) { const inv = this.invites[gm.id]; if (!(inv && inv.ok) && (gm.kind === 'channel' || (prev && prev.kind === 'channel') || this._canInvite(from))) return; }
+    if ((!prev || (prev.removed && putsMeIn)) && putsMeIn) { const inv = this.invites[gm.id]; if (!(inv && inv.ok) && (gm.kind === 'channel' || (prev && prev.kind === 'channel') || this._canInvite(from) || !this._connsOf(from).length)) return; }     // no live link to say it is an older version: refused too
     const v = Number(gm.v) || 1;
     if (prev && prev.v >= v) return;
     const list = x => Array.isArray(x) ? x.filter(id => ID_RE.test(id)).slice(0, CHANNEL_MAX) : [];
@@ -1415,19 +1441,36 @@ export class Core {
 
   // ------------------------------------------------------------------ incoming
 
-  /** A contact's key on the internet, as it said over our encrypted link (only for contacts added with the code). */
-  _learnKey(c, key, dev) {
+  /** A contact's key on the internet, as it said over our encrypted link (only for contacts added with the code).
+   *  relayed (2.1.1): said by another device of the same person, for one of its devices this one may never have met
+   *  (a phone linked while abroad). Kept apart (irv), so a stale relayed key never replaces what a device said itself:
+   *  both are let in and tried; the device's own word wins and clears the relayed one. */
+  _learnKey(c, key, dev, relayed = false) {
     if (!c || c.via === 'group' || !(key === '' || IR_RE.test(key))) return;
     const k = key || null;
-    if (dev && dev !== c.id) {          // another device of theirs
-      const irs = { ...(c.irs || {}) };
-      if ((irs[dev] || null) === k) return;
-      if (k) irs[dev] = k; else delete irs[dev];
-      c.irs = irs; S.contacts.put(c); this._irohAllow(); this.link.pushContact(c);
-      return;
+    dev = dev || c.id;
+    const own = dev === c.id ? (c.ir || null) : ((c.irs || {})[dev] || null);
+    const irv = { ...(c.irv || {}) };
+    if (relayed) {
+      if (k && k !== own) irv[dev] = k; else delete irv[dev];
+    } else {
+      delete irv[dev];
+      if (dev !== c.id) { const irs = { ...(c.irs || {}) }; if (k) irs[dev] = k; else delete irs[dev]; c.irs = irs; } else c.ir = k;
     }
-    if ((c.ir || null) === k) return;
-    c.ir = k; S.contacts.put(c); this._irohAllow();
+    const before = JSON.stringify([own, c.irv || {}]), after = JSON.stringify([dev === c.id ? (c.ir || null) : ((c.irs || {})[dev] || null), irv]);
+    if (before === after) return;
+    if (Object.keys(irv).length) c.irv = irv; else delete c.irv;
+    S.contacts.put(c); this._irohAllow(); this.link.pushContact(c);
+  }
+
+  /** Tells contacts added with the code the keys on the internet of this person's other devices (2.1.1), so a device
+   *  linked while a contact is far away reaches them, and they reach it, without ever meeting at home. Only devices on
+   *  the current signed list; the receiver takes it only for a device its checked copy of that list has. */
+  _tellDevKeys(only) {
+    if (!this.link.acct) return;
+    const keys = Object.entries(this.link.devs).filter(([id, d]) => id !== this.devId && this.link.isMine(id) && d && IR_RE.test(d.ir || ''));
+    if (!keys.length) return;
+    for (const conn of only ? [only] : this.conns.values()) if (this.isDirect(conn.peerId)) for (const [dev, d] of keys) this._send(conn, { t: 'ir-dev', dev, key: d.ir });
   }
 
   async _onMessage(conn, m) {
@@ -1449,6 +1492,9 @@ export class Core {
         return;
       case 'ir':      // its key on the internet changed, or it turned that off ('')
         if (typeof m.key === 'string') this._learnKey(c, m.key, conn.dev);
+        return;
+      case 'ir-dev':  // the key of another device of the same person (2.1.1): only one its signed list proves
+        if (c && typeof m.key === 'string' && ID_RE.test(m.dev || '') && m.dev !== conn.dev && c.accDevs && c.accDevs.some(d => d.id === m.dev)) this._learnKey(c, m.key, m.dev, true);
         return;
       case 'prof-req':
         this._send(conn, { t: 'prof', name: this.profile.name, avatar: this.profile.avatar, pv: this.profile.pv });

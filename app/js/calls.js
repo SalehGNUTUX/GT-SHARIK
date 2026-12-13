@@ -7,7 +7,7 @@
 // or a computer without a camera) without a new negotiation; a camera that is off sends nothing, and the other
 // side shows the picture of the person instead.
 import { randomId } from './crypto.js';
-import { micStream } from './voice.js';
+import { micStream, toggleVoiceClean, reopenMic } from './voice.js';
 import { relayAudio, canOpus } from './relay-audio.js';
 import { relayVideo, canVideoRelay } from './relay-video.js';
 
@@ -116,6 +116,23 @@ export class Calls {
   hangup() { const c = this.call; if (!c) return; if (c.step !== 'waking') this.core.sendTo(c.peer, { t: 'call-end', cid: c.cid }); this._finish(c.connected ? 'done' : (c.dir === 'out' ? 'cancelled' : 'declined')); }
 
   toggleMute() { const c = this.call; if (!c || !c.local) return; c.muted = !c.muted; c.local.getAudioTracks().forEach(t => { t.enabled = !c.muted; }); if (c.rx) c.rx.mute(c.muted); this._state(); }
+
+  /** The voice cleaning on or off during the call (2.1.1): the microphone is opened again with the new choice. */
+  async toggleClean() {
+    const c = this.call;
+    if (!c || !c.local || c.busyClean) return;
+    toggleVoiceClean();
+    c.busyClean = true; this._state();
+    try {
+      await reopenMic(c.local, async tr => {
+        if (this.call !== c) { if (tr) tr.stop(); return; }
+        c.mic = !!tr;
+        if (c.aTx) await c.aTx.sender.replaceTrack(tr).catch(() => {});
+        if (c.rx && c.rx.setTrack) c.rx.setTrack(tr);
+      });
+    } finally { c.busyClean = false; }
+    if (this.call === c) { this.emit('local', c.local); this._state(); }
+  }
 
   /** The call over Bluetooth: voice through the encrypted channel (relay-audio.js); live at once on both sides. */
   _relay(c) {

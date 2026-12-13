@@ -30,7 +30,7 @@ const CHUNK = 256 * 1024;
 // the interface's own choices that travel to a new device (nothing about this device itself)
 const SETTINGS = /^sharik\.(lang|theme|vibrate|gameSound|poolTips|aiLevel|localMode|autoUpdate|emoji\.recent|look\..+|opt\..+|tone\..+)$/;
 // what of a contact the person's devices share (where it was last seen, its Bluetooth pairing… stay on each device)
-const C_FIELDS = ['spki', 'name', 'nick', 'avatar', 'pv', 'via', 'introducedBy', 'added', 'acc', 'accDevs', 'accV', 'ir', 'irs', 'vpn', 'vport', 'keyChanged'];
+const C_FIELDS = ['spki', 'name', 'nick', 'avatar', 'pv', 'via', 'introducedBy', 'added', 'acc', 'accDevs', 'accV', 'ir', 'irs', 'irv', 'vpn', 'vport', 'keyChanged'];
 const D_ACCT = C.enc.encode('gt-sharik account v1\n'), D_LIST = C.enc.encode('gt-sharik devices v1\n');
 
 const now = () => Date.now();
@@ -56,6 +56,9 @@ export class Link {
     this.blobsIn = new Map();  // message id → { parts, got } (a photo or voice message coming from an own device)
     this.blobWait = new Set();
     this.joining = null;       // { conn, got, total } while this device takes in the account it joins
+    this.qrJoin = null;        // { id, secret, at }: the code this new device scanned (2.1.1)
+    this.offer = null;         // { secret, until }: the code this new device shows, for a central one to scan (2.1.1)
+    this.qrAdmit = null;       // { id, secret, at }: the new device's code the central one scanned (2.1.1)
     this.lastTry = new Map();
   }
 
@@ -88,6 +91,8 @@ export class Link {
   hello() { const a = this.acct; return a ? { p: a.p, pk: a.pk, a: a.a, as: a.as, l: a.l, ls: a.ls } : null; }
   /** Until when a new device may be linked (0: not now). */
   openUntil() { return this.open && this.open.until > now() ? this.open.until : 0; }
+  /** Until when a stranger may reach this device to link: the central one waiting, or a new one showing its code (2.1.1). */
+  doorUntil() { return Math.max(this.openUntil(), this.offerOpen() ? this.offer.until : 0); }
 
   _me() {
     const info = this.core.info || {};
@@ -145,7 +150,7 @@ export class Link {
     }
     if (!this.central) throw new Error('not central');
     if (this.acct.list.devs.length >= MAX_DEVICES) throw new Error('full');
-    this.open = { until: now() + LINK_OPEN, history };
+    this.open = { until: now() + LINK_OPEN, history, qr: C.b64url(C.random(16)) };
     this.core._irohAllow();
     this.core.emit('link', { open: this.open.until });
     return this.open.until;
@@ -165,7 +170,8 @@ export class Link {
 
   /** Both devices confirmed the code: the central one adds the new device and sends it everything; the new one waits. */
   async paired(p) {
-    if (p.role === 'in') return this._admit(p);
+    if (p.asCentral) return this._admit(p);
+    this.offer = null;
     // the new device: the account and the chats arrive on this link
     const conn = this._attach(p.channel, p.sock, p.peer.id, true);
     this.joining = { conn, got: 0, total: 0, central: p.peer.id };
@@ -198,6 +204,101 @@ export class Link {
   }
 
   // ------------------------------------------------------------------ a new device joining
+
+  // ------------------------------------------------------------------ the QR code (2.1.1)
+  // While linking is open, the central device shows a QR code: its device id, a one-time secret of 16 random bytes and,
+  // when on, its key on the internet. The new device scans it and calls exactly that device (the id is checked in the
+  // handshake, so no one else can answer), then proves it saw the screen: an HMAC with the secret over bytes only the two
+  // ends of this encrypted link know (no one in the middle can reuse it). The six digits are not compared then; the
+  // central device's owner still says yes to the name shown. The secret is new each time linking opens and dies with it.
+
+  /** The text in the central device's QR code while linking is open, or null. */
+  qrText() {
+    const o = this.open;
+    if (!o || !o.qr || o.until <= now() || !this.central) return null;
+    return `GTSHARIK1:L:${this.core.devId}:${o.qr}:${this.core.iroh || ''}`;
+  }
+  /** A scanned text: { kind, id, secret, key } when it is a linking code, null otherwise.
+   *  kind 'L': shown by the central device (the new one scans it); 'J': shown by a new device (the central one scans it). */
+  static parseQr(text) {
+    const m = /^GTSHARIK1:([LJ]):([0-9a-f]{32}):([A-Za-z0-9_-]{22}):([0-9a-f]{64})?$/.exec(String(text || '').trim());
+    return m ? { kind: m[1], id: m[2], secret: m[3], key: m[4] || null } : null;
+  }
+
+  // ---- the other way round (2.1.1): a new device without a camera shows its own code, the central one scans it.
+  // Same rules: the central device calls exactly the device the code names and proves it saw the code over this link;
+  // the new device then only asks its owner to say yes to the account's name. The secret lives ten minutes, once.
+
+  /** A new device that can be linked: no account, no contacts, no groups. */
+  fresh() { return !this.acct && !this.core.contacts.size && !this.core.groups.size; }
+  offerOpen() { const o = this.offer; return !!o && o.until > now() && this.fresh(); }
+  /** The new device: opens its code for ten minutes → the text to show. */
+  openOffer() {
+    if (!this.fresh()) throw new Error('not empty');
+    this.offer = { secret: C.b64url(C.random(16)), until: now() + LINK_OPEN };
+    this.core._irohAllow();
+    return this.offerText();
+  }
+  offerText() { return this.offerOpen() ? `GTSHARIK1:J:${this.core.devId}:${this.offer.secret}:${this.core.iroh || ''}` : null; }
+  closeOffer() { this.offer = null; this.core._irohAllow(); }
+  /** The central device, linking open: calls the new device whose code it scanned. */
+  async admitQr(text) {
+    const q = Link.parseQr(text);
+    if (!q || q.kind !== 'J' || q.id === this.core.devId) throw new Error('bad code');
+    if (!this.central || !this.openUntil()) throw new Error('not open');
+    if (this.acct.list.devs.length >= MAX_DEVICES) throw new Error('full');
+    if (this.acct.list.devs.some(d => d.id === q.id)) throw new Error('linked');
+    this.qrAdmit = { id: q.id, secret: q.secret, at: now() };
+    const far = !!(q.key && this.core.iroh);
+    for (let i = 0; i < (far ? 4 : 12) && !this.core.nearby.get(q.id); i++) await new Promise(r => setTimeout(r, 500));
+    const near = this.core.nearby.get(q.id);
+    if (near && near.port) return this.core.connect(q.id, near.host, near.port, 'offer');
+    if (q.key && this.core.iroh && q.key !== this.core.iroh) return this.core.connect(q.id, 'ir:' + q.key, 0, 'offer');
+    throw new Error(q.key ? 'internet off' : 'not near');
+  }
+  /** The central device's proof, for the new device it scanned. */
+  async qrAdmitProof(res) {
+    const j = this.qrAdmit;
+    if (!j || j.id !== res.peer.id || now() - j.at > LINK_OPEN || !res.bind) return null;
+    return C.b64(await C.hmac(C.unb64url(j.secret), C.enc.encode('gt-sharik qr-j v1\n' + this.core.devId + '\n'), res.bind));
+  }
+  /** The new device: does this proof come from someone who scanned the code shown here now? */
+  async qrOfferCheck(res, proof) {
+    if (!this.offerOpen() || typeof proof !== 'string' || proof.length > 100 || !res.bind) return false;
+    const want = await C.hmac(C.unb64url(this.offer.secret), C.enc.encode('gt-sharik qr-j v1\n' + res.peer.id + '\n'), res.bind);
+    let got; try { got = C.unb64(proof); } catch (e) { return false; }
+    return C.equal(got, want);
+  }
+  /** The new device: links to the device in the scanned code, at home if it is seen there, else by its key. */
+  async joinQr(text) {
+    const q = Link.parseQr(text);
+    if (!q || q.kind !== 'L') throw new Error('bad code');
+    if (this.acct) throw new Error('linked');
+    if (this.core.contacts.size || this.core.groups.size) throw new Error('not empty');
+    if (q.id === this.core.devId) throw new Error('bad code');
+    this.qrJoin = { id: q.id, secret: q.secret, at: now() };
+    // at home: the discovery may need a moment to show it
+    const far = !!(q.key && this.core.iroh);           // the home network first (faster); the internet after a short look
+    for (let i = 0; i < (far ? 4 : 12) && !this.core.nearby.get(q.id); i++) await new Promise(r => setTimeout(r, 500));
+    const near = this.core.nearby.get(q.id);
+    if (near && near.port) return this.core.connect(q.id, near.host, near.port, 'link');
+    if (q.key && this.core.iroh && q.key !== this.core.iroh) return this.core.connect(q.id, 'ir:' + q.key, 0, 'link');
+    throw new Error(q.key ? 'internet off' : 'not near');
+  }
+  /** The proof the new device sends in its request (only to the device the code named). */
+  async qrProof(res) {
+    const j = this.qrJoin;
+    if (!j || j.id !== res.peer.id || now() - j.at > LINK_OPEN || !res.bind) return null;
+    return C.b64(await C.hmac(C.unb64url(j.secret), C.enc.encode('gt-sharik qr v1\n' + this.core.devId + '\n'), res.bind));
+  }
+  /** The central device: does this proof come from someone who saw the code shown now? */
+  async qrCheck(res, proof) {
+    const o = this.open;
+    if (!o || !o.qr || o.until <= now() || typeof proof !== 'string' || proof.length > 100 || !res.bind) return false;
+    const want = await C.hmac(C.unb64url(o.qr), C.enc.encode('gt-sharik qr v1\n' + res.peer.id + '\n'), res.bind);
+    let got; try { got = C.unb64(proof); } catch (e) { return false; }
+    return C.equal(got, want);
+  }
 
   /** Links this device to the person on another one (it must be new: no contacts, no groups). target: { id, host, port } or { key }. */
   async join(target) {
@@ -275,7 +376,7 @@ export class Link {
     switch (m.t) {
       case 'self-hi':
         if (m.acc) await this.onList(m.acc);
-        if (typeof m.ir === 'string' && (m.ir === '' || IR_RE.test(m.ir)) && (this.devs[conn.dev] || {}).ir !== m.ir) { this.devs[conn.dev] = { ir: m.ir }; await S.kv.set('linkDevs', this.devs); this.core._irohAllow(); }
+        if (typeof m.ir === 'string' && (m.ir === '' || IR_RE.test(m.ir)) && (this.devs[conn.dev] || {}).ir !== m.ir) { this.devs[conn.dev] = { ir: m.ir }; await S.kv.set('linkDevs', this.devs); this.core._irohAllow(); this.core._tellDevKeys(); }
         return;
       case 'self-state':
         for (const c of Array.isArray(m.contacts) ? m.contacts.slice(0, 5000) : []) await this._contactIn(c);
@@ -457,7 +558,7 @@ export class Link {
     for (const k of C_FIELDS) if (x[k] !== undefined && k !== 'acc' && k !== 'accDevs' && k !== 'accV') c[k] = x[k];
     c.name = String(c.name || '?').slice(0, 40); c.via = c.via === 'group' ? 'group' : 'code';
     if (c.ir && !IR_RE.test(c.ir)) delete c.ir;
-    if (c.irs) c.irs = Object.fromEntries(Object.entries(c.irs).filter(([k, v]) => ID_RE.test(k) && IR_RE.test(v)));
+    for (const f of ['irs', 'irv']) if (c[f]) c[f] = typeof c[f] === 'object' ? Object.fromEntries(Object.entries(c[f]).filter(([k, v]) => ID_RE.test(k) && IR_RE.test(v)).slice(0, 8)) : {};
     // the contact's own devices: only what its signed list proves
     if (x.acc) { const v = await this.verify(x.acc); if (v && v.p === c.id && v.pk === c.spki && (!c.accV || v.list.v >= c.accV)) { c.acc = x.acc; c.accDevs = v.list.devs.map(d => ({ id: d.id, k: d.k })); c.accV = v.list.v; } }
     c.added ||= now();
@@ -497,6 +598,7 @@ export class Link {
     if (!acc) return;
     for (const conn of this.core.conns.values()) this.core._send(conn, { t: 'acct', acc });
     for (const conn of this.mine.values()) this._send(conn, { t: 'acct', acc });
+    this.core._tellDevKeys();       // after the list, so contacts already know the devices the keys are for
   }
 
   /** A list from an own device (or in its handshake): taken if newer. Left out of it, this device forgets the account. */

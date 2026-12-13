@@ -80,6 +80,9 @@ async function codeFrom(shared, th) {
   return String((v >> 1n) % 1000000n).padStart(6, '0');
 }
 
+/** 32 bytes only these two ends of this very link know (the linking QR code proves itself over them, see link.js). */
+const bindFrom = (shared, th) => C.hkdf(shared, th, 'gt-sharik bind v1', 32);
+
 function checkInfo(i) {
   if (!i || typeof i.id !== 'string' || !/^[0-9a-f]{32}$/.test(i.id)) throw new ProtocolError('bad info');
   return { id: i.id, name: String(i.name || '').slice(0, 40), type: i.type === 'phone' ? 'phone' : 'desktop', acc: checkAcc(i.acc) };
@@ -129,7 +132,7 @@ export async function initiate(sock, me, trust, opts = {}) {
   const th = await C.sha256(hello, replyF, keyF);
   const keys = await C.hkdf(shared, th, 'gt-sharik keys v1', 64);
   const channel = new Channel(sock, await C.aesKey(keys.slice(0, 32)), await C.aesKey(keys.slice(32)));
-  return { channel, peer, peerSpki, needsCode: !(iKnow && body.knows === true), code: await codeFrom(shared, th) };
+  return { channel, peer, peerSpki, needsCode: !(iKnow && body.knows === true), code: await codeFrom(shared, th), bind: await bindFrom(shared, th) };
 }
 
 /** Responder side. */
@@ -162,7 +165,7 @@ export async function respond(sock, me, trust) {
   const th = await C.sha256(helloF, replyF, keyF);
   const keys = await C.hkdf(shared, th, 'gt-sharik keys v1', 64);
   const channel = new Channel(sock, await C.aesKey(keys.slice(32)), await C.aesKey(keys.slice(0, 32)));
-  return { channel, peer, peerSpki, needsCode: !(iKnow && kb.knows === true), code: await codeFrom(shared, th) };
+  return { channel, peer, peerSpki, needsCode: !(iKnow && kb.knows === true), code: await codeFrom(shared, th), bind: await bindFrom(shared, th) };
 }
 
 /**

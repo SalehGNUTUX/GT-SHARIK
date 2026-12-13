@@ -20,6 +20,9 @@ export function equal(a, b) {
   return d === 0;
 }
 
+export async function hmac(key, ...parts) { const k = await subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); return new Uint8Array(await subtle.sign('HMAC', k, concat(...parts))); }
+export const b64url = u8 => b64(u8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export const unb64url = s => unb64(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4));
 export async function sha256(...parts) { return new Uint8Array(await subtle.digest('SHA-256', concat(...parts))); }
 
 /** The long-term identity: ECDSA P-256, private key never extractable. */

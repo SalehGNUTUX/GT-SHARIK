@@ -6,6 +6,7 @@ import { Games } from './games.js';
 import { initGameUi } from './game-ui.js';
 import * as S from './store.js';
 import * as A from './accounts.js';
+import { Link } from './link.js';
 import { emojiPanel, onlyEmojis, bigEmojis } from './emoji.js';
 import { Walls, WALLS } from './walls.js';
 import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, shareText, SITE, REPO } from './i18n.js';
@@ -99,7 +100,7 @@ async function boot() {
   gcalls = new GroupCalls(core);
   games = new Games(core);
   gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall: () => !!((calls && calls.call) || (gcalls && gcalls.call)) });
-  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui };
+  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
   wire();
@@ -113,6 +114,7 @@ async function boot() {
   document.addEventListener('pointerdown', e => { if (ui.emoOpen && ui.emoClose && !e.target.closest('.emowrap, #emobtn, #emoin')) ui.emoClose(); }, true);
   document.addEventListener('dragstart', () => { ui.innerDrag = true; }); document.addEventListener('dragend', () => { ui.innerDrag = false; });
   ui.net = new NetState(native, { mayProbe: () => !!native.updates && localStorage.getItem('sharik.autoUpdate') !== '0', onChange: async () => { try { ui.irohOn = !!(native.net.iroh && (await native.net.iroh()).on); } catch (e) { ui.irohOn = false; } paintNet(); } });
+  refreshCams(); if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => refreshCams());
   if (!core.profile) onboarding(); else { render(); if (!localStorage.getItem(TOUR)) localStorage.setItem(TOUR, 'old'); }   // already in use: the guide stays in the settings
   if (native.shareIn) { native.shareIn.onArrive(() => takeShare()); takeShare(); }
   setTimeout(() => autoCheck(), 8000);
@@ -1937,7 +1939,7 @@ function pairDialog(p) {
   }
   if (p.step === 'done' && p.link) {           // linking a device of mine: the rest follows in onLink
     closeDialog();
-    if (p.role === 'in') toast(t('linkAdded', p.peer.name || '?')); else linkJoining(0, 0);
+    if (p.central) toast(t('linkAdded', p.peer.name || '?')); else linkJoining(0, 0);
     return;
   }
   if (p.step === 'done') {
@@ -1947,6 +1949,12 @@ function pairDialog(p) {
   const name = p.peer.name || '?';
   let body, foot = null;
   if (p.step === 'wait') body = [h('div', { class: 'spinner big' }), h('p', { class: 'center', text: t('pairWait') })];
+  else if (p.step === 'compare' && p.qr && p.role === 'in') {        // the QR code (2.1.1): a yes to the name, no digits
+    // the central device was scanned: link this new device? / this new device was scanned: join that account? (2.1.1)
+    body = [h('div', { class: 'center qrask' }, icon(p.peer.type === 'phone' ? 'smartphone' : 'computer')), h('p', { class: 'center' }, h('b', { id: 'qrask', text: p.offer ? t('qrJoinAsk', name) : t('qrAsk', name) })), h('p', { class: 'hint' }, icon('shield'), p.offer ? t('qrJoinWhy') : t('qrAskWhy'))];
+    foot = [h('button', { class: 'btn danger', id: 'pairno', onclick: () => core.confirmPairing(false) }, icon('close'), t('qrRefuse')),
+      h('button', { class: 'btn gold', id: 'pairok', onclick: () => core.confirmPairing(true) }, icon('link'), p.offer ? t('qrJoinIt') : t('qrLinkIt'))];
+  } else if (p.step === 'wait-other' && p.qr) body = [h('div', { class: 'spinner big' }), h('p', { class: 'center', id: 'qrwait', text: t('qrWaitOk') })];
   else if (p.step === 'compare') {
     body = [h('p', { class: 'center' }, h('b', { text: p.role === 'in' ? t('pairIncoming', name) : name })),
       h('div', { class: 'code', id: 'paircode', text: p.code.slice(0, 3) + ' ' + p.code.slice(3) }),
@@ -2007,7 +2015,7 @@ function linkJoinDialog() {
   const go = async (fn, label) => {
     pairDialog({ role: 'out', peer: { name: label }, step: 'wait', link: true });
     try { const r = await fn(); if (r === 'refused') { closeDialog(); toast(t('linkNotOpen'), 7000); } }
-    catch (e) { closeDialog(); toast(e.message === 'busy' ? t('pairBusy') : t('linkFailed'), 7000); }
+    catch (e) { closeDialog(); toast({ busy: t('pairBusy'), 'bad code': t('qrBad'), 'not near': t('qrNotNear'), 'internet off': t('qrNeedNet') }[e.message] || t('linkFailed'), 9000); }
   };
   const near = [...core.nearby.values()].sort((a, b) => a.name.localeCompare(b.name));
   for (const p of near) list.append(h('div', { class: 'dev' },
@@ -2023,7 +2031,91 @@ function linkJoinDialog() {
       go(() => core.link.join({ key: k }), k.slice(0, 8) + '…');
     } }, icon('link'), t('linkThis'))));
   } else if (core.info.edition === 'global') byKey = h('p', { class: 'hint', text: t('linkKeyHint') });
-  dialog('linkjoin2', t('linkJoin'), [h('p', { class: 'hint', text: t('linkJoinText') }), h('b', { text: t('linkNearby') }), list, byKey], null, () => settingsDialog('devices'));
+  // the QR code first, the simplest way (2.1.1): scanning, only when this device has a camera; showing this device's own
+  // code for a phone to scan, always (a computer without a camera); then the list and the key, with the six digits
+  const scan = ui.hasCam ? h('div', { class: 'section' }, h('button', { class: 'btn wide primary', id: 'linkscan', onclick: () => qrScanDialog('L', text => go(() => core.link.joinQr(text), '…'), linkJoinDialog) }, icon('qr'), t('linkScan')), h('p', { class: 'hint', text: t('linkScanHint') })) : null;
+  const show = h('div', { class: 'section' }, h('button', { class: 'btn wide' + (ui.hasCam ? '' : ' primary'), id: 'linkshow', onclick: () => offerDialog() }, icon('qr'), t('linkShowMine')), h('p', { class: 'hint', text: t('linkShowMineHint') }));
+  dialog('linkjoin2', t('linkJoin'), [scan, show, h('p', { class: 'hint', text: t('linkOther') }), h('b', { text: t('linkNearby') }), list, byKey], null, () => settingsDialog('devices'));
+}
+
+/** Whether this device has a camera (asked of the system without opening it); kept up to date when one is plugged in. */
+async function refreshCams() {
+  try { ui.hasCam = (await navigator.mediaDevices.enumerateDevices()).some(d => d.kind === 'videoinput'); } catch (e) { ui.hasCam = false; }
+  return ui.hasCam;
+}
+
+/** A new device shows its own code (2.1.1): the central device scans it. Closed with the dialog. */
+async function offerDialog() {
+  let text;
+  try { text = core.link.openOffer(); } catch (e) { toast(t('linkJoinNotFresh'), 7000); return; }
+  const box = h('div', { class: 'qrbox', id: 'joinqr' });
+  const left = h('b', { id: 'joinleft' });
+  dialog('linkoffer', t('linkShowMine'), [box, h('p', { class: 'center', text: t('linkShowMineHow') }), h('p', { class: 'center' }, left), h('p', { class: 'hint' }, icon('shield'), t('linkQrPrivate'))], null, () => { core.link.closeOffer(); linkJoinDialog(); });
+  box.append(await qrSvg(text));
+  const tick = () => { if (!document.body.contains(left)) return; const o = core.link.offerOpen() ? core.link.offer.until : 0; if (!o) { if (ui.dialog === 'linkoffer') { closeDialog(); linkJoinDialog(); } return; } left.textContent = duration(o - Date.now()); setTimeout(tick, 1000); };
+  tick();
+}
+
+/** The key to give the new device when there is no camera and it is far: copied, or sent with another app (phones). */
+function keyShareButtons() {
+  if (!core.iroh) return null;
+  const txt = t('linkKeyShareText', core.iroh);
+  const phone = native.platform === 'phone' && native.share && native.share.text;
+  return h('div', { class: 'keyshare' },
+    h('button', { class: 'btn', id: 'linkkeycopy', type: 'button', onclick: () => navigator.clipboard.writeText(core.iroh).then(() => toast(t('copied')), () => toast(t('shareFailed'))) }, icon('copy'), t('linkKeyCopy')),
+    phone ? h('button', { class: 'btn', id: 'linkkeyshare', type: 'button', onclick: () => native.share.text(txt).catch(() => toast(t('shareFailed'))) }, icon('share'), t('linkKeyShare')) : null);
+}
+
+/** A QR code drawn as SVG (DOM calls only), dark on white whatever the theme, so every camera reads it. */
+async function qrSvg(text) {
+  const { default: qrcode } = await import('../vendor/qrcode.js');
+  const q = qrcode(0, 'M'); q.addData(text, 'Byte'); q.make();
+  const n = q.getModuleCount(), NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `-4 -4 ${n + 8} ${n + 8}`); svg.setAttribute('shape-rendering', 'crispEdges'); svg.setAttribute('role', 'img');
+  const bg = document.createElementNS(NS, 'rect'); bg.setAttribute('x', -4); bg.setAttribute('y', -4); bg.setAttribute('width', n + 8); bg.setAttribute('height', n + 8); bg.setAttribute('fill', '#fff');
+  let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+  const path = document.createElementNS(NS, 'path'); path.setAttribute('d', d); path.setAttribute('fill', '#000');
+  svg.append(bg, path);
+  return svg;
+}
+
+/** The camera reads a linking code; found(text) once one is seen. The camera closes with the dialog. */
+async function qrScanDialog(kind, found, back) {
+  const video = h('video', { id: 'qrvideo', autoplay: true, playsinline: true, muted: true });
+  const say = h('p', { class: 'center', id: 'qrsay', text: t('qrScanHelp') });
+  let stream = null, done = false, timer = null;
+  const stop = () => { done = true; clearTimeout(timer); if (stream) stream.getTracks().forEach(x => x.stop()); stream = null; };
+  dialog('qrscan', t('qrScanTitle'), [h('div', { class: 'qrview' }, video, h('i', { class: 'qrframe' })), say], null, () => { stop(); back(); });
+  new MutationObserver((_, o) => { if (!document.body.contains(video)) { stop(); o.disconnect(); } }).observe(document.querySelector('#modals'), { childList: true, subtree: true });
+  let jsQR;
+  try {
+    [{ default: jsQR }, stream] = await Promise.all([import('../vendor/jsqr.js'), navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })]);
+  } catch (e) { stop(); closeDialog(); toast(t('qrNoCam'), 7000); back(); return; }
+  if (done || !document.body.contains(video)) { stop(); return; }
+  video.srcObject = stream;
+  const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+  const look = () => {
+    if (done) return;
+    if (video.videoWidth) {
+      const k = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+      cv.width = Math.round(video.videoWidth * k); cv.height = Math.round(video.videoHeight * k);
+      cx.drawImage(video, 0, 0, cv.width, cv.height);
+      const r = jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: 'attemptBoth' });
+      if (r && r.data) {
+        const q = Link.parseQr(r.data);
+        if (q && q.kind === kind) { stop(); found(r.data); return; }
+        say.textContent = t('qrBad');
+      }
+    }
+    timer = setTimeout(look, 200);
+  };
+  look();
+}
+/** The central device scanned a new device's code: it calls it; the new device's owner says yes there. */
+async function admitByQr(text) {
+  pairDialog({ role: 'out', peer: { name: '…' }, step: 'wait', link: true });
+  try { const r = await core.link.admitQr(text); if (r === 'refused' || r === 'failed') { closeDialog(); toast(t('linkFailed'), 7000); settingsDialog('devices'); } }
+  catch (e) { closeDialog(); toast({ busy: t('pairBusy'), 'bad code': t('qrBad'), 'not near': t('qrNotNear'), 'internet off': t('qrNeedNet'), full: t('linkFull') }[e.message] || t('linkFailed'), 9000); settingsDialog('devices'); }
 }
 function takeOverDialog() {
   const pw = h('input', { type: 'password', id: 'takepw', maxlength: 200, autocomplete: 'current-password' });
@@ -2309,8 +2401,11 @@ const SECTION_BODY = {
       const left = h('b', { id: 'linkleft' });
       const tick = first => { if ((!first && !live()) || !L.openUntil()) return; left.textContent = duration(L.openUntil() - Date.now()); setTimeout(tick, 1000); };
       tick(true);
-      out.push(h('div', { class: 'section notice', id: 'linkopen' }, h('p', { text: t('linkWaiting') }), left,
-        core.iroh ? h('div', { class: 'fp irkey', dir: 'ltr', text: core.iroh.match(/.{1,8}/g).join(' ') }) : null,
+      const qrBox = h('div', { class: 'qrbox', id: 'linkqr', 'aria-label': t('linkScan') });
+      const qt = L.qrText(); if (qt) qrSvg(qt).then(s => qrBox.append(s)).catch(() => qrBox.remove());
+      out.push(h('div', { class: 'section notice', id: 'linkopen' }, qt ? qrBox : null, qt ? h('p', { class: 'center', text: t('linkQrShow') }) : null, qt ? h('p', { class: 'hint' }, icon('shield'), t('linkQrPrivate')) : null, h('p', { text: t('linkWaiting') }), left,
+        core.iroh ? h('div', { class: 'fp irkey', dir: 'ltr', text: core.iroh.match(/.{1,8}/g).join(' ') }) : null, keyShareButtons(),
+        ui.hasCam ? h('button', { class: 'btn wide', id: 'linkscannew', onclick: () => qrScanDialog('J', text => admitByQr(text), () => settingsDialog('devices')) }, icon('qr'), t('linkScanNew')) : null,
         h('button', { class: 'btn', onclick: () => { L.closeLinking(); settingsDialog('devices'); } }, icon('close'), t('cancel'))));
     } else if (!L.linked || (L.central && L.devices().length < 4)) out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide primary', id: 'linknew', onclick: () => linkOpenDialog() }, icon('link'), t('linkNew'))));
     else if (L.central) out.push(h('p', { class: 'hint', text: t('linkFull') }));
@@ -2780,6 +2875,14 @@ window.__sharikCall = action => {
 };
 
 let ringingFor = null;
+/** The voice cleaning switch on the call screens (2.1.1): lit while it cleans (the level chosen in Settings → Sounds). */
+function cleanBtn(btn, toggle, id, busy) {
+  const on = voiceClean() !== 'off';
+  const b = btn(on ? 'on' : '', 'clean', on ? t('cleanOn') : t('cleanOff'), toggle, id);
+  const el = b.querySelector('button'); el.setAttribute('aria-pressed', String(on)); if (busy) el.disabled = true;
+  return b;
+}
+
 function renderCall(c) {
   const el = $('#call');
   document.body.classList.remove('callsmall');
@@ -2830,6 +2933,7 @@ function renderCall(c) {
     } else ctl.append(btn('ok', 'phone', t('accept'), () => unlocked(() => calls.accept(true), true), 'callaccept'));
   } else {
     ctl.append(btn(c.muted ? 'off' : '', c.muted ? 'micOff' : 'mic', c.muted ? t('unmute') : t('mute'), () => calls.toggleMute(), 'callmute'));
+    ctl.append(cleanBtn(btn, () => calls.toggleClean(), 'callclean', c.busyClean));
     if (c.video) ctl.append(btn(c.cam ? '' : 'off', c.cam ? 'video' : 'camOff', c.cam ? t('camOff') : t('camOn'), () => calls.toggleCam(), 'callcam'));
     if (c.video && c.canSwitch) ctl.append(btn('', 'camSwitch', t('switchCam'), () => calls.switchCam(), 'callswitch'));
     if (c.video && c.cam) ctl.append(btn(c.light ? 'on' : '', 'bulb', c.light ? t('lightOff') : t('lightOn'), () => calls.toggleLight(), 'calllight'));
@@ -2989,7 +3093,8 @@ function renderGroupCall(c) {
     const grid = h('div', { class: 'gcgrid n' + Math.min(tiles.length, 9) }, tiles);
     screen.append(h('div', { class: 'who small' }, h('b', { dir: 'auto', text: gname }), h('span', { id: 'callstatus', text: c.peers.length ? '' : t('gcallWaiting') })), grid);
     ctl.append(btn(c.muted ? 'off' : '', c.muted ? 'micOff' : 'mic', c.muted ? t('unmute') : t('mute'), () => gcalls.toggleMute(), 'gcallmute'),
-      btn(c.cam ? '' : 'off', c.cam ? 'video' : 'camOff', c.cam ? t('camOff') : t('camOn'), () => gcalls.toggleCam(), 'gcallcam'));
+      btn(c.cam ? '' : 'off', c.cam ? 'video' : 'camOff', c.cam ? t('camOff') : t('camOn'), () => gcalls.toggleCam(), 'gcallcam'),
+      cleanBtn(btn, () => gcalls.toggleClean(), 'gcallclean', c.busyClean));
     if (c.cam) ctl.append(btn('', 'camSwitch', t('switchCam'), () => gcalls.switchCam(), 'gcallswitch'), btn(c.light ? 'on' : '', 'bulb', c.light ? t('lightOff') : t('lightOn'), () => gcalls.toggleLight(), 'gcalllight'));
     if (native.callAudio) ctl.append(btn(c.speaker ? 'on' : '', c.speaker ? 'speaker' : 'earpiece', c.speaker ? t('speakerOn') : t('speakerOff'), () => gcalls.toggleSpeaker(), 'gcallspeaker'));
     ctl.append(btn('', 'gamepad', t('callPlay'), () => unlocked(() => playInCall(c.grp, () => renderGroupCall(gcalls._last))), 'gcallplay'),

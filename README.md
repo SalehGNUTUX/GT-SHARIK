@@ -49,8 +49,8 @@
 
 | المنصة | الحالة |
 |---|---|
-| لينكس (deb / rpm / AppImage) | **2.1.0 مستقر** (المحلية والشاملة) — [التنزيل](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
-| أندرويد 8+ | **2.1.0 مستقر** (المحلية والشاملة) — ملف APK من [صفحة الإصدار](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
+| لينكس (deb / rpm / AppImage) | **2.1.1 مستقر** (المحلية والشاملة) — [التنزيل](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
+| أندرويد 8+ | **2.1.1 مستقر** (المحلية والشاملة) — ملف APK من [صفحة الإصدار](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
 | أداة المتصفح [web/](https://salehgnutux.github.io/GT-SHARIK/web/) | متاحة — **لمشاركة الملفات فقط** بين شبكتين عبر الإنترنت، منفصلة عن التطبيق |
 
 ## البنية / Layout
@@ -93,4 +93,4 @@ node ../app/test/game-ai.test.mjs          # مستويات اللاعب الآ�
 
 ## الترخيص / License
 
-البرنامج (تطبيقا الحاسوب وأندرويد): GNU GPL v3 ([LICENSE](LICENSE)). الموقع ونسخة الويب: GNU AGPL v3 ([web/LICENSE](web/LICENSE)، [site/LICENSE](site/LICENSE)). © 2026 GNUTUX ([SalehGNUTUX](https://github.com/SalehGNUTUX)). الأيقونات: [Font Awesome Free](https://fontawesome.com) (CC BY 4.0). تصميم طاولة البلياردو مستوحى من [Classic-Pool-Game](https://github.com/henshmi/Classic-Pool-Game) (MIT)، أما فيزياؤها وقوانينها ورسمها فكُتبت من جديد للمشروع.
+البرنامج (تطبيقا الحاسوب وأندرويد): GNU GPL v3 ([LICENSE](LICENSE)). الموقع ونسخة الويب: GNU AGPL v3 ([web/LICENSE](web/LICENSE)، [site/LICENSE](site/LICENSE)). © 2026 GNUTUX ([SalehGNUTUX](https://github.com/SalehGNUTUX)). الأيقونات: [Font Awesome Free](https://fontawesome.com) (CC BY 4.0). رموز QR: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) و[jsQR](https://github.com/cozmo/jsQR) (Apache-2.0)، داخل التطبيق ودون إنترنت. تصميم طاولة البلياردو مستوحى من [Classic-Pool-Game](https://github.com/henshmi/Classic-Pool-Game) (MIT)، أما فيزياؤها وقوانينها ورسمها فكُتبت من جديد للمشروع.

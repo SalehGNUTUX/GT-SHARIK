@@ -17,6 +17,13 @@ export function relayAudio(track, send, peerOpus = true) {
 
   // ---- out: microphone → pieces
   let src = null, proc = null;
+  // a new microphone track in the same call (the cleaning switched on or off): the same piece maker goes on
+  const setTrack = t => {
+    if (!proc || stopped) return;
+    try { src && src.disconnect(); } catch (e) {}
+    src = t ? ac.createMediaStreamSource(new MediaStream([t])) : null;
+    if (src) src.connect(proc);
+  };
   if (track) {
     src = ac.createMediaStreamSource(new MediaStream([track]));
     proc = ac.createScriptProcessor(2048, 1, 1);
@@ -81,6 +88,7 @@ export function relayAudio(track, send, peerOpus = true) {
       }
     },
     mute(on) { muted = !!on; },
+    setTrack,
     resume() { if (ac.state === 'suspended') ac.resume().catch(() => {}); },
     stop() {
       stopped = true;
