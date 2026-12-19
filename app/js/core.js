@@ -32,6 +32,7 @@ function cleanRe(re) {
 // reactions: an emoji per person on a message. One not yet confirmed by everyone is sent again when they are back
 const REACT_KINDS = ['text', 'image', 'voice', 'file'], REACT_KEEP = 14 * 86400000, REACT_MAX = 500;
 // a text of one's own may be changed for a day after it was sent; the change is sent again until each one has it
+const GONE_MAX = 2000;                       // deletions remembered, for the person's other devices
 export const EDIT_FOR = 86400000; const EDIT_MAX_LEN = 8000;
 /** A message's reactions, checked field by field: { person: { e: an emoji, or '' once taken back, at } } */
 export function cleanRx(rx) {
@@ -90,6 +91,7 @@ export class Core {
     this.inFiles = new Map();      // `${peer}|${fid}` → incoming file state
     this.sending = new Map();      // `${peer}|${fid}` → {acked, cancelled, wake}
     this.lastTry = new Map();
+    this.gone = {};                // contacts and groups deleted: id → when (see removeContact)
     this.taking = new Set();       // messages being taken in right now
     this.lastPost = new Map();     // `${gid}|${member}` → when their last message arrived (the "slow" limit)
     this.overlay = false;          // virtual networks on (global edition, the person's choice)
@@ -125,12 +127,14 @@ export class Core {
     await this.link.init();
     for (const c of await S.contacts.all()) this.contacts.set(c.id, c);
     for (const g of await S.groups.all()) this.groups.set(g.id, g);
+    this.gone = (await S.kv.get('gone')) || {};                // what was deleted, and when (see removeContact)
     this._reindex();
     this.rxOut = (await S.kv.get('rxOut')) || {};
     this.edOut = (await S.kv.get('edOut')) || {};
     this.invites = (await S.kv.get('invites')) || {};          // groups and channels I was invited to, not yet answered (2.1)
     this.quiet = new Set(((await S.kv.get('quiet')) || []).filter(x => typeof x === 'string'));   // chats without notifications (this device)
     this.topped = ((await S.kv.get('pins')) || []).filter(x => typeof x === 'string');      // chats kept on top, in this order (this device only)
+    await this._finishDeletes();
     // anything that was "on the way" when the app closed goes back to the queue (what another own device holds: its business)
     const here = m => !m.holder || m.holder === this.devId;
     for (const m of await S.messages.byState('sending')) if (here(m)) { m.state = 'pending'; await this._put(m); }
@@ -158,6 +162,7 @@ export class Core {
 
   /** Keeps a message and hands it to the person's other devices. */
   async _put(m) {
+    if (this._isGone(m.chat)) return;                          // late, for a chat deleted meanwhile
     m.mt = Math.max(Date.now(), (m.mt || 0) + 1); m.lt = Date.now();
     if (m.file && !m.file.inApp && !m.holder) m.holder = this.devId;          // a file on this device's disk: only this one has it
     await S.messages.put(m);
@@ -173,6 +178,8 @@ export class Core {
     if (m) this.link.push(m);
     return m;
   }
+  /** Writes a contact that is still one (something slow may end after it was removed). */
+  async _keep(c) { if (this.contacts.has(c.id)) await S.contacts.put(c); }
   async _putGroup(g) { await S.groups.put(g); this.link.pushGroup(g); }
 
   // ------------------------------------------------------------------ people and their devices
@@ -227,7 +234,7 @@ export class Core {
     c.acc = acc; c.accDevs = v.list.devs.map(d => ({ id: d.id, k: d.k })); c.accV = v.list.v;
     // keys of devices no longer on the list are forgotten
     for (const f of ['irs', 'irv']) if (c[f]) { const o = Object.fromEntries(Object.entries(c[f]).filter(([id]) => c.accDevs.some(d => d.id === id))); if (Object.keys(o).length) c[f] = o; else delete c[f]; }
-    await S.contacts.put(c);
+    await this._keep(c);
     this._reindex();
     for (const conn of [...this.conns.values()]) if (conn.peerId === c.id && !c.accDevs.some(d => d.id === conn.dev)) conn.channel.close();
     this.link.pushContact(c);
@@ -268,7 +275,7 @@ export class Core {
     this.nearby.set(p.id, { ...p, seen: Date.now() });
     if (this.link.isMine(p.id)) { if (!was) this.emit('nearby'); return; }          // own devices: see link.tick()
     const pid = this.personOf(p.id), c = pid ? this.contacts.get(pid) : null;
-    if (c && p.id === c.id && (c.host !== p.host || c.port !== p.port)) { c.host = p.host; c.port = p.port; S.contacts.put(c); }
+    if (c && p.id === c.id && (c.host !== p.host || c.port !== p.port)) { c.host = p.host; c.port = p.port; this._keep(c); }
     if (!was) this.emit('nearby');
     if (c && (!this.conns.has(p.id) || far(this.conns.get(p.id)))) this._maybeConnectDev(c, p.id);
   }
@@ -382,7 +389,7 @@ export class Core {
       try { res = await initiate(sock, this.me, this.trust(pair)); } catch (e) { sock.close(); throw e; }
       if (!peerId && ID_RE.test(res.peer.id) && res.peer.id !== this.devId) peerId = res.peer.id;
       if (res.peer.id !== peerId) { sock.close(); throw new Error('wrong device'); }
-      if (isVpn(host)) { const c = this.contacts.get(peerId); if (c && c.vport !== port) { c.vport = port; S.contacts.put(c); } else if (!c) this.addrPort = port; }
+      if (isVpn(host)) { const c = this.contacts.get(peerId); if (c && c.vport !== port) { c.vport = port; this._keep(c); } else if (!c) this.addrPort = port; }
       if (!res.needsCode && pair !== 'link' && pair !== 'offer') { this._register(res, sock, this.devId); return 'connected'; }
       if (!pair) {
         sock.close();
@@ -390,7 +397,7 @@ export class Core {
         // a linked device and a contact still on an older version (it knows only the first device): reached through that one
         if (this.devId !== this.myId && peerId !== this.myId) { this.lastTry.set('old|' + peerId, Date.now() + 10 * 60000); return 'needs-pair'; }
         const c = this.contacts.get(this.personOf(peerId) || peerId);
-        if (c && !c.needsRepair && peerId === c.id) { c.needsRepair = true; await S.contacts.put(c); this.emit('contacts'); }
+        if (c && !c.needsRepair && peerId === c.id) { c.needsRepair = true; await this._keep(c); this.emit('contacts'); }
         return 'needs-pair';
       }
       return await this._pairAsInitiator(res, sock, pair === 'link' || pair === 'offer' ? pair : false);
@@ -595,7 +602,7 @@ export class Core {
     if (c) {
       c.lastSeen = Date.now(); if (dev === c.id) setAddr(c, sock.remote);
       if (c.needsRepair) c.needsRepair = false;
-      S.contacts.put(c);
+      this._keep(c);
     }
     // app: this version, so the other side offers only what both know (1.2 did not send it)
     // ir: this device's key on the internet (when on), so a contact added at home reaches it from afar too
@@ -613,7 +620,7 @@ export class Core {
     this.conns.delete(conn.dev);
     const pid = conn.peerId, rest = this._connsOf(pid);
     const c = this.contacts.get(pid);
-    if (c) { c.lastSeen = Date.now(); S.contacts.put(c); }
+    if (c) { c.lastSeen = Date.now(); this._keep(c); }
     // what was going on with that device: files on the way, and a call or game held with it
     for (const [k, f] of this.inFiles) if (k.startsWith(pid + '|') && f.dev === conn.dev) this._failIncoming(k, f);
     for (const [k, s] of this.sending) if (k.startsWith(pid + '|') && s.dev === conn.dev) { s.cancelled = true; s.wake && s.wake(); }
@@ -673,7 +680,7 @@ export class Core {
     try {
       const res = await initiate(sock, this.me, this.trust(), { onlyKnown: true });
       const c = this.contacts.get(res.peer.id);
-      if (c && c.bt !== mac) { c.bt = mac; S.contacts.put(c); }
+      if (c && c.bt !== mac) { c.bt = mac; this._keep(c); }
       this._register(res, sock, this.devId);
     } catch (e) {
       sock.close();
@@ -844,14 +851,14 @@ export class Core {
       vpn: isVpn(p.sock.remote) ? p.sock.remote : (prev && prev.vpn) || null,
       ir: isIr(p.sock.remote) ? p.sock.remote.slice(3) : (prev && prev.ir) || null,
       port: (this.nearby.get(p.peer.id) || {}).port || (prev && prev.port) || 0,
-      via: 'code', added: (prev && prev.added) || Date.now(), lastSeen: Date.now(), needsRepair: false,
+      via: 'code', added: (prev && prev.added) || Date.now(), paired: Math.max(Date.now(), (this.gone[p.peer.id] || 0) + 1), lastSeen: Date.now(), needsRepair: false,
     };
     if (prev && prev.spki !== c.spki) { c.keyChanged = Date.now(); }
     if (isVpn(p.sock.remote) && p.role === 'out' && this.addrPort) { c.vport = this.addrPort; this.addrPort = 0; }
     if ((isVpn(p.sock.remote) || isIr(p.sock.remote)) && p.role === 'in') { this.addrOpenUntil = 0; this.emit('addr-open', 0); }     // one device added: the window closes
     if (p.peer.acc) { const v = await this.link.verify(p.peer.acc); if (v && v.p === c.id && v.pk === c.spki) { c.acc = p.peer.acc; c.accDevs = v.list.devs.map(d => ({ id: d.id, k: d.k })); c.accV = v.list.v; } }
     this.contacts.set(c.id, c);
-    await S.contacts.put(c);
+    await this._keep(c);
     this._reindex();
     this.link.pushContact(c);
     this._irohAllow();
@@ -877,19 +884,101 @@ export class Core {
 
   // ------------------------------------------------------------------ contacts & groups
 
-  async renameContact(id, nick) { const c = this.contacts.get(id); if (!c) return; c.nick = String(nick || '').trim().slice(0, 40) || undefined; await S.contacts.put(c); this.link.pushContact(c); this.emit('contacts'); }
+  async renameContact(id, nick) { const c = this.contacts.get(id); if (!c) return; c.nick = String(nick || '').trim().slice(0, 40) || undefined; await this._keep(c); this.link.pushContact(c); this.emit('contacts'); }
 
-  /** fromMine: another device of this person removed it (not told again). */
-  async removeContact(id, fromMine) {
-    for (const conn of this._connsOf(id)) { this._send(conn, { t: 'bye' }); setTimeout(() => conn.channel.close(), 300); }
+  // Deleting a contact or a group (2.2). What was deleted, and when, is written down first and told to the person's other
+  // devices, now or when they are back: one that was off does not bring it back, and if the app is closed half way the
+  // next start finishes it. Added again later, it is newer than its deletion.
+  /** Since when a contact or a group has been here. */
+  _since(x) { return x.owner ? Number(x.created) || 0 : Math.max(Number(x.paired) || 0, Number(x.added) || 0); }
+  _isGone(chat) { return !!this.gone[chat] && !this.contacts.has(chat) && !this.groups.has(chat); }
+  async _markGone(id, at) {
+    if ((this.gone[id] || 0) >= at) return;
+    this.gone[id] = at;
+    const old = Object.entries(this.gone).sort((a, b) => a[1] - b[1]);
+    for (const [k] of old.slice(0, Math.max(0, old.length - GONE_MAX))) delete this.gone[k];
+    await S.kv.set('gone', this.gone);
+  }
+  /** A chat's messages and everything kept for them; looked at again afterwards. → true when nothing is left */
+  async _purge(chat) {
+    for (let i = 0; i < 3; i++) {
+      const ids = await S.messages.deleteChat(chat);
+      let rx = false, ed = false;
+      for (const id of ids) {
+        this.outFiles.delete(id); this.link.blobWait.delete(id);
+        if (this.rxOut && this.rxOut[id]) { delete this.rxOut[id]; rx = true; }
+        if (this.edOut && this.edOut[id]) { delete this.edOut[id]; ed = true; }
+      }
+      if (rx) await S.kv.set('rxOut', this.rxOut);
+      if (ed) await S.kv.set('edOut', this.edOut);
+      if (!await S.messages.last(chat)) return true;
+    }
+    return false;
+  }
+  /** What a deleted chat leaves besides its messages. */
+  async _forget(id) {
+    await this.pin(id, false);
+    if (this.quiet.delete(id)) await S.kv.set('quiet', [...this.quiet]);
+    const inv = Object.values(this.invites).filter(i => i.by === id);
+    if (inv.length) { for (const i of inv) delete this.invites[i.gid]; this._saveInvites(); }
+    await S.blobs.del('vdraft:' + id);
+  }
+  /** At the start: deletions the app did not get to finish, and files that older versions left behind. */
+  async _finishDeletes() {
+    for (const [id, at] of Object.entries(this.gone)) {
+      const c = this.contacts.get(id), g = this.groups.get(id);
+      if (c && this._since(c) <= at) { this.contacts.delete(id); await S.contacts.del(id); }
+      if (g && this._since(g) <= at) { this.groups.delete(id); await S.groups.del(id); }
+      if (this._isGone(id)) await this._purge(id);
+    }
+    this._reindex();
+    await S.sweepBlobs().catch(e => console.error(e));
+  }
+  /** The groups and channels shared with someone. */
+  sharedWith(id) { return [...this.groups.values()].filter(g => !g.closed && !g.removed && g.members.includes(id)); }
+
+  /**
+   * Removes a contact: the chat, its photos and files kept in the app, its keys. Someone still in a group with me stays
+   * known for that group only, as any member I never added. at: when another device of this person removed it (and from:
+   * the link it came over). → true once it is checked that nothing is left
+   */
+  async removeContact(id, at, from) {
+    const c = this.contacts.get(id);
+    if (!c) return true;
+    at = at || Math.max(Date.now(), this._since(c) + 1);
+    await this._markGone(id, at);
+    for (const conn of this._connsOf(id)) {
+      this._send(conn, { t: 'bye' });
+      conn.channel.onJson = conn.channel.onChunk = () => {};          // nothing more is taken from it
+      setTimeout(() => conn.channel.close(), 300);
+    }
+    for (const [k, s] of this.sending) if (k.startsWith(id + '|')) { s.cancelled = true; s.wake && s.wake(); }
+    for (const [k, f] of this.inFiles) if (k.startsWith(id + '|')) await this._failIncoming(k, f);
     this.contacts.delete(id);
-    this.pin(id, false);
+    const member = this.sharedWith(id).length ? { id, spki: c.spki, name: c.name, avatar: c.avatar || null, pv: c.pv || 0, via: 'group', introducedBy: c.introducedBy || null, added: at + 1 } : null;
+    await S.contacts.del(id);
+    if (member) { this.contacts.set(id, member); await S.contacts.put(member); }
     this._reindex();
     this._irohAllow();
-    await S.contacts.del(id);
-    await S.messages.deleteChat(id);
-    if (!fromMine) this.link.pushContactDel(id);
+    await this._forget(id);
+    let ok = await this._purge(id);
+    this.link.pushGone(id, at, from);
+    const left = await S.contacts.get(id);
+    ok = ok && (member ? !!left && left.via === 'group' : !left);
+    // something already under way may still end after this: once more when its links are closed
+    setTimeout(() => { const x = this.contacts.get(id); if (!x || x.via === 'group') this._purge(id).catch(() => {}); }, 3000);
+    this.emit('gone', id);
     this.emit('contacts');
+    return ok;
+  }
+  /** Another device of this person deleted it, at that time: here too, unless it was added again since. */
+  async learnGone(id, at, from) {
+    const x = this.contacts.get(id) || this.groups.get(id);
+    if (x && this._since(x) <= at) { if (this.groups.has(id)) await this.dropGroup(id, at, from); else await this.removeContact(id, at, from); return; }
+    if ((this.gone[id] || 0) >= at) return;
+    await this._markGone(id, at);
+    if (this._isGone(id)) await this._purge(id);
+    this.link.pushGone(id, at, from);
   }
 
   displayName(id) {
@@ -1077,27 +1166,34 @@ export class Core {
   /** The owner deletes the group: it stays on the members' devices, read-only, and is gone from this one. */
   async deleteGroup(gid) {
     const g = this.groups.get(gid);
-    if (!g || g.owner !== this.myId) return;
+    if (!g || g.owner !== this.myId) return false;
     g.closed = true; g.v++;
     for (const id of g.members) if (id !== this.myId) this._sendGroup(id, g);
-    await this.dropGroup(gid);
+    return this.dropGroup(gid);
   }
 
-  /** Gone from this device (fromMine: another device of this person dropped it, so not told again). */
-  async dropGroup(gid, fromMine) {
+  /** Gone from this device, and the person's others (at, from: see removeContact). → true once nothing is left */
+  async dropGroup(gid, at, from) {
+    const g = this.groups.get(gid);
+    if (!g) return true;
+    at = at || Math.max(Date.now(), this._since(g) + 1);
+    await this._markGone(gid, at);
     this.groups.delete(gid);
-    this.pin(gid, false);
     await S.groups.del(gid);
-    await S.messages.deleteChat(gid);
-    if (!fromMine) this.link.pushGroupDel(gid);
+    await this._forget(gid);
+    const ok = await this._purge(gid) && !(await S.groups.get(gid));
+    this.link.pushGone(gid, at, from);
+    setTimeout(() => { if (this._isGone(gid)) this._purge(gid).catch(() => {}); }, 3000);
+    this.emit('gone', gid);
     this.emit('contacts');
+    return ok;
   }
 
   async leaveGroup(gid) {
     const g = this.groups.get(gid);
-    if (!g) return;
+    if (!g) return true;
     if (!g.closed && !g.removed) for (const id of g.members) if (id !== this.myId) this.sendTo(id, { t: 'g-leave', g: gid });
-    await this.dropGroup(gid);
+    return this.dropGroup(gid);
   }
 
   /** The group as sent to one person. A channel's follower learns only the owner and the admins (and itself), and how many follow. */
@@ -1165,12 +1261,12 @@ export class Core {
       let spki; try { spki = C.unb64(m.spki); } catch (e) { continue; }
       if (await C.fingerprint(spki) !== m.id) continue;
       const c = { id: m.id, spki: m.spki, name: cleanName(m.name) || '?', avatar: null, pv: 0, via: 'group', introducedBy: from, added: Date.now() };
-      this.contacts.set(c.id, c); await S.contacts.put(c);
+      this.contacts.set(c.id, c); await this._keep(c);
     }
     const inIt = ids.includes(this.myId);
     if (!prev && (!inIt || nu.closed)) return;
     if (!ids.includes(nu.owner) && !nu.closed) return;
-    const g = { id: gm.id, name: cleanName(gm.name) || '…', members: inIt ? ids : (prev ? prev.members : ids), v, created: prev ? prev.created : Date.now(), ...nu };
+    const g = { id: gm.id, name: cleanName(gm.name) || '…', members: inIt ? ids : (prev ? prev.members : ids), v, created: prev ? prev.created : Math.max(Date.now(), (this.gone[gm.id] || 0) + 1), ...nu };
     if (!inIt) { g.removed = true; g.members = prev.members.filter(id => id !== this.myId); }
     this.groups.set(g.id, g); await this._putGroup(g);
     if (this.invites[g.id]) { delete this.invites[g.id]; this._saveInvites(); }
@@ -1538,7 +1634,8 @@ export class Core {
     this.emit('deleted', m);
   }
 
-  async clearChat(chat) { await S.messages.deleteChat(chat); this.emit('cleared', chat); }
+  /** → true once nothing is left of it */
+  async clearChat(chat) { const ok = await this._purge(chat); this.emit('cleared', chat); return ok; }
 
   // ------------------------------------------------------------------ incoming
 
@@ -1561,7 +1658,7 @@ export class Core {
     const before = JSON.stringify([own, c.irv || {}]), after = JSON.stringify([dev === c.id ? (c.ir || null) : ((c.irs || {})[dev] || null), irv]);
     if (before === after) return;
     if (Object.keys(irv).length) c.irv = irv; else delete c.irv;
-    S.contacts.put(c); this._irohAllow(); this.link.pushContact(c);
+    this._keep(c); this._irohAllow(); this.link.pushContact(c);
   }
 
   /** Tells contacts added with the code the keys on the internet of this person's other devices (2.1.1), so a device
@@ -1584,10 +1681,10 @@ export class Core {
       case 'hi':
         conn.app = typeof m.app === 'string' && /^\d+\.\d+(\.\d+)?$/.test(m.app) ? m.app : '';
         conn.hi = true; conn.inv = m.inv === 1;                   // knows invitations and channels (2.1)
-        if (c && conn.inv && !c.inv) { c.inv = 1; S.contacts.put(c); }
+        if (c && conn.inv && !c.inv) { c.inv = 1; this._keep(c); }
         this._invitesFor(from);
         // where it listens: to call it back on its virtual network address
-        if (c && conn.vpn && Number.isInteger(m.port) && m.port > 0 && m.port < 65536 && c.vport !== m.port) { c.vport = m.port; S.contacts.put(c); }
+        if (c && conn.vpn && Number.isInteger(m.port) && m.port > 0 && m.port < 65536 && c.vport !== m.port) { c.vport = m.port; this._keep(c); }
         if (c && (c.pv || 0) !== Number(m.pv)) this._send(conn, { t: 'prof-req' });
         if (typeof m.ir === 'string') { this._learnKey(c, m.ir, conn.dev); this._gotKey(conn, m.ir); }
         this.emit('presence', from, true);
@@ -1609,7 +1706,7 @@ export class Core {
         c.name = cleanName(m.name) || c.name;
         if (isAvatar(m.avatar)) c.avatar = m.avatar;
         c.pv = Number(m.pv) || 0;
-        await S.contacts.put(c); this.emit('contacts');
+        await this._keep(c); this.emit('contacts');
         return;
       case 'msg': return this._onChatMessage(conn, m);
       case 'ack': return this._onAck(from, m.id, 'delivered');
@@ -1656,7 +1753,7 @@ export class Core {
       case 'g-uninvite': return GID_RE.test(m.g || '') && this._onUninvite(from, m.g);
       case 'rx-sum': return this._onRxSum(from, m);
       case 'bye':
-        if (c) { c.needsRepair = true; await S.contacts.put(c); this.emit('contacts'); }
+        if (c) { c.needsRepair = true; await this._keep(c); this.emit('contacts'); }
         conn.channel.close();
         return;
       default:

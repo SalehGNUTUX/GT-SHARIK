@@ -15,7 +15,8 @@ import { NetState, describe } from './net-state.js';
 import { AppLock, MIN as LOCK_MIN, AFTER as LOCK_AFTER } from './lock.js';
 import { patternPad, isPattern, DOTS } from './pattern.js';
 import * as sounds from './sounds.js';
-import { micStream, messageMic, msgClean, setMsgClean, mics, micId, setMic, voiceClean, setVoiceClean, meter } from './voice.js';
+import { Recording, drafts, voiceName } from './voice-rec.js';
+import { micStream, msgClean, setMsgClean, sendDirect, setSendDirect, mics, micId, setMic, voiceClean, setVoiceClean, meter } from './voice.js';
 import { avatarUrl, builtin, AVATAR_COUNT, photoFromFile } from './avatars.js';
 
 // ------------------------------------------------------------------ tiny DOM helper
@@ -95,11 +96,12 @@ async function boot() {
   core = new Core(native);
   await core.init();
   await walls.load(id => core.contacts.has(id) || core.groups.has(id));
+  await drafts.load(id => core.contacts.has(id) || core.groups.has(id)).catch(e => console.error(e));
   await lock.load();
   calls = new Calls(core);
   gcalls = new GroupCalls(core);
   games = new Games(core);
-  gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall, holdMic: btn => holdMic(btn, () => true) });
+  gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall, holdMic: btn => holdMic(btn, () => true), recorded, dropRecording, draftBox });
   if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
@@ -133,6 +135,14 @@ function wire() {
     if (ui.sel && ui.sel.delete(m.id)) { if (ui.sel.size) renderHead(); else exitSelect(); }
     renderList();
   });
+  // deleted here or on another of this person's devices: nothing of it stays on the screen or beside the chat
+  core.on('gone', async id => {
+    if (ui.drafts) delete ui.drafts[id];
+    if (ui.rec && ui.rec.chat === id) { const x = ui.rec; ui.rec = null; clearInterval(x.timer); x.r.drop(); }
+    if (ui.chat === id && !core.groups.has(id)) { if (ui.dialog === 'info' || ui.dialog === 'wall') closeDialog(); closeChat(); }
+    await drafts.drop(id); if (walls.own(id)) await walls.set(id, null);
+  });
+  drafts.on(chat => { if (ui.chat === chat && !ui.rec) renderComposer(); });
   core.on('cleared', chat => { if (ui.chat === chat) renderMessages(); renderList(); });
   core.on('unread', () => { renderList(); updateTitle(); });
   core.on('progress', (id, p) => { const el = document.querySelector(`#m-${id} .prog i`); if (el) el.style.width = Math.round(p * 100) + '%'; });
@@ -891,7 +901,7 @@ function renderWelcome() {
 
 function openChat(id) {
   if (!core.contacts.has(id) && !core.groups.has(id)) { ui.chat = null; renderWelcome(); $('#app').classList.remove('chatting'); return; }
-  if (ui.chat !== id) { ui.sel = null; ui.reply = null; ui.edit = null; }
+  if (ui.chat !== id) { quietDrafts(); ui.sel = null; ui.reply = null; ui.edit = null; }
   ui.chat = id;
   ui.msgMap = new Map();
   for (const u of ui.urls.values()) URL.revokeObjectURL(u);
@@ -926,7 +936,7 @@ window.__sharikBack = () => {
 };
 window.__sharikExitText = () => t('backAgain');
 
-function closeChat() { ui.sel = null; ui.reply = null; ui.edit = null; ui.chat = null; $('#app').classList.remove('chatting'); renderWelcome(); renderList(); }
+function closeChat() { quietDrafts(); ui.sel = null; ui.reply = null; ui.edit = null; ui.chat = null; $('#app').classList.remove('chatting'); renderWelcome(); renderList(); }
 
 function renderHead() {
   const id = ui.chat, el = $('#head'); if (!el) return;
@@ -1057,23 +1067,25 @@ function fileCard(m, mine) {
   return wrap;
 }
 
-function voicePlayer(m) {
+/** d: one not sent yet (its sound is in d.url). */
+function voicePlayer(m, d) {
   const bars = 32, wave = h('div', { class: 'wave' });
   let seed = 0; for (const c of m.id) seed = (seed * 31 + c.charCodeAt(0)) >>> 0;
   for (let i = 0; i < bars; i++) { seed = (seed * 1103515245 + 12345) >>> 0; const bar = h('i'); bar.style.height = (25 + (seed % 75)) + '%'; wave.append(bar); }
-  const audio = new Audio();
+  const audio = new Audio(); if (d) d.auds.push(audio);
+  const len = () => Number.isFinite(audio.duration) && audio.duration || m.file.dur || 0;        // a recording does not say its own length
   const btn = h('button', { class: 'play', title: '▶' }, icon('play'));
   const dur = h('span', { class: 'dur', text: duration(m.file.dur || 0) });
-  const paint = () => { const p = audio.duration ? audio.currentTime / audio.duration : 0; [...wave.children].forEach((b, i) => b.classList.toggle('on', i / bars < p)); };
+  const paint = () => { const p = len() ? audio.currentTime / len() : 0; [...wave.children].forEach((b, i) => b.classList.toggle('on', i / bars < p)); };
   audio.ontimeupdate = () => { paint(); dur.textContent = duration(audio.currentTime); };
   audio.onpause = () => btn.replaceChildren(icon('play'));
   audio.onended = () => { btn.replaceChildren(icon('play')); paint(); dur.textContent = duration(m.file.dur || 0); };
   btn.onclick = async () => {
-    if (!audio.src) { const u = await blobUrl(m.id); if (!u) return; audio.src = u; }
+    if (!audio.src) { const u = d ? d.url : await blobUrl(m.id); if (!u) return; audio.src = u; }
     if (audio.paused) { if (ui.playing && ui.playing !== audio) ui.playing.pause(); ui.playing = audio; audio.play(); btn.replaceChildren(icon('pause')); }
     else { audio.pause(); btn.replaceChildren(icon('play')); }
   };
-  wave.onclick = e => { if (!audio.duration) return; const r = wave.getBoundingClientRect(); let x = (e.clientX - r.left) / r.width; if (getLang() === 'ar') x = 1 - x; audio.currentTime = x * audio.duration; };
+  wave.onclick = e => { if (!audio.src) return; const r = wave.getBoundingClientRect(); let x = (e.clientX - r.left) / r.width; if (getLang() === 'ar') x = 1 - x; audio.currentTime = x * len(); };
   return h('div', { class: 'voice' }, btn, wave, dur);
 }
 
@@ -1283,6 +1295,11 @@ function renderComposer() {
   if (ui.edit && ui.edit.chat === id) el.append(editBar());
   else if (ui.reply && ui.reply.chat === id) el.append(replyBar());
   if (ui.rec) return renderRecording(el);
+  if (drafts.get(id) && !(ui.edit && ui.edit.chat === id)) {
+    const d = drafts.get(id);
+    if (d.re && !(ui.reply && ui.reply.chat === id)) el.append(h('div', { class: 'replybar' }, icon('reply'), quoteBox(d.re)));
+    el.append(h('div', { class: 'composer' }, draftBox(id, 'chat'))); return;
+  }
   const ta = h('textarea', { rows: 1, placeholder: t('writeMsg'), dir: 'auto', maxlength: 8000 });
   ta.value = ui.edit && ui.edit.chat === id ? ui.edit.text : ui.drafts && ui.drafts[id] || '';
   const file = h('input', { type: 'file', multiple: true, class: 'hidden', onchange: () => { sendFiles([...file.files]); file.value = ''; } });
@@ -1399,16 +1416,25 @@ function sendFiles(files) {
 }
 
 const inCall = () => !!((calls && calls.call) || (gcalls && gcalls.call));
-/** Holding the microphone button (or a right click): the cleaning of voice messages, on or off. A plain press records as ever. */
+/** An on/off switch with its name and what it does. */
+function switchRow(id, ic, title, hint, on, set) {
+  return h('label', { class: 'swrow' }, h('span', { class: 'si' }, icon(ic)), h('span', { class: 'st' }, h('b', { text: title }), h('small', { text: hint })),
+    h('input', { type: 'checkbox', role: 'switch', class: 'switch', id, checked: on, onchange: e => set(e.target.checked) }));
+}
+/** How voice messages are recorded: in Settings (pre 'msg'), and by holding the microphone button (pre 'rec'). */
+const voiceSwitches = pre => [switchRow(pre + 'clean', 'clean', t('msgClean'), t('msgCleanHint'), msgClean(), setMsgClean),
+  switchRow(pre + 'direct', 'send', t('msgDirect'), t('msgDirectHint'), sendDirect(), v => { setSendDirect(v); renderComposerSoon(); })];
+/** Holding the microphone button (or a right click): the choices for voice messages. A plain press records as ever. */
 function holdMic(btn, can) {
   let timer = null, held = false, x = 0, y = 0;
   const open = touch => {
     clearTimeout(timer); timer = null;
     if (!can() || ui.rec) return;
-    const on = msgClean(), r = btn.getBoundingClientRect();
-    popMenu(r.left, r.top, [['clean', t(on ? 'recCleanOff' : 'recCleanOn'), () => { setMsgClean(!on); toast(t(on ? 'recCleanIsOff' : 'recCleanIsOn')); }]]);
-    const menu = $('#menu'); menu.style.top = Math.max(8, r.top - menu.offsetHeight - 8) + 'px';
-    if (touch) untilLifted(menu);
+    const close = () => lay.remove();
+    const lay = layer(h('div', { class: 'overlay sheetov', id: 'recsheet', onclick: e => { if (e.target === e.currentTarget) close(); } },
+      h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' },
+        h('header', {}, h('b', { text: t('voiceMsgs') }), h('button', { class: 'iconbtn', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close'))), voiceSwitches('rec'))));
+    if (touch) untilLifted(lay);
   };
   btn.addEventListener('pointerdown', e => {
     held = false; clearTimeout(timer); timer = null;
@@ -1431,36 +1457,68 @@ function holdMic(btn, can) {
 }
 
 async function startRecording() {
-  let stream, tail;
-  try { ({ stream, tail } = await messageMic(inCall())); }
-  catch (e) { toast(t(e.name === 'NoRealMic' ? 'noMicReal' : 'noMedia')); return; }
-  const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
-  const rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
-  const parts = [];
-  rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
-  ui.rec = { rec, stream, parts, tail, clean: msgClean(), started: Date.now(), chat: ui.chat, timer: setInterval(() => { const s = $('#rectime'); if (s) s.textContent = duration((Date.now() - ui.rec.started) / 1000); if (Date.now() - ui.rec.started > 10 * 60000) stopRecording(true); }, 250) };
-  rec.start(250);
+  if (ui.recOpening) return;                                // pressed again before the microphone opened
+  ui.recOpening = true;
+  const chat = ui.chat;
+  try {
+    const r = await Recording.start({ inCall: inCall(), max: 600, onMax: () => stopRecording() });
+    ui.rec = { r, chat, timer: setInterval(() => { const s = $('#rectime'); if (s) s.textContent = duration(r.seconds()); }, 250) };
+  } catch (e) { toast(t(e.name === 'NoRealMic' ? 'noMicReal' : 'noMedia')); return; }
+  finally { ui.recOpening = false; }
   renderComposer();
 }
-function stopRecording(send) {
-  const r = ui.rec; if (!r) return;
-  ui.rec = null; clearInterval(r.timer);
-  const dur = Math.round((Date.now() - r.started) / 1000);
-  r.rec.onstop = () => {
-    r.stream.getTracks().forEach(x => x.stop());
-    if (send && dur >= 1) core.sendFile(r.chat, new Blob(r.parts, { type: 'audio/webm' }), 'voice', `voice-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.webm`, { dur }, re);
-  };
-  const re = send && dur >= 1 ? takeReply(r.chat) : undefined;
-  if (send && r.tail) setTimeout(() => r.rec.stop(), r.tail); else r.rec.stop();        // the last word is still on its way through the cleaning
+/** The recording is over: sent, or kept to be heard first. */
+async function stopRecording() {
+  const x = ui.rec; if (!x) return;
+  ui.rec = null; clearInterval(x.timer);
+  const meta = x.r.seconds() >= 1 ? takeReply(x.chat) : {};
   renderComposer();
+  const v = await x.r.finish();
+  if (v) await recorded(x.chat, v, meta);
+}
+/** What was recorded, in a chat or in a game. */
+async function recorded(chat, v, meta = {}) {
+  if (sendDirect() && await core.sendFile(chat, v.blob, 'voice', voiceName(), { dur: v.dur }, meta)) return;
+  if (!core.contacts.has(chat) && !core.groups.has(chat)) return;      // deleted meanwhile
+  await drafts.set(chat, { ...v, ...meta });                  // to be heard, or it could not be sent: never lost
+}
+/** Nothing recorded is thrown away by mistake: the recording waits while this is asked. → true when deleted */
+async function dropRecording(r) {
+  if (r.seconds() >= 1) {
+    r.pause();
+    if (!await ask(t('confirmDelRec'), { ok: t('delete'), danger: true })) { r.resume(); return false; }
+  }
+  await r.drop();
+  return true;
 }
 function renderRecording(el) {
+  const x = ui.rec, direct = sendDirect();
   el.append(h('div', { class: 'composer' },
-    h('button', { class: 'iconbtn', title: t('cancel'), onclick: () => stopRecording(false) }, icon('trash')),
-    h('div', { class: 'recbar' }, h('i', { class: 'dot' }), h('span', { text: t('recording') }), h('span', { id: 'rectime', text: '0:00' }),
-      ui.rec.clean ? h('span', { class: 'recclean', id: 'recclean', title: t('cleanOn') }, icon('clean'), h('span', { text: t('cleanOn') })) : null),
-    h('button', { class: 'sendbtn', title: t('sendVoice'), onclick: () => stopRecording(true) }, icon('send'))));
+    h('button', { class: 'iconbtn', id: 'recdel', title: t('delete'), 'aria-label': t('delete'), onclick: async () => { if (await dropRecording(x.r) && ui.rec === x) { ui.rec = null; clearInterval(x.timer); renderComposer(); } } }, icon('trash')),
+    h('div', { class: 'recbar' }, h('i', { class: 'dot' }), h('span', { text: t('recording') }), h('span', { id: 'rectime', text: duration(x.r.seconds()) }),
+      x.r.clean ? h('span', { class: 'recclean', title: t('cleanOn') }, icon('clean'), h('span', { text: t('cleanOn') })) : null),
+    h('button', { class: 'sendbtn', id: 'recend', title: t(direct ? 'sendVoice' : 'recListen'), 'aria-label': t(direct ? 'sendVoice' : 'recListen'), onclick: () => stopRecording() }, icon(direct ? 'send' : 'check'))));
 }
+/** A voice message not sent yet: listen, then send or delete. Drawn once for each place (the chat, a game), so that
+ *  drawing the place again does not stop the sound. */
+function draftBox(chat, place) {
+  const d = drafts.get(chat); if (!d) return null;
+  if (!d.els) { d.els = {}; d.auds = []; d.url = URL.createObjectURL(d.blob); d.off = () => { d.auds.forEach(a => a.pause()); URL.revokeObjectURL(d.url); }; }
+  if (d.els[place]) return d.els[place];
+  const send = async () => {
+    if (d.going) return; d.going = true;
+    const meta = place === 'chat' && ui.reply && ui.reply.chat === chat ? takeReply(chat) : { re: d.re };
+    const m = await core.sendFile(chat, d.blob, 'voice', voiceName(), { dur: d.dur }, meta);
+    d.going = false;
+    if (m) await drafts.drop(chat);
+  };
+  return d.els[place] = h('div', { class: 'vdraft', 'data-draft': chat },
+    h('button', { class: 'iconbtn vdel', type: 'button', title: t('delete'), 'aria-label': t('delete'), onclick: async () => { d.auds.forEach(a => a.pause()); if (await ask(t('confirmDelRec'), { ok: t('delete'), danger: true })) await drafts.drop(chat); } }, icon('trash')),
+    h('div', { class: 'vdbody' }, voicePlayer({ id: 'draft' + d.dur, file: { dur: d.dur } }, d)),
+    h('button', { class: 'sendbtn vsend', type: 'button', title: t('sendVoice'), 'aria-label': t('sendVoice'), onclick: send }, icon('send')));
+}
+const quietDrafts = () => { for (const d of drafts.map.values()) if (d.auds) d.auds.forEach(a => a.pause()); };
+const renderComposerSoon = () => { if (ui.rec) renderComposer(); };
 
 // ------------------------------------------------------------------ menus, toasts, lightbox
 /** The reactions and everything that can be done with one message. e: where it was clicked; null: beside the message (a long press). */
@@ -2190,6 +2248,9 @@ function groupDialog(kind = 'group') {
   name.focus();
 }
 
+/** Says that it is deleted only once that was checked. */
+function deleted(ok, key, ...a) { toast(ok ? t(key, ...a) : t('deleteFailed'), ok ? 4000 : 8000); }
+
 function infoDialog(id) {
   const g = core.groups.get(id);
   if (g) return groupInfo(g);
@@ -2204,9 +2265,17 @@ function infoDialog(id) {
       h('button', { class: 'btn', onclick: () => { closeDialog(); startCall(id, true); } }, icon('video'), t('videoCall'))),
     pinButton(id), wallButton(id),
     h('div', { class: 'section' },
-      h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true })) { await core.clearChat(id); closeDialog(); } } }, icon('trash'), t('clearChat'))),
+      h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true })) { deleted(await core.clearChat(id), 'chatCleared'); closeDialog(); } } }, icon('trash'), t('clearChat'))),
     h('div', { class: 'section' },
-      h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmRemove', c.nick || c.name), { ok: t('removeContact'), danger: true })) { await core.removeContact(id); closeDialog(); closeChat(); render(); } } }, icon('close'), t('removeContact'))),
+      h('button', { class: 'btn wide danger', id: 'cremove', onclick: async () => {
+        const who = c.nick || c.name, busy = () => (calls.call && calls.call.peer === id) || (games.s && games.s.peer === id) || gcalls.call;
+        if (busy()) { toast(t('removeBusy'), 5000); return; }
+        const shared = core.sharedWith(id).length;
+        if (!await ask(t('confirmRemove', who) + (shared ? '\n\n' + t('removeShared', shared) : ''), { ok: t('removeContact'), danger: true })) return;
+        if (busy()) { toast(t('removeBusy'), 5000); return; }
+        deleted(await core.removeContact(id).catch(e => { console.error(e); return false; }), 'contactRemoved', who);
+        closeDialog(); closeChat(); render();
+      } }, icon('close'), t('removeContact'))),
   ], [h('button', { class: 'btn primary', onclick: async () => { await core.renameContact(id, nick.value === c.name ? '' : nick.value); closeDialog(); toast(t('saved')); } }, t('save'))]);
 }
 
@@ -2281,12 +2350,12 @@ function groupInfo(g) {
     boxes.length ? h('div', { class: 'section' }, h('b', { text: t(chan ? 'channelInvite' : 'addMembers') }), h('p', { class: 'hint', text: t('inviteHint') }), boxes) : null,
     bannedBox,
     quietButton(g.id), pinButton(g.id), wallButton(g.id),
-    h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true })) { await core.clearChat(g.id); closeDialog(); } } }, icon('trash'), t('clearChat'))),
+    h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true })) { deleted(await core.clearChat(g.id), 'chatCleared'); closeDialog(); } } }, icon('trash'), t('clearChat'))),
     owner && !g.closed
-      ? h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'gdelete', onclick: async () => { if (await ask(t('confirmDeleteGroup'), { ok: t('deleteGroup'), danger: true })) { await core.deleteGroup(g.id); closeDialog(); closeChat(); render(); toast(t('groupDeleted')); } } }, icon('trash'), t('deleteGroup')))
+      ? h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'gdelete', onclick: async () => { if (await ask(t('confirmDeleteGroup'), { ok: t('deleteGroup'), danger: true })) { deleted(await core.deleteGroup(g.id), 'groupDeleted'); closeDialog(); closeChat(); render(); } } }, icon('trash'), t('deleteGroup')))
       : h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'gleave', onclick: async () => {
         const gone = g.closed || g.removed, follow = chan && !admin;
-        if (await ask(gone ? t('confirmRemoveGroup') : follow ? t('confirmUnfollow', g.name) : t('confirmLeave'), { ok: gone ? t('removeGroup') : follow ? t('unfollow') : t('leaveGroup'), danger: true })) { await core.leaveGroup(g.id); closeDialog(); closeChat(); render(); if (!gone) toast(t(follow ? 'unfollowed' : 'leftGroup')); }
+        if (await ask(gone ? t('confirmRemoveGroup') : follow ? t('confirmUnfollow', g.name) : t('confirmLeave'), { ok: gone ? t('removeGroup') : follow ? t('unfollow') : t('leaveGroup'), danger: true })) { deleted(await core.leaveGroup(g.id), gone ? 'groupDeleted' : follow ? 'unfollowed' : 'leftGroup'); closeDialog(); closeChat(); render(); }
       } }, icon('leave'), g.closed || g.removed ? t('removeGroup') : chan && !admin ? t('unfollow') : t('leaveGroup'))),
   ], manage ? [h('button', { class: 'btn primary', id: 'gsave', onclick: async () => {
     const add = boxes.map(b => b.querySelector('input')).filter(i => i.checked).map(i => i.value);
@@ -2302,7 +2371,11 @@ function wallPicker(chat) {
   const box = h('div', { class: 'wallbox' });
   const paint = () => { const w = $('#main > .wallp'); if (w && ui.chat) w.replaceWith(walls.node(walls.of(ui.chat))); };
   const draw = () => {
-    const cur = walls.own(chat), set = async w => { await walls.set(chat, w); paint(); draw(); };
+    const cur = walls.own(chat), set = async w => {
+      const now = walls.own(chat);
+      if (now && now.img && !(w && w.img === now.img) && !await ask(t('confirmWallPhoto'), { ok: t('delete'), danger: true })) return;      // a photo of one's own goes with it
+      await walls.set(chat, w); paint(); draw();
+    };
     const thumb = (id, name, node, on, fn) => h('button', { class: 'wallth' + (on ? ' on' : ''), type: 'button', 'data-wall': id, 'aria-pressed': String(on), onclick: fn }, h('span', { class: 'wallpic' }, node, h('u'), h('u', { class: 'me' })), h('small', { text: name }));
     const file = h('input', { type: 'file', accept: 'image/*', class: 'hidden', id: 'wallfile', onchange: async () => {
       const f = file.files[0]; if (!f) return;
@@ -2323,7 +2396,7 @@ function wallPicker(chat) {
       Object.keys(WALLS).map(k => thumb(k, t('wallNames')[k], walls.node({ w: k, dim: cur && cur.w === k ? cur.dim : 0, blur: cur && cur.w === k ? cur.blur : 0 }), !!cur && cur.w === k, () => set({ w: k, dim: cur && cur.w ? cur.dim : 0, blur: cur && cur.w ? cur.blur : 0 })))),
     file,
     h('button', { class: 'btn wide', id: 'wallown', type: 'button', onclick: () => file.click() }, icon('image'), t('wallOwn')),
-    !chat && walls.custom() ? h('button', { class: 'btn wide ghost', id: 'wallclear', type: 'button', onclick: async () => { await walls.clearOwn(); paint(); draw(); } }, icon('refresh'), t('wallClear', walls.custom())) : null,
+    !chat && walls.custom() ? h('button', { class: 'btn wide ghost', id: 'wallclear', type: 'button', onclick: async () => { if (!await ask(t('confirmWallClear', walls.custom()), { ok: t('delete'), danger: true })) return; await walls.clearOwn(); paint(); draw(); } }, icon('refresh'), t('wallClear', walls.custom())) : null,
     h('p', { class: 'hint', text: t(chat ? 'wallHintChat' : 'wallHint') }));
   };
   draw();
@@ -2361,7 +2434,7 @@ function voiceSection() {
   box.append(h('b', { text: t('voiceTitle') }), h('div', { class: 'field' }, h('span', { text: t('micPick') }), sel),
     h('div', { class: 'mictest' }, test, bar), msg,
     h('div', { class: 'field' }, h('span', { text: t('vcCalls') }), levels), h('p', { class: 'hint', text: t('vcHint') }),
-    h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', id: 'msgclean', checked: msgClean(), onchange: e => setMsgClean(e.target.checked) }), h('span', {}, h('b', { text: t('msgClean') }), h('small', { text: t('msgCleanHint') }))));
+    h('div', { class: 'swbox' }, voiceSwitches('msg')));
   return box;
 }
 
@@ -2457,7 +2530,7 @@ const SECTION_BODY = {
       out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide', id: 'linktake', onclick: () => takeOverDialog() }, icon('shield'), t('linkTake')), h('p', { class: 'hint', text: t('linkTakeHint') })));
       out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'linkleave', onclick: async () => { if (await ask(t('linkLeaveAsk'), { ok: t('linkLeave'), danger: true })) await L.leave(); } }, icon('leave'), t('linkLeave'))));
     } else if (L.devices().length === 1 && !until) {
-      out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide ghost', id: 'linkstop', onclick: async () => { await L.leave(); settingsDialog('devices'); } }, icon('close'), t('linkStop'))));
+      out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide ghost', id: 'linkstop', onclick: async () => { if (!await ask(t('confirmLinkStop'), { ok: t('linkStop'), danger: true })) return; await L.leave(); settingsDialog('devices'); } }, icon('close'), t('linkStop'))));
     }
     out.push(h('p', { class: 'hint' }, icon('shield'), t('linkPrivacy')));
     return [out, null];

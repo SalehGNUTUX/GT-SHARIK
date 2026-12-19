@@ -208,7 +208,7 @@ const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.no
     await open('Family'); check('the others keep the common one', (await wall()) === first);
     await A.page.reload(); await A.page.waitForSelector('#list .row'); await open('TestB-rx');
     check('all kept after a restart', await waitFor(async () => (await wall()) === 'img//photo') && (await tone()).f === 'blur(12px)');
-    await A.page.click('.head .mid'); await A.page.click('#wallbtn'); await A.page.click('[data-wall="none"]');
+    await A.page.click('.head .mid'); await A.page.click('#wallbtn'); await A.page.click('[data-wall="none"]'); await A.page.click('#cfmno'); check('deleting the photo is asked first', (await wall()) === 'img//photo'); await A.page.click('[data-wall="none"]'); await A.page.click('#cfmok');
     check('back to the common one, the photo erased', await waitFor(async () => (await wall()) === first) && await ev(A, () => new Promise(r => { const q = indexedDB.open('sharik'); q.onsuccess = () => { const k = q.result.transaction('blobs').objectStore('blobs').getAllKeys(); k.onsuccess = () => { q.result.close(); r(!k.result.some(x => String(x).startsWith('wall:'))); }; }; })));
     await A.page.click('[data-wall="deep"]'); await sleep(200); await ev(A, () => { for (const [q, v] of [['#walldim', 30], ['#wallblur', 25]]) { const r = document.querySelector(q); r.value = v; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); } }); await sleep(400);
     const t2 = await tone(); check('a ready one is darkened and blurred too', t2.f === 'blur(6px)' && t2.dim === '0.3', JSON.stringify(t2)); await A.page.screenshot({ path: path.join(OUT, 'wall-tone.png') });

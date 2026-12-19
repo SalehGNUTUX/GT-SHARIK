@@ -30,7 +30,7 @@ const CHUNK = 256 * 1024;
 // the interface's own choices that travel to a new device (nothing about this device itself)
 const SETTINGS = /^sharik\.(lang|theme|vibrate|gameSound|poolTips|aiLevel|localMode|autoUpdate|emoji\.recent|look\..+|opt\..+|tone\..+)$/;
 // what of a contact the person's devices share (where it was last seen, its Bluetooth pairing… stay on each device)
-const C_FIELDS = ['spki', 'name', 'nick', 'avatar', 'pv', 'via', 'introducedBy', 'added', 'acc', 'accDevs', 'accV', 'ir', 'irs', 'irv', 'vpn', 'vport', 'keyChanged'];
+const C_FIELDS = ['spki', 'name', 'nick', 'avatar', 'pv', 'via', 'introducedBy', 'added', 'paired', 'acc', 'accDevs', 'accV', 'ir', 'irs', 'irv', 'vpn', 'vport', 'keyChanged'];
 const D_ACCT = C.enc.encode('gt-sharik account v1\n'), D_LIST = C.enc.encode('gt-sharik devices v1\n');
 
 const now = () => Date.now();
@@ -364,7 +364,7 @@ export class Link {
   _send(conn, obj) { conn.lastTx = now(); return conn.channel.send(obj).catch(() => {}); }
   _hello(conn) {
     this.core._told(conn); this._send(conn, { t: 'self-hi', ir: this.core.iroh || '', acc: this.hello() });
-    this._send(conn, { t: 'self-state', contacts: [...this.core.contacts.values()].map(c => this._contactOut(c)), groups: [...this.core.groups.values()], profile: this.core.profile });
+    this._send(conn, { t: 'self-state', contacts: [...this.core.contacts.values()].map(c => this._contactOut(c)), groups: [...this.core.groups.values()], gone: this.core.gone, profile: this.core.profile });
     this._send(conn, { t: 'self-since', lt: this.syncFrom[conn.dev] || 0 });
   }
 
@@ -380,9 +380,11 @@ export class Link {
         if (typeof m.ir === 'string' && IR_RE.test(m.ir) && (this.devs[conn.dev] || {}).ir !== m.ir) { this.devs[conn.dev] = { ir: m.ir }; await S.kv.set('linkDevs', this.devs); this.core._irohAllow(); this.core._tellDevKeys(); }
         return;
       case 'self-state':
-        for (const c of Array.isArray(m.contacts) ? m.contacts.slice(0, 5000) : []) await this._contactIn(c);
+        // what was deleted there first (2.2), so that nothing below brings it back
+        if (m.gone && typeof m.gone === 'object') for (const [id, at] of Object.entries(m.gone).slice(0, 5000)) if ((ID_RE.test(id) || GID_RE.test(id)) && at > 0 && at < 1e14) await this.core.learnGone(id, Number(at), conn);
+        for (const c of Array.isArray(m.contacts) ? m.contacts.slice(0, 5000) : []) await this._contactIn(c, false, conn);
         this.core._reindex();
-        for (const g of Array.isArray(m.groups) ? m.groups.slice(0, 1000) : []) await this._groupIn(g);
+        for (const g of Array.isArray(m.groups) ? m.groups.slice(0, 1000) : []) await this._groupIn(g, false, conn);
         if (m.profile) await this._profileIn(m.profile);
         this.core.emit('contacts');
         return;
@@ -399,10 +401,11 @@ export class Link {
         if (this.joining && this.joining.conn === conn) { this.joining.got += (m.list || []).length; this.core.emit('link', { step: 'joining', got: this.joining.got, total: this.joining.total }); }
         return;
       case 'self-msg': if (await this._msgIn(m.m, conn)) this._pullBlobs(conn); return;
-      case 'self-contact': await this._contactIn(m.c); this.core._reindex(); this.core.emit('contacts'); return;
-      case 'self-cdel': if (ID_RE.test(m.id || '') && this.core.contacts.has(m.id)) await this.core.removeContact(m.id, true); return;
-      case 'self-group': await this._groupIn(m.g); this.core.emit('contacts'); return;
-      case 'self-gdel': if (GID_RE.test(m.id || '') && this.core.groups.has(m.id)) await this.core.dropGroup(m.id, true); return;
+      case 'self-contact': await this._contactIn(m.c, false, conn); this.core._reindex(); this.core.emit('contacts'); return;
+      // at: when (2.2); a version before that says only that it is gone, as it happens
+      case 'self-cdel': if (ID_RE.test(m.id || '')) await this.core.learnGone(m.id, m.at > 0 && m.at < 1e14 ? Number(m.at) : now(), conn); return;
+      case 'self-group': await this._groupIn(m.g, false, conn); this.core.emit('contacts'); return;
+      case 'self-gdel': if (GID_RE.test(m.id || '')) await this.core.learnGone(m.id, m.at > 0 && m.at < 1e14 ? Number(m.at) : now(), conn); return;
       case 'self-prof': await this._profileIn(m.profile); return;
       case 'self-blob-req': return this._sendBlob(conn, m.id);
       case 'self-blob': return this._blobEnd(conn, m.id);
@@ -441,6 +444,8 @@ export class Link {
     if (!x || !MID_RE.test(x.id || '') || !KINDS.includes(x.kind)) return false;
     if (!(ID_RE.test(x.chat || '') || GID_RE.test(x.chat || '')) || !(ID_RE.test(x.from || ''))) return false;
     if (!STATES.includes(x.state)) return false;
+    if ((this.core.gone[x.chat] || 0) >= (Number(x.ts) || 0) && this.core.gone[x.chat]) return false;       // of a chat deleted since
+    if (this.core._isGone(x.chat)) return false;
     const m = {
       id: x.id, chat: x.chat, from: x.from, ts: Number(x.ts) || 0, kind: x.kind, state: x.state, mt: Number(x.mt) || 0,
       ...(typeof x.text === 'string' ? { text: x.text.slice(0, 8000) } : {}),
@@ -547,10 +552,22 @@ export class Link {
     c.ct = now();
     for (const conn of this.mine.values()) this._send(conn, { t: 'self-contact', c: this._contactOut(c) });
   }
-  pushContactDel(id) { if (this.acct) for (const conn of this.mine.values()) this._send(conn, { t: 'self-cdel', id }); }
+  /** A contact or a group deleted, told to the person's other devices (those away learn it when they are back: see _hello). */
+  pushGone(id, at, except) { if (this.acct) for (const conn of this.mine.values()) if (conn !== except) this._tellGone(conn, id, at); }
+  _tellGone(conn, id, at) { this._send(conn, { t: GID_RE.test(id) ? 'self-gdel' : 'self-cdel', id, at }); }
+  /** Deleted here after that device had it: not taken back, and the device is told (one before 2.2 does not know it). */
+  _wasDeleted(x, all, conn) {
+    const at = this.core.gone[x.id];
+    if (!at) return false;
+    if (all) { delete this.core.gone[x.id]; S.kv.set('gone', this.core.gone); return false; }       // joining an account: its contacts as they are
+    if (this.core._since(x) > at) return false;
+    if (conn) this._tellGone(conn, x.id, at);
+    return true;
+  }
 
-  async _contactIn(x, all) {
+  async _contactIn(x, all, conn) {
     if (!x || !ID_RE.test(x.id || '') || x.id === this.core.myId || this.isMine(x.id) || typeof x.spki !== 'string') return;
+    if (this._wasDeleted(x, all, conn)) return;
     try { if (await C.fingerprint(C.unb64(x.spki)) !== x.id) return; } catch (e) { return; }
     const local = this.core.contacts.get(x.id);
     if (local && (local.ct || 0) >= (Number(x.ct) || 0) && !all) return;
@@ -568,17 +585,18 @@ export class Link {
   }
 
   pushGroup(g) { if (this.acct && g) for (const conn of this.mine.values()) this._send(conn, { t: 'self-group', g }); }
-  pushGroupDel(id) { if (this.acct) for (const conn of this.mine.values()) this._send(conn, { t: 'self-gdel', id }); }
-  async _groupIn(g, all) {
-    if (!g || !GID_RE.test(g.id || '') || !Array.isArray(g.members) || g.members.length > 64 || !g.members.every(id => ID_RE.test(id))) return;
+  async _groupIn(g, all, conn) {
+    if (!g || !GID_RE.test(g.id || '') || !Array.isArray(g.members) || g.members.length > 256 || !g.members.every(id => ID_RE.test(id))) return;
+    if (this._wasDeleted({ ...g, owner: g.owner || 'x' }, all, conn)) return;
     const local = this.core.groups.get(g.id);
     const v = Number(g.v) || 1;
     if (local && local.v >= v && !all) return;
-    const list = x => Array.isArray(x) ? x.filter(id => ID_RE.test(id)).slice(0, 64) : [];
+    const list = x => Array.isArray(x) ? x.filter(id => ID_RE.test(id)).slice(0, 256) : [];
     const ok = {
       id: g.id, name: String(g.name || '…').slice(0, 40), owner: ID_RE.test(g.owner || '') ? g.owner : g.members[0], members: g.members, v,
       created: Number(g.created) || now(), admins: list(g.admins), banned: list(g.banned), posters: list(g.posters),
       mode: ['all', 'admins', 'owner', 'list'].includes(g.mode) ? g.mode : 'all', limits: {}, closed: !!g.closed, ...(g.removed ? { removed: true } : {}),
+      ...(g.kind === 'channel' ? { kind: 'channel', count: Math.max(0, Math.min(100000, Math.floor(Number(g.count)) || 0)) } : {}), ...(Array.isArray(g.invited) ? { invited: list(g.invited) } : {}),
     };
     if (g.limits && typeof g.limits === 'object') for (const [id, x] of Object.entries(g.limits)) if (ID_RE.test(id) && (x === 'slow' || x === 'mute')) ok.limits[id] = x;
     this.core.groups.set(ok.id, ok);

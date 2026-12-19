@@ -10,7 +10,9 @@ import { LEVELS } from './game-ai.js';
 import { CARDS } from './cards.js';
 import { poolView, FELT, FRAME, CUE } from './pool-ui.js';
 import { gameWindow } from './game-win.js';
-import { messageMic } from './voice.js';
+import { t } from './i18n.js';
+import { sendDirect } from './voice.js';
+import { Recording, drafts } from './voice-rec.js';
 import { FELTS, FRAMES, CLOCKS, CUES } from './pool.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -284,7 +286,8 @@ export function initGameUi(x) {
     const who = s.kind === 'group' ? s.host : s.peer;
     if (f && s.kind !== 'local') toast(typeof f === 'function' ? f(name(who)) : f);
     ui.min = false; ui.promo = null; ui.sel = -1; ui.mor = null; ui.lvl = false; ui.emo = false; ui.voices = []; ui.more = false; ui.missed = 0; ui.peek = null; ui.rot = false; ui.pool = null;
-    if (ui.rec) stopVoice(false);
+    // a recording still going on when the game ends is not lost: it waits in the chat, to be heard, sent or deleted
+    if (ui.rec) { const v = ui.rec; ui.rec = null; v.r.finish().then(o => o && drafts.set(v.chat, o)); }
   });
   games.on('gone', ({ id }) => toast(T().gone(name(id))));
   games.on('emote', ({ from, e }) => floatEmote(from, e));
@@ -473,14 +476,14 @@ export function initGameUi(x) {
       p.act = h('button', { class: 'iconbtn primary', id: 'gcsend', type: 'button' });
       // the keyboard stays open after a message is sent
       p.act.addEventListener('pointerdown', e => e.preventDefault());
-      p.act.addEventListener('click', () => { if (ui.rec) stopVoice(true); else if (p.input.value.trim()) say(); else startVoice(chat); });
+      p.act.addEventListener('click', () => { if (ui.rec) stopVoice(); else if (p.input.value.trim()) say(); else startVoice(chat); });
       p.call = h('button', { class: 'iconbtn', id: 'gccall', type: 'button', title: T_.call, 'aria-label': T_.call, onclick: () => games.s && games.s.kind === 'peer' ? startCall(chat, false) : startGroupCall(chat) }, icon('phone'));
       const grp = core.groups.get(chat);
       p.el = h('aside', { class: 'gchatpane', id: 'gchatpane', 'aria-label': T_.chat },
         h('header', {}, avatar(chat, 'sm'), h('b', { text: grp ? grp.name : name(chat) }), p.call,
           h('button', { class: 'iconbtn', id: 'gchathide', type: 'button', title: T_.chatHide, 'aria-label': T_.chatHide, onclick: () => games.s && setChat(games.s, false) }, icon('close'))),
-        p.list, p.emo,
-        h('div', { class: 'gcsay' }, h('button', { class: 'iconbtn', type: 'button', title: T_.emote, 'aria-label': T_.emote, onclick: () => { p.emo.hidden = !p.emo.hidden; } }, icon('smile')), p.input, p.act));
+        p.list, p.emo, p.draft = h('div', { class: 'gcdraft' }),
+        p.say = h('div', { class: 'gcsay' }, h('button', { class: 'iconbtn', type: 'button', title: T_.emote, 'aria-label': T_.emote, onclick: () => { p.emo.hidden = !p.emo.hidden; } }, icon('smile')), p.input, p.act));
       document.body.append(p.el);
       S.messages.chat(chat, 40).then(l => { if (ui.pane !== p) return; for (const m of l) paneMsg(m); p.list.scrollTop = p.list.scrollHeight; if (x.markRead) x.markRead(chat); });
     }
@@ -488,11 +491,17 @@ export function initGameUi(x) {
   }
   function paintPane() {
     const p = ui.pane; if (!p) return;
-    const T_ = T(), k = ui.rec ? 'send' : p.input.value.trim() ? 'send' : 'mic', label = ui.rec ? T_.voiceStop : k === 'send' ? T_.send : T_.voice;
+    const T_ = T(), d = !ui.rec && drafts.get(p.chat), k = ui.rec ? (sendDirect() ? 'send' : 'check') : p.input.value.trim() ? 'send' : 'mic', label = ui.rec ? stopLabel() : k === 'send' ? T_.send : T_.voice;
     p.act.replaceChildren(icon(k)); p.act.title = label; p.act.setAttribute('aria-label', label); p.act.classList.toggle('rec', !!ui.rec);
     p.input.disabled = !!ui.rec; p.input.placeholder = ui.rec ? T_.recording : T_.chatSay;
     p.call.hidden = !!(x.inCall && x.inCall());
+    if (d) { const el = x.draftBox(p.chat, 'gpane'); if (p.draft.firstChild !== el) p.draft.replaceChildren(el); }
+    else if (ui.rec) { if (!p.draft.querySelector('#gvdel')) p.draft.replaceChildren(h('div', { class: 'grec' }, h('i', { class: 'dot' }), T_.recording, recDelete())); }
+    else if (p.draft.firstChild) p.draft.replaceChildren();
+    p.say.hidden = !!d;
   }
+  const stopLabel = () => sendDirect() ? T().voiceStop : t('recListen');
+  drafts.on(chat => { if (games.s && chatOf(games.s) === chat) render(); });
   const shown = m => ['text', 'image', 'voice', 'file', 'call'].includes(m.kind);
   function paneMsg(m) {
     const p = ui.pane; if (!p || !shown(m) || m.chat !== p.chat) return;
@@ -766,11 +775,11 @@ export function initGameUi(x) {
     const T_ = T(), chat = chatOf(s);
     const bar = h('div', { class: 'gcomm' },
       x.inCall && x.inCall() ? null : h('button', { class: 'iconbtn', id: 'gcall', title: T_.call, 'aria-label': T_.call, onclick: () => s.kind === 'peer' ? startCall(chat, false) : startGroupCall(chat) }, icon('phone')),
-      h('button', { class: 'iconbtn' + (ui.rec ? ' rec' : ''), id: 'gvoice', title: ui.rec ? T_.voiceStop : T_.voice, 'aria-label': ui.rec ? T_.voiceStop : T_.voice, onclick: () => ui.rec ? stopVoice(true) : startVoice(chat) }, icon(ui.rec ? 'send' : 'mic')),
-      ui.rec ? h('span', { class: 'grec' }, h('i', { class: 'dot' }), T_.recording) : null,
+      h('button', { class: 'iconbtn' + (ui.rec ? ' rec' : ''), id: 'gvoice', title: ui.rec ? stopLabel() : T_.voice, 'aria-label': ui.rec ? stopLabel() : T_.voice, onclick: () => ui.rec ? stopVoice() : startVoice(chat) }, icon(ui.rec ? (sendDirect() ? 'send' : 'check') : 'mic')),
+      ui.rec ? h('span', { class: 'grec' }, h('i', { class: 'dot' }), T_.recording) : null, ui.rec ? recDelete() : null,
       h('button', { class: 'iconbtn' + (ui.emo ? ' on' : ''), id: 'gemo', title: T_.emote, 'aria-label': T_.emote, onclick: () => { ui.emo = !ui.emo; render(); } }, icon('smile')));
     if (x.holdMic && !ui.rec) x.holdMic(bar.querySelector('#gvoice'));
-    const out = [bar];
+    const out = [!ui.rec && drafts.get(chat) ? x.draftBox(chat, 'gbar') : bar];       // in place of the buttons: the board keeps its size
     if (ui.emo) out.push(h('div', { class: 'gemos', role: 'group', 'aria-label': T_.emote }, EMOTES.map((e, i) => h('button', { type: 'button', 'data-e': i, onclick: () => { games.emote(i); ui.emo = false; render(); } }, e))));
     for (const m of ui.voices) out.push(h('button', { class: 'gvoicein' + (m.playing ? ' on' : ''), onclick: () => playVoice(m) }, icon(m.playing ? 'pause' : 'play'), h('span', { text: T_.voiceFrom(name(m.from)) })));
     return h('div', { class: 'gcommwrap' }, out);
@@ -787,28 +796,22 @@ export function initGameUi(x) {
     return out.length ? h('div', { class: 'gsidetalk' }, out) : null;
   }
   async function startVoice(chat) {
-    let stream, tail;
-    try { ({ stream, tail } = await messageMic(!!(x.inCall && x.inCall()))); }
+    if (ui.recOpening) return;
+    ui.recOpening = true;
+    try { ui.rec = { chat, r: await Recording.start({ inCall: !!(x.inCall && x.inCall()), max: 180, onMax: () => stopVoice() }) }; }
     catch (e) { toast(t(e.name === 'NoRealMic' ? 'noMicReal' : 'noMedia')); return; }
-    const mime = window.MediaRecorder && MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
-    const rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
-    const parts = [];
-    rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
-    ui.rec = { rec, stream, parts, tail, chat, started: Date.now(), limit: setTimeout(() => stopVoice(true), 3 * 60000) };
-    rec.start(250);
+    finally { ui.recOpening = false; }
     render();
   }
-  function stopVoice(send) {
-    const r = ui.rec; if (!r) return;
-    ui.rec = null; clearTimeout(r.limit);
-    const dur = Math.round((Date.now() - r.started) / 1000);
-    r.rec.onstop = () => {
-      r.stream.getTracks().forEach(x => x.stop());
-      if (send && dur >= 1) core.sendFile(r.chat, new Blob(r.parts, { type: 'audio/webm' }), 'voice', `voice-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.webm`, { dur });
-    };
-    if (send && r.tail) setTimeout(() => r.rec.stop(), r.tail); else r.rec.stop();
-    render();
+  /** Sent, or kept to be heard first (see recorded in ui.js). */
+  async function stopVoice() {
+    const v = ui.rec; if (!v) return;
+    ui.rec = null; render();
+    const out = await v.r.finish();
+    if (out) await x.recorded(v.chat, out);
   }
+  async function dropVoice() { const v = ui.rec; if (v && await x.dropRecording(v.r) && ui.rec === v) { ui.rec = null; render(); } }
+  const recDelete = () => h('button', { class: 'iconbtn', id: 'gvdel', type: 'button', title: t('delete'), 'aria-label': t('delete'), onclick: dropVoice }, icon('trash'));
   /** A voice message arrived in the chat of the game being played: it can be heard without leaving the game. */
   function voiceIn(m) {
     const s = games.s;

@@ -50,7 +50,13 @@ const oldFile = d => { const find = dir => fs.readdirSync(dir, { withFileTypes: 
     check('C is away', await waitFor(async () => !(await online(A, C.id)), 60000));
 
     // ---- the button, as a person would press it
-    await A.page.click('#me > button:first-child'); await A.page.click('.tile[data-sec="remote"]'); await A.page.waitForSelector('#irrenew'); await A.page.click('#irrenew');
+    await A.page.click('#me > button:first-child'); await A.page.click('.tile[data-sec="remote"]'); await A.page.waitForSelector('#irrenew');
+    // nothing happens unless the answer is yes: Cancel, Back, and a press outside the question
+    for (const [how, no] of [['Cancel', () => A.page.click('#cfmno')], ['Back', () => ev(A, () => window.__sharikBack())], ['a press outside', () => A.page.mouse.click(5, 5)]]) {
+      await A.page.click('#irrenew'); await A.page.waitForSelector('.askov'); await no();
+      check(how + ': no new key', await waitFor(async () => !(await A.page.$('.askov'))) && await ev(A, () => window.__sharik.core.iroh) === A.key && !(await waits(A)));
+    }
+    await A.page.click('#irrenew');
     await A.page.waitForFunction(() => /لن ينقطع أحد/.test(document.querySelector('.askov').textContent), null, { timeout: 5000 }).then(() => check('it says nobody is cut off', true), () => check('it says nobody is cut off', false));
     await A.page.screenshot({ path: path.join(OUT, 'newkey-ask.png') });
     await A.page.evaluate(() => document.querySelector('#cfmok').click());

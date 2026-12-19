@@ -85,17 +85,40 @@ export const messages = {
   last: async chat => (await messages.chat(chat, 1))[0] || null,
   all: () => tx('messages', 'readonly', s => s.getAll()),
   byState: st => tx('messages', 'readonly', s => s.index('state').getAll(st)),
+  /** A chat's messages and what they carried (photos, voice, files kept in the app), all in one go. → their ids */
   async deleteChat(chat) {
-    const list = await messages.chat(chat, Infinity);
-    for (const m of list) { await messages.del(m.id); if (m.file && m.file.fid) await blobs.del(m.file.fid); }
+    const d = await db();
+    return new Promise((res, rej) => {
+      const ids = [], t = d.transaction(['messages', 'blobs'], 'readwrite'), b = t.objectStore('blobs');
+      const r = t.objectStore('messages').index('chat').openCursor(IDBKeyRange.bound([chat, -Infinity], [chat, []]));
+      r.onsuccess = () => { const c = r.result; if (!c) return; ids.push(c.value.id); b.delete(c.value.id); c.delete(); c.continue(); };
+      t.oncomplete = () => res(ids);
+      t.onerror = t.onabort = () => rej(t.error);
+    });
   },
 };
 
 export const blobs = {
+  keys: () => tx('blobs', 'readonly', s => s.getAllKeys()),
   get: k => tx('blobs', 'readonly', s => s.get(k)),
   put: (k, v) => tx('blobs', 'readwrite', s => s.put(v, k)),
   del: k => tx('blobs', 'readwrite', s => s.delete(k)),
 };
+
+/** Photos, voice messages and files whose message is gone (until 2.1.2 clearing a chat or removing a contact left them). → how many */
+export async function sweepBlobs() {
+  const d = await db();
+  return new Promise((res, rej) => {
+    let n = 0;
+    const t = d.transaction(['messages', 'blobs'], 'readwrite'), b = t.objectStore('blobs'), r = t.objectStore('messages').getAllKeys();
+    r.onsuccess = () => {
+      const known = new Set(r.result), k = b.getAllKeys();
+      k.onsuccess = () => { for (const id of k.result) if (typeof id === 'string' && /^[0-9a-f]{24}$/.test(id) && !known.has(id)) { b.delete(id); n++; } };
+    };
+    t.oncomplete = () => res(n);
+    t.onerror = t.onabort = () => rej(t.error);
+  });
+}
 
 /** Erases everything this app keeps on this device (a device that leaves its person's account). */
 export async function wipe() {
