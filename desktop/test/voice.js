@@ -37,6 +37,40 @@ const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + 
     await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'off')); r = await ask(); check('no clean-up: the browser\'s own off too, but never the echo canceller', r.ns === false && r.ec === true, JSON.stringify(r));
     await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'strong')); r = await ask(); check('the strong clean-up gives a live track', r.ok === 'live' && r.ns === true, JSON.stringify(r));
     check('it is kept on this device only, not sent to linked ones', await ev(async () => { const s = await (await fetch('js/link.js')).text(); const m = s.match(/const SETTINGS = (\/.*\/);/); return !!m && !new RegExp(m[1].slice(1, -1)).test('sharik.dev.mic') && !new RegExp(m[1].slice(1, -1)).test('sharik.dev.voiceClean'); }));
+    // voice messages (2.1.2): a choice of their own, on from the start; what is recorded is measured
+    const asked = on => ev(async on => { const v = await import('./js/voice.js'); if (on !== null) v.setMsgClean(on); const m = await v.messageMic(); m.stream.getTracks().forEach(t => t.stop()); const a = window.__asked.at(-1).audio; return { on: v.msgClean(), ns: a.noiseSuppression, ec: a.echoCancellation, gc: a.autoGainControl, tail: m.tail }; }, on);
+    await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'off'));
+    let q = await asked(null); check('voice messages are cleaned from the start, whatever was chosen for calls', q.on && q.ns && q.ec && q.gc && q.tail > 0, JSON.stringify(q));
+    q = await asked(false); check('turned off: recorded as it sounds', !q.on && !q.ns && !q.ec && !q.gc && q.tail === 0, JSON.stringify(q));
+    check('during a call the echo canceller stays even then', await ev(async () => { const v = await import('./js/voice.js'); const m = await v.messageMic(true); m.stream.getTracks().forEach(t => t.stop()); return window.__asked.at(-1).audio.echoCancellation; }));
+    check('and calls are not touched by it', await ev(async () => (await import('./js/voice.js')).voiceClean()) === 'off');
+    await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'strong'));
+    const heard = on => ev(async on => {
+      const v = await import('./js/voice.js'); v.setMsgClean(on);
+      // steady noise, and four "words" of 400 ms, as a microphone would give them
+      const md = navigator.mediaDevices, before = md.getUserMedia, ctx = new AudioContext(), dest = ctx.createMediaStreamDestination();
+      const nb = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.012;
+      const n = ctx.createBufferSource(); n.buffer = nb; n.loop = true; n.connect(dest); n.start();
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 400; g.gain.value = 0; o.connect(g).connect(dest); o.start();
+      md.getUserMedia = async () => dest.stream;
+      const { stream, tail } = await v.messageMic(); md.getUserMedia = before;
+      const rec = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 32000 }), parts = []; rec.ondataavailable = e => parts.push(e.data);
+      rec.start(250);
+      const t0 = ctx.currentTime + 1.2; for (let k = 0; k < 4; k++) { g.gain.setValueAtTime(0.25, t0 + k * 1.2); g.gain.setValueAtTime(0, t0 + k * 1.2 + 0.4); }
+      await new Promise(r => setTimeout(r, (t0 - ctx.currentTime + 4 * 1.2 - 0.8) * 1000 + tail));           // stopped just as the last word ends, plus the tail
+      await new Promise(r => { rec.onstop = r; rec.stop(); });
+      const a = (await ctx.decodeAudioData(await new Blob(parts).arrayBuffer())), x = a.getChannelData(0), w = Math.round(a.sampleRate / 100), lv = [];
+      for (let i = 0; i + w <= x.length; i += w) { let s = 0; for (let j = 0; j < w; j++) s += x[i + j] ** 2; lv.push(Math.sqrt(s / w)); }
+      stream.getTracks().forEach(t => t.stop()); ctx.close();
+      const words = []; let from = -1; lv.forEach((l, i) => { if (l > 0.08 && from < 0) from = i; if ((l <= 0.08 || i === lv.length - 1) && from >= 0) { words.push((i - from) * 10); from = -1; } });
+      const quiet = lv.slice(30, 90).sort((p, q) => p - q); return { words, noise: quiet[quiet.length >> 1] };
+    }, on);
+    const raw = await heard(false), cl = await heard(true);
+    console.log('recorded', JSON.stringify({ raw, cl }));
+    check('the noise between the words is at least 12 dB lower', cl.noise < raw.noise / 4, JSON.stringify([raw.noise, cl.noise]));
+    check('no word loses its beginning or its end', cl.words.length === 4 && cl.words.every((ms, i) => ms >= raw.words[i] - 30), JSON.stringify([raw.words, cl.words]));
+    await ev(() => localStorage.removeItem('sharik.dev.msgClean'));
+
     // Settings → Sounds
     await page.click('.bar .chip:last-of-type'); await page.click('[data-sec=sounds]'); await page.waitForSelector('#voiceset');
     const opts = await ev(() => [...document.querySelectorAll('#micpick option')].map(o => o.textContent));
@@ -44,6 +78,8 @@ const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + 
     await page.selectOption('#micpick', 'r1'); check('picking one keeps it', await ev(() => localStorage.getItem('sharik.dev.mic')) === 'r1');
     await page.click('#vc-std'); check('the level is kept', await ev(() => localStorage.getItem('sharik.dev.voiceClean')) === 'std' && await ev(() => document.querySelector('#vc-std').getAttribute('aria-pressed')) === 'true');
     await ev(() => { navigator.mediaDevices.enumerateDevices = navigator.mediaDevices.__real; navigator.mediaDevices.getUserMedia = navigator.mediaDevices.__gum; localStorage.removeItem('sharik.dev.mic'); });
+    check('voice messages have their own switch there, on', await page.isChecked('#msgclean'));
+    await page.uncheck('#msgclean'); check('turned off there', await ev(() => localStorage.getItem('sharik.dev.msgClean')) === 'off'); await page.check('#msgclean');
     await page.click('#mictest');
     const moved = await (async () => { for (let i = 0; i < 30; i++) { const w = await ev(() => parseFloat(document.querySelector('.micmeter i').style.width) || 0); if (w > 0) return w; await page.waitForTimeout(100); } return 0; })();
     check('the test shows the voice moving', moved > 0, String(moved));

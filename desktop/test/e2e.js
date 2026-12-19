@@ -99,8 +99,21 @@ const openChatNamed = async (d, nm) => { await d.page.evaluate(() => { const l =
     log('  photo shown inline on B: yes');
 
     // 4. voice message (fake microphone)
+    // held: the menu with the clean-up switch, and no recording; with a finger too
+    const must = (what, ok) => { if (!ok) throw new Error(what); log('  ' + what); };
+    const kept = () => A.page.evaluate(() => localStorage.getItem('sharik.dev.msgClean')), mb = await (await A.page.$('.composer .sendbtn')).boundingBox(), mx = mb.x + mb.width / 2, my = mb.y + mb.height / 2;
+    await A.page.mouse.move(mx, my); await A.page.mouse.down(); await sleep(700); await A.page.mouse.up(); await sleep(200);
+    must('holding the microphone button opens its menu, nothing is recorded', !!(await A.page.$('#menu')) && !(await A.page.$('.recbar')));
+    await A.page.screenshot({ path: path.join(OUT, 'voice-hold.png') });
+    await A.page.click('#menu button'); must('chosen there: voice messages are not cleaned', (await kept()) === 'off' && !(await A.page.$('.recbar')));
+    const cdp = await A.page.context().newCDPSession(A.page), tap = (type, on) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: on ? [{ x: mx, y: my }] : [] });
+    await tap('touchStart', true); await sleep(800); await tap('touchEnd', false); await sleep(500);
+    must('a finger held does the same', !!(await A.page.$('#menu')) && !(await A.page.$('.recbar')) && (await kept()) === 'off');
+    await A.page.click('#menu button'); must('and it is on again', (await kept()) === 'on');
     await A.page.click('.composer .sendbtn');
     await A.page.waitForSelector('.recbar');
+    must('a plain press records, and says the voice is cleaned', !!(await A.page.$('#recclean')));
+    await A.page.screenshot({ path: path.join(OUT, 'voice-rec.png') });
     await sleep(2200);
     await A.page.click('.composer .sendbtn');
     await B.page.waitForSelector('.msg.in .voice', { timeout: 15000 });

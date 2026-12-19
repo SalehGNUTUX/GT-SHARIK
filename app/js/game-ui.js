@@ -10,7 +10,7 @@ import { LEVELS } from './game-ai.js';
 import { CARDS } from './cards.js';
 import { poolView, FELT, FRAME, CUE } from './pool-ui.js';
 import { gameWindow } from './game-win.js';
-import { micStream } from './voice.js';
+import { messageMic } from './voice.js';
 import { FELTS, FRAMES, CLOCKS, CUES } from './pool.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -769,6 +769,7 @@ export function initGameUi(x) {
       h('button', { class: 'iconbtn' + (ui.rec ? ' rec' : ''), id: 'gvoice', title: ui.rec ? T_.voiceStop : T_.voice, 'aria-label': ui.rec ? T_.voiceStop : T_.voice, onclick: () => ui.rec ? stopVoice(true) : startVoice(chat) }, icon(ui.rec ? 'send' : 'mic')),
       ui.rec ? h('span', { class: 'grec' }, h('i', { class: 'dot' }), T_.recording) : null,
       h('button', { class: 'iconbtn' + (ui.emo ? ' on' : ''), id: 'gemo', title: T_.emote, 'aria-label': T_.emote, onclick: () => { ui.emo = !ui.emo; render(); } }, icon('smile')));
+    if (x.holdMic && !ui.rec) x.holdMic(bar.querySelector('#gvoice'));
     const out = [bar];
     if (ui.emo) out.push(h('div', { class: 'gemos', role: 'group', 'aria-label': T_.emote }, EMOTES.map((e, i) => h('button', { type: 'button', 'data-e': i, onclick: () => { games.emote(i); ui.emo = false; render(); } }, e))));
     for (const m of ui.voices) out.push(h('button', { class: 'gvoicein' + (m.playing ? ' on' : ''), onclick: () => playVoice(m) }, icon(m.playing ? 'pause' : 'play'), h('span', { text: T_.voiceFrom(name(m.from)) })));
@@ -786,26 +787,26 @@ export function initGameUi(x) {
     return out.length ? h('div', { class: 'gsidetalk' }, out) : null;
   }
   async function startVoice(chat) {
-    let stream;
-    try { stream = await micStream(); }
+    let stream, tail;
+    try { ({ stream, tail } = await messageMic(!!(x.inCall && x.inCall()))); }
     catch (e) { toast(t(e.name === 'NoRealMic' ? 'noMicReal' : 'noMedia')); return; }
     const mime = window.MediaRecorder && MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
     const parts = [];
     rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
-    ui.rec = { rec, stream, parts, chat, started: Date.now(), limit: setTimeout(() => stopVoice(true), 3 * 60000) };
+    ui.rec = { rec, stream, parts, tail, chat, started: Date.now(), limit: setTimeout(() => stopVoice(true), 3 * 60000) };
     rec.start(250);
     render();
   }
   function stopVoice(send) {
     const r = ui.rec; if (!r) return;
     ui.rec = null; clearTimeout(r.limit);
+    const dur = Math.round((Date.now() - r.started) / 1000);
     r.rec.onstop = () => {
       r.stream.getTracks().forEach(x => x.stop());
-      const dur = Math.round((Date.now() - r.started) / 1000);
       if (send && dur >= 1) core.sendFile(r.chat, new Blob(r.parts, { type: 'audio/webm' }), 'voice', `voice-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.webm`, { dur });
     };
-    r.rec.stop();
+    if (send && r.tail) setTimeout(() => r.rec.stop(), r.tail); else r.rec.stop();
     render();
   }
   /** A voice message arrived in the chat of the game being played: it can be heard without leaving the game. */

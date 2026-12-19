@@ -166,6 +166,7 @@ input, textarea { font: inherit; color: inherit; }
 .sendbtn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, var(--accent2), var(--accent)); color: #fff; flex: none; box-shadow: 0 4px 14px rgba(14,165,233,.35); }
 .sendbtn .ic { width: 19px; height: 19px; }
 .recbar { flex: 1; display: flex; align-items: center; gap: .6rem; padding: 0 .4rem; color: var(--danger); font-weight: 700; }
+.recclean { display: inline-flex; align-items: center; gap: .3rem; margin-inline-start: auto; color: var(--muted); font-size: .8rem; font-weight: 500; white-space: nowrap; } .recclean .ic { width: 16px; height: 16px; }
 .recbar .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--danger); animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
 .notice { padding: .6rem 1rem; text-align: center; font-size: .85rem; color: var(--muted); background: var(--panel); border-top: 1px solid var(--line); }

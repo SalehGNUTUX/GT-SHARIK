@@ -15,7 +15,7 @@ import { NetState, describe } from './net-state.js';
 import { AppLock, MIN as LOCK_MIN, AFTER as LOCK_AFTER } from './lock.js';
 import { patternPad, isPattern, DOTS } from './pattern.js';
 import * as sounds from './sounds.js';
-import { micStream, mics, micId, setMic, voiceClean, setVoiceClean, meter } from './voice.js';
+import { micStream, messageMic, msgClean, setMsgClean, mics, micId, setMic, voiceClean, setVoiceClean, meter } from './voice.js';
 import { avatarUrl, builtin, AVATAR_COUNT, photoFromFile } from './avatars.js';
 
 // ------------------------------------------------------------------ tiny DOM helper
@@ -99,7 +99,7 @@ async function boot() {
   calls = new Calls(core);
   gcalls = new GroupCalls(core);
   games = new Games(core);
-  gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall: () => !!((calls && calls.call) || (gcalls && gcalls.call)) });
+  gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall, holdMic: btn => holdMic(btn, () => true) });
   if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
@@ -1290,7 +1290,8 @@ function renderComposer() {
   const setAction = () => {
     const hasText = ta.value.trim().length > 0;
     action.replaceChildren(icon(hasText ? 'send' : 'mic'));
-    action.title = hasText ? t('send') : t('record');
+    action.title = hasText ? t('send') : t('record') + ' — ' + t('recHold');
+    action.setAttribute('aria-label', hasText ? t('send') : t('record'));
   };
   const send = () => {
     const v = ta.value; if (!v.trim()) return;
@@ -1304,6 +1305,7 @@ function renderComposer() {
   ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
   ta.addEventListener('paste', e => { const fs = [...(e.clipboardData && e.clipboardData.files || [])]; if (fs.length) { e.preventDefault(); sendFiles(fs); } });
   action.addEventListener('click', () => { if (ta.value.trim()) send(); else startRecording(); });
+  holdMic(action, () => !ta.value.trim());
   setAction();
   // the emoji panel, above the box, two ways: the button beside the box sends the emoji at once; the one inside the box
   // puts it where the cursor is, to add words or more emojis before sending (and while changing a message, both do)
@@ -1396,33 +1398,67 @@ function sendFiles(files) {
   }
 }
 
+const inCall = () => !!((calls && calls.call) || (gcalls && gcalls.call));
+/** Holding the microphone button (or a right click): the cleaning of voice messages, on or off. A plain press records as ever. */
+function holdMic(btn, can) {
+  let timer = null, held = false, x = 0, y = 0;
+  const open = touch => {
+    clearTimeout(timer); timer = null;
+    if (!can() || ui.rec) return;
+    const on = msgClean(), r = btn.getBoundingClientRect();
+    popMenu(r.left, r.top, [['clean', t(on ? 'recCleanOff' : 'recCleanOn'), () => { setMsgClean(!on); toast(t(on ? 'recCleanIsOff' : 'recCleanIsOn')); }]]);
+    const menu = $('#menu'); menu.style.top = Math.max(8, r.top - menu.offsetHeight - 8) + 'px';
+    if (touch) untilLifted(menu);
+  };
+  btn.addEventListener('pointerdown', e => {
+    held = false; clearTimeout(timer); timer = null;
+    if (e.button !== 0 || !can()) return;
+    x = e.clientX; y = e.clientY;
+    timer = setTimeout(() => { held = true; open(e.pointerType === 'touch'); }, 500);
+  });
+  const drop = () => { clearTimeout(timer); timer = null; };
+  btn.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > 12) drop(); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(ev, drop);
+  btn.addEventListener('contextmenu', e => {
+    if (!can()) return;
+    e.preventDefault(); e.stopPropagation();
+    if (held) return;                                     // the hold has opened it already
+    const touch = timer !== null || e.pointerType === 'touch'; if (touch) held = true;
+    open(touch);
+  });
+  // the press that opened the menu must not also start a recording
+  btn.addEventListener('click', e => { if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+}
+
 async function startRecording() {
-  let stream;
-  try { stream = await micStream(); }
+  let stream, tail;
+  try { ({ stream, tail } = await messageMic(inCall())); }
   catch (e) { toast(t(e.name === 'NoRealMic' ? 'noMicReal' : 'noMedia')); return; }
   const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
   const rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
   const parts = [];
   rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
-  ui.rec = { rec, stream, parts, started: Date.now(), chat: ui.chat, timer: setInterval(() => { const s = $('#rectime'); if (s) s.textContent = duration((Date.now() - ui.rec.started) / 1000); if (Date.now() - ui.rec.started > 10 * 60000) stopRecording(true); }, 250) };
+  ui.rec = { rec, stream, parts, tail, clean: msgClean(), started: Date.now(), chat: ui.chat, timer: setInterval(() => { const s = $('#rectime'); if (s) s.textContent = duration((Date.now() - ui.rec.started) / 1000); if (Date.now() - ui.rec.started > 10 * 60000) stopRecording(true); }, 250) };
   rec.start(250);
   renderComposer();
 }
 function stopRecording(send) {
   const r = ui.rec; if (!r) return;
   ui.rec = null; clearInterval(r.timer);
+  const dur = Math.round((Date.now() - r.started) / 1000);
   r.rec.onstop = () => {
     r.stream.getTracks().forEach(x => x.stop());
-    const dur = Math.round((Date.now() - r.started) / 1000);
-    if (send && dur >= 1) core.sendFile(r.chat, new Blob(r.parts, { type: 'audio/webm' }), 'voice', `voice-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.webm`, { dur }, takeReply(r.chat));
+    if (send && dur >= 1) core.sendFile(r.chat, new Blob(r.parts, { type: 'audio/webm' }), 'voice', `voice-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.webm`, { dur }, re);
   };
-  r.rec.stop();
+  const re = send && dur >= 1 ? takeReply(r.chat) : undefined;
+  if (send && r.tail) setTimeout(() => r.rec.stop(), r.tail); else r.rec.stop();        // the last word is still on its way through the cleaning
   renderComposer();
 }
 function renderRecording(el) {
   el.append(h('div', { class: 'composer' },
     h('button', { class: 'iconbtn', title: t('cancel'), onclick: () => stopRecording(false) }, icon('trash')),
-    h('div', { class: 'recbar' }, h('i', { class: 'dot' }), h('span', { text: t('recording') }), h('span', { id: 'rectime', text: '0:00' })),
+    h('div', { class: 'recbar' }, h('i', { class: 'dot' }), h('span', { text: t('recording') }), h('span', { id: 'rectime', text: '0:00' }),
+      ui.rec.clean ? h('span', { class: 'recclean', id: 'recclean', title: t('cleanOn') }, icon('clean'), h('span', { text: t('cleanOn') })) : null),
     h('button', { class: 'sendbtn', title: t('sendVoice'), onclick: () => stopRecording(true) }, icon('send'))));
 }
 
@@ -2324,7 +2360,8 @@ function voiceSection() {
   drawLevels(); fill();
   box.append(h('b', { text: t('voiceTitle') }), h('div', { class: 'field' }, h('span', { text: t('micPick') }), sel),
     h('div', { class: 'mictest' }, test, bar), msg,
-    h('div', { class: 'field' }, h('span', { text: t('voiceClean') }), levels), h('p', { class: 'hint', text: t('vcHint') }));
+    h('div', { class: 'field' }, h('span', { text: t('vcCalls') }), levels), h('p', { class: 'hint', text: t('vcHint') }),
+    h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', id: 'msgclean', checked: msgClean(), onchange: e => setMsgClean(e.target.checked) }), h('span', {}, h('b', { text: t('msgClean') }), h('small', { text: t('msgCleanHint') }))));
   return box;
 }
 
