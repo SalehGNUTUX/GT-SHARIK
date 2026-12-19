@@ -27,6 +27,8 @@ import kotlin.concurrent.thread
 class LanNet(private val events: (JSONObject) -> Unit) {
 
     companion object {
+        /** Changes to iroh's keys and sides happen one after the other, across a restart of the page too. */
+        private val IROH_LOCK = Any()
         const val GROUP = "239.255.77.77"
         const val PORT = 53530
         const val MAX_SOCKETS = 48
@@ -231,30 +233,30 @@ class LanNet(private val events: (JSONObject) -> Unit) {
     // ------------------------------------------------------------------ the internet, by key (iroh)
 
     /** On or off (the global edition only); answers { on, id }: id is what to give the other person. */
-    @Synchronized
-    fun setIroh(on: Boolean): JSONObject {
+    fun setIroh(on: Boolean): JSONObject = synchronized(IROH_LOCK) {
         val ir = iroh
-        if (ir != null && GLOBAL) {
+        if (ir != null && GLOBAL && !stopped) {
             if (on) { irohOn = runCatching { ir.start(); true }.getOrElse { runCatching { ir.stop() }; false }; if (irohOn) startOld() }
             else { irohOn = false; ir.stop(); irohOld?.stop() }
         }
-        return irohInfo()
+        irohInfo()
     }
 
     /** Another account on this phone (app/js/accounts.js): its own key on the internet, none of the old links left. */
     @Volatile private var slot = ""
-    fun setAccount(s: String): Boolean {
-        if (s == slot) return true
+    fun setAccount(s: String): Boolean = synchronized(IROH_LOCK) {
+        if (s == slot) return@synchronized true
         slot = s; oldKeys = emptySet(); turns.clear()
         for (id in conns.keys.toList()) close(id)
         iroh?.let { if (it.useKey(keyName())) irohOn = false }
         irohOld?.useKey(oldName())
-        return true
+        true
     }
 
     fun irohInfo(): JSONObject {
         val id = if (irohOn) iroh?.id() else null
         return JSONObject().put("on", id != null).put("id", id ?: JSONObject.NULL).put("old", (if (id != null) irohOld?.id() else null) ?: JSONObject.NULL)
+            .put("oldKept", id != null && irohOld?.let { it.hasKey() && !it.isKey(keyName()) } == true)
     }
 
     private fun keyName() = if (slot.isEmpty()) "iroh.key" else "iroh-$slot.key"
@@ -273,25 +275,35 @@ class LanNet(private val events: (JSONObject) -> Unit) {
     /** old: those that may still know only the key of before (only they are let in by it, never anyone new). */
     fun irohAllow(keys: List<String>, openUntil: Long, old: List<String>) { iroh?.allow(keys, openUntil); oldKeys = old.toSet(); irohOld?.allow(old, 0L) }
 
-    @Synchronized
-    fun irohRenew(): JSONObject {
+    fun irohRenew(): JSONObject = synchronized(IROH_LOCK) {
         val ir = iroh; val old = irohOld
-        if (ir == null || old == null || !irohOn) return irohInfo()
+        if (ir == null || old == null || !irohOn || stopped) return@synchronized irohInfo()
         old.useKey(oldName())
-        if (old.hasKey()) return irohInfo()                       // one at a time
+        if (old.hasKey()) return@synchronized irohInfo()                       // one at a time
         if (ir.moveKey(oldName()) && runCatching { ir.start() }.isFailure) { ir.forget(); old.moveKey(keyName()) }      // as it was
         runCatching { ir.start() }
         startOld()
-        return irohInfo()
+        irohInfo()
     }
 
     /** Everyone knows the new key (or the person says so): the one before stops and is erased. */
-    @Synchronized
-    fun irohDropOld(): JSONObject { irohOld?.let { it.useKey(oldName()); it.forget() }; return irohInfo() }
+    fun irohDropOld(): JSONObject = synchronized(IROH_LOCK) { irohOld?.let { it.useKey(oldName()); it.forget() }; irohInfo() }
+
+    /** This account leaves this phone: its keys are erased, so nothing ties whoever comes next to it. */
+    fun irohForget(): Boolean = synchronized(IROH_LOCK) {
+        irohOn = false; oldKeys = emptySet()
+        irohOld?.let { it.useKey(oldName()); it.forget() }
+        iroh?.let { it.useKey(keyName()); it.forget() }
+        true
+    }
 
     /** The phone changed networks. A start that failed (no network yet) is tried again here too. */
-    @Synchronized
-    fun irohRefresh() { iroh?.let { if (irohOn) { runCatching { it.refresh() }; irohOld?.let { o -> if (o.hasKey()) runCatching { o.refresh() } } } } }
+    fun irohRefresh() = synchronized(IROH_LOCK) {
+        if (irohOn && !stopped) {
+            iroh?.let { runCatching { it.refresh() } }
+            irohOld?.let { if (it.hasKey()) runCatching { it.refresh() } }
+        }
+    }
     fun irohHeard(ms: Long) = irohOn && (iroh?.heard(ms) == true || irohOld?.heard(ms) == true)
     fun irohLost() = irohOn && iroh?.lost() == true
 
@@ -390,7 +402,8 @@ class LanNet(private val events: (JSONObject) -> Unit) {
 
     fun stop() {
         stopped = true
-        runCatching { iroh?.stop() }; runCatching { irohOld?.stop() }
+        // not on the caller's (main) thread: it may wait for a change under way. The next LanNet's iroh starts after it
+        thread(name = "sharik-iroh-stop", isDaemon = true) { synchronized(IROH_LOCK) { irohOn = false; runCatching { iroh?.stop() }; runCatching { irohOld?.stop() } } }
         announcer?.interrupt()
         runCatching { disc?.close() }
         runCatching { server?.close() }

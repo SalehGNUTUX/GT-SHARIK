@@ -20,8 +20,8 @@ android {
         applicationId 'io.github.salehgnutux.sharik'
         minSdk 26
         targetSdk 34
-        versionCode 30
-        versionName '2.1.1'
+        versionCode 31
+        versionName '2.1.2'
         // the edition: 'local' (the home network only, always) or 'global' (gradle -Pedition=global)
         buildConfigField 'String', 'EDITION', '"' + (global ? 'global' : 'local') + '"'
         // the phones' processors only (iroh ships x86 too, for emulators): keeps the APK small

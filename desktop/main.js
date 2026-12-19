@@ -245,6 +245,7 @@ function setupIpc() {
   handle('net:account', slot => network.setAccount(String(slot || '')));
   handle('net:iroh-allow', (ids, until, old) => network.irohAllow(ids, until, old));
   handle('net:iroh-renew', () => network.irohRenew());
+  handle('net:iroh-forget', () => network.irohForget());
   handle('net:iroh-drop-old', () => network.irohDropOld());
   handle('disc:start', info => network.startDiscovery(info));
   on('disc:update', info => network.updateInfo(info));

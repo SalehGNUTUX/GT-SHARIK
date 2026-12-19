@@ -7,6 +7,7 @@ export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"; export HERE D
 export PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=nonexistent ALSA_CONFIG_PATH=$XDG_RUNTIME_DIR/asound.conf
 printf 'pcm.!default { type null }\nctl.!default { type null }\n' > "$ALSA_CONFIG_PATH"
 NS=""; case $T in overlay|iroh|irlink|qrlink|newkey) NS="unshare -rn sh test/overlay-net.sh";; esac; export NS
+export LANG=ar_DZ.UTF-8 LC_ALL=ar_DZ.UTF-8 LANGUAGE=ar      # the tests look for the buttons by their Arabic names
 cd "$DESK"
 timeout -k 5 900 dbus-run-session -- bash -c '
   unset DISPLAY; export ELECTRON_OZONE_PLATFORM_HINT=wayland XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/w

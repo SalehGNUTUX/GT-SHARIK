@@ -196,7 +196,7 @@ export class Link {
     const msgs = since === Infinity ? [] : (await S.messages.all()).filter(m => m.kind !== 'sys' && m.ts >= since).sort((x, y) => x.ts - y.ts);
     this._send(conn, { t: 'link-count', n: msgs.length });
     await this._sendMsgs(conn, msgs);
-    conn.toldAt = now(); this._send(conn, { t: 'self-hi', ir: this.core.iroh || '', acc: this.hello() });
+    this.core._told(conn); this._send(conn, { t: 'self-hi', ir: this.core.iroh || '', acc: this.hello() });
     this._send(conn, { t: 'link-fin', lt: now() });
     this.syncFrom[dev.id] = now(); await S.kv.set('linkSync', this.syncFrom);
     this.pushList();
@@ -333,7 +333,7 @@ export class Link {
       case 'link-fin':
         this.syncFrom[conn.dev] = Number(m.lt) || 0; await S.kv.set('linkSync', this.syncFrom);
         this.joining = null;
-        conn.toldAt = now(); this._send(conn, { t: 'self-hi', ir: this.core.iroh || '', acc: this.hello() });
+        this.core._told(conn); this._send(conn, { t: 'self-hi', ir: this.core.iroh || '', acc: this.hello() });
         this.core._irohAllow();
         this.core.emit('link', { step: 'joined' });
         this.core.emit('contacts');
@@ -362,7 +362,7 @@ export class Link {
 
   _send(conn, obj) { conn.lastTx = now(); return conn.channel.send(obj).catch(() => {}); }
   _hello(conn) {
-    conn.toldAt = now(); this._send(conn, { t: 'self-hi', ir: this.core.iroh || '', acc: this.hello() });
+    this.core._told(conn); this._send(conn, { t: 'self-hi', ir: this.core.iroh || '', acc: this.hello() });
     this._send(conn, { t: 'self-state', contacts: [...this.core.contacts.values()].map(c => this._contactOut(c)), groups: [...this.core.groups.values()], profile: this.core.profile });
     this._send(conn, { t: 'self-since', lt: this.syncFrom[conn.dev] || 0 });
   }

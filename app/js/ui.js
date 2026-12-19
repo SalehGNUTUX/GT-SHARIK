@@ -245,6 +245,7 @@ function onboarding() {
       render(); linkJoinDialog();
     } }, icon('smartphone'), t('acctJoinHere'))),
     A.list().length > 1 ? h('div', { class: 'section' }, h('button', { class: 'btn wide ghost', id: 'obback', type: 'button', onclick: async () => {
+      if (native.net.irohForget) await native.net.irohForget().catch(() => {});
       await S.wipe(); A.forget(A.current()); location.reload();
     } }, icon('back'), t('acctBackTo', A.list().find(a => a.slot !== A.current()).name || '?'))) : null,
     h('p', { class: 'lockline' }, icon('lock'), te('privacyText')),

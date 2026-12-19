@@ -144,7 +144,7 @@ export class Core {
     this.native.discovery.onPeer(p => this._discovered(p));
     this.port = await n.listen();
     if (this.info.edition === 'global' && n.setOverlay && (await S.kv.get('overlay'))) this.overlay = !!(await n.setOverlay(true).catch(() => false));
-    if (this.info.edition === 'global' && n.setIroh && (await S.kv.get('iroh'))) { const r = (await n.setIroh(true).catch(() => null)) || {}; this.iroh = r.id || null; await this._prevFrom(r); this._irohAllow(); }
+    if (this.info.edition === 'global' && n.setIroh && (await S.kv.get('iroh'))) { const r = (await n.setIroh(true).catch(() => null)) || {}; this.iroh = r.id || null; await this._prevFrom(r); this._irohAllow(); this._tellKey(); }       // told again: some may have linked at home before it was on
     setInterval(() => this._tick(), 5000);
     if (this.profile) this.goOnline();
   }
@@ -236,6 +236,7 @@ export class Core {
   /** Erases this device (it left its person's account, or was taken off the list) and starts again, new. */
   async wipe(why) {
     for (const conn of [...this.conns.values(), ...this.link.mine.values()]) { try { conn.channel.close(); } catch (e) {} }
+    if (this.native.net.irohForget) await this.native.net.irohForget().catch(() => {});      // the next person here gets keys of their own
     await S.wipe();
     // another account still on this device keeps the device's own choices; the next start opens it
     if (!A.forget(A.current())) for (const k of Object.keys(localStorage)) if (k.startsWith('sharik.')) localStorage.removeItem(k);
@@ -425,9 +426,8 @@ export class Core {
   /** The contacts added with the code (and linked otherwise) learn this device's key; own devices too. */
   _tellKey() {
     if (!this.iroh) return;         // turned off: they keep it, so turning it on again finds everyone (2.1.2; before, they forgot it)
-    const at = Date.now();
-    for (const conn of this.conns.values()) if (!conn.ir && this.isDirect(conn.peerId)) { conn.toldAt = at; this._send(conn, { t: 'ir', key: this.iroh }); }
-    for (const conn of this.link.mine.values()) if (!conn.host.startsWith('ir:')) { conn.toldAt = at; this.link._send(conn, { t: 'self-hi', ir: this.iroh }); }
+    for (const conn of this.conns.values()) if (!conn.ir && this.isDirect(conn.peerId)) { this._told(conn); this._send(conn, { t: 'ir', key: this.iroh }); }
+    for (const conn of this.link.mine.values()) if (!conn.host.startsWith('ir:')) { this._told(conn); this.link._send(conn, { t: 'self-hi', ir: this.iroh }); }
   }
 
   /** Tells the native side whose keys to let in: the contacts', and anyone's while adding is open. */
@@ -470,6 +470,7 @@ export class Core {
     const n = this.native.net;
     if (!this.iroh || !n.irohRenew || this.irohPrev) return this.iroh;
     const was = this.iroh, r = (await n.irohRenew().catch(() => null)) || {};
+    this._irohAllow();          // the native side let nobody in while it changed
     if (!r.on || r.id === was) { if (r.id !== this.iroh) { this.iroh = r.id || null; this.emit('iroh', this.iroh); } return this.iroh; }
     this.iroh = r.id;
     await this._prevFrom(r);
@@ -489,13 +490,17 @@ export class Core {
   }
   /** Who may know only the key of before: kept on this device; if that was lost, everyone again (telling twice harms nobody). */
   async _prevFrom(r) {
-    if (!r.old) { if (this.irohPrev || await S.kv.get('irohPrev')) await S.kv.set('irohPrev', null); this.irohPrev = null; return; }
+    // kept but not running (it could not start just now): nobody is forgotten, and it is tried again
+    if (!r.old && !r.oldKept) { if (this.irohPrev || await S.kv.get('irohPrev')) await S.kv.set('irohPrev', null); this.irohPrev = null; return; }
     const kept = await S.kv.get('irohPrev');
-    if (kept && kept.key === r.old && kept.now === r.id) { this.irohPrev = kept; return; }
+    if (kept && kept.now === r.id && (!r.old || kept.key === r.old)) { this.irohPrev = kept; this.prevOff = !r.old; return; }
     const devs = [...[...this.contacts.values()].flatMap(c => this.devicesOf(c)), ...Object.keys(this.link.devs || {}).filter(d => d !== this.devId && this.link.isMine(d))];
-    this.irohPrev = { key: r.old, now: r.id, wait: Object.fromEntries(devs.filter(d => this._keysOf(d).length).map(d => [d, 1])) };
+    this.prevOff = !r.old;
+    this.irohPrev = { key: r.old || null, now: r.id, wait: Object.fromEntries(devs.filter(d => this._keysOf(d).length).map(d => [d, 1])) };
     await S.kv.set('irohPrev', this.irohPrev);
   }
+  /** What this link was told, and when: the key itself, so a hello sent before the internet was on does not count. */
+  _told(conn) { conn.told = { key: this.iroh, at: Date.now() }; }
   /** Says the key arrived, only once it is really kept, and only to someone added with the code. */
   _gotKey(conn, key) { if (this.isDirect(conn.peerId) && this._keysOf(conn.dev).includes(key)) this._send(conn, { t: 'ir-ok', key }); }
   _knowsNew(dev) {
@@ -507,12 +512,16 @@ export class Core {
   waitingForKey() { return this.irohPrev ? [...new Set(Object.keys(this.irohPrev.wait).map(d => this.link.isMine(d) ? this.myId : this.personOf(d) || d))] : []; }
   _prevTick(now) {
     const p = this.irohPrev;
-    if (!p || !this.iroh) return;
+    if (!p || !this.iroh || p.now !== this.iroh) return;
+    if (this.prevOff && now - (this.prevTry || 0) > 60000) {
+      this.prevTry = now;
+      this.native.net.setIroh(true).then(r => { if (r && r.old && this.irohPrev === p) { this.prevOff = false; p.key = r.old; S.kv.set('irohPrev', p); this._irohAllow(); } }).catch(() => {});
+    }
     for (const dev of Object.keys(p.wait)) {
       if (!this._keysOf(dev).length) { this._knowsNew(dev); continue; }            // removed, or off its person's list
       // a version before 2.1.2 does not say it has the key: something heard from it well after it was told is enough
       const conn = this.conns.get(dev) || this.link.mine.get(dev);
-      if (conn && conn.toldAt && conn.lastRx - conn.toldAt > 20000) this._knowsNew(dev);
+      if (conn && conn.told && conn.told.key === p.now && conn.lastRx - conn.told.at > 20000) this._knowsNew(dev);
     }
     // all know it: the key of before stops, when nothing is going on over its links
     if (!Object.keys(p.wait).length && !this.sending.size && !this.inFiles.size && !(this.busy && this.busy())) this.dropOldKey();
@@ -588,7 +597,7 @@ export class Core {
     // app: this version, so the other side offers only what both know (1.2 did not send it)
     // ir: this device's key on the internet (when on), so a contact added at home reaches it from afar too
     this._send(conn, { t: 'hi', name: this.profile.name, pv: this.profile.pv, app: String(this.info.version || ''), port: this.port, inv: 1, ...(this.iroh && this.isDirect(peerId) ? { ir: this.iroh } : {}) });
-    if (this.iroh && this.isDirect(peerId)) conn.toldAt = Date.now();
+    if (this.iroh && this.isDirect(peerId)) this._told(conn);
     this._tellDevKeys(conn);
     if (!first) return;
     this._syncGroups(peerId);

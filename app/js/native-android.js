@@ -62,6 +62,7 @@
       setIroh: function (on) { return call('setIroh', !!on); },
       irohAllow: function (keys, until, old) { return call('irohAllow', Array.isArray(keys) ? keys.slice(0, 2000).map(String) : [], Number(until) || 0, Array.isArray(old) ? old.slice(0, 2000).map(String) : []); },
       irohRenew: function () { return call('irohRenew'); },
+      irohForget: function () { return call('irohForget'); },
       irohDropOld: function () { return call('irohDropOld'); },
       account: function (slot) { return call('setAccount', String(slot || '').slice(0, 12)); },
       onData: function (f) { L.data.push(f); },

@@ -13,6 +13,8 @@ interface IrohPort {
     fun id(): String?
     /** There is a key kept already (start() would make one otherwise). */
     fun hasKey(): Boolean
+    /** This is the file of its key. */
+    fun isKey(name: String): Boolean
     /** Off, and its key is kept under another name from now on (a new one is made at the next start). */
     fun moveKey(name: String): Boolean
     /** Off, and its key is erased. */

@@ -41,6 +41,7 @@ class IrohLink(private val ctx: Context, private val net: LanNet) : IrohPort {
         private const val CONNECT_MS = 25_000L
         private const val ACCEPT_MS = 15_000L
         private const val MAX_STREAMS = 32
+        private const val MAX_PER_PEER = 4      // one link is needed, two while one is being replaced: never enough to keep others out
     }
 
     @Volatile private var keyFile = File(ctx.filesDir, "iroh.key")     // the app's private folder (one per account)
@@ -93,6 +94,7 @@ class IrohLink(private val ctx: Context, private val net: LanNet) : IrohPort {
         return true
     }
 
+    override fun isKey(name: String) = keyFile.name == name
     override fun hasKey() = keyFile.length() == 32L
 
     @Synchronized
@@ -130,7 +132,7 @@ class IrohLink(private val ctx: Context, private val net: LanNet) : IrohPort {
                     val conn = withTimeout(ACCEPT_MS) { inc.accept().connect() }
                     val peer = conn.remoteId().toString()
                     // not a contact, and nobody asked to be added: cut before anything reaches the app
-                    if (!allowedIn(peer) || peer == myId) { conn.close(1, ByteArray(0)); return@launch }
+                    if (!allowedIn(peer) || peer == myId || streams.values.count { c -> runCatching { c.remoteId().toString() == peer }.getOrDefault(false) } >= MAX_PER_PEER) { conn.close(1, ByteArray(0)); return@launch }
                     val bi = try { withTimeout(ACCEPT_MS) { conn.acceptBi() } } catch (x: Exception) { conn.close(1, ByteArray(0)); return@launch }
                     adopt(conn, bi.recv(), bi.send(), peer, true)
                 } catch (x: Exception) { }

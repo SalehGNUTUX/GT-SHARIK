@@ -13,6 +13,7 @@ const HEX = /^[0-9a-f]{64}$/;
 const READ = 256 * 1024;
 const HIGH = 1024 * 1024;            // bytes waiting to be written before the sender is asked to wait ("drain")
 const CONNECT_MS = 25000, ACCEPT_MS = 15000;
+const MAX_PER_PEER = 4;
 
 const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
@@ -91,7 +92,9 @@ class Iroh {
     else I.presetN0(b);
     b.secretKey(this._key());
     b.alpns([ALPN]);
-    this.ep = await b.bind();
+    const turn = this.turn = (this.turn || 0) + 1, ep = await b.bind();
+    if (turn !== this.turn) { await ep.close().catch(() => {}); throw new Error('stopped'); }      // stopped while it was starting
+    this.ep = ep;
     if (this.testDir) fs.writeFileSync(path.join(this.testDir, this.id()), JSON.stringify(this.ep.boundSockets().filter(a => a.startsWith('127.'))));
     this._accept(this.ep);
     return this.id();
@@ -99,7 +102,7 @@ class Iroh {
 
   async stop() {
     const ep = this.ep;
-    this.ep = null;
+    this.ep = null; this.turn = (this.turn || 0) + 1;
     for (const s of [...this.streams]) s.destroy();
     if (ep) await ep.close().catch(() => {});
   }
@@ -109,6 +112,9 @@ class Iroh {
     this.openUntil = Number(openUntil) || 0;
   }
   _allowed(peer) { return this.allow.has(peer) || this.openUntil > Date.now(); }
+
+  /** One device needs one link, two while one is being replaced: never enough of them to keep the others out. */
+  _many(peer) { let n = 0; for (const s of this.streams) if (s.peer === peer) n++; return n >= MAX_PER_PEER; }
 
   async _accept(ep) {
     while (this.ep === ep) {
@@ -124,7 +130,7 @@ class Iroh {
     const conn = await timeout((await inc.accept()).connect(), ACCEPT_MS);
     const peer = conn.remoteId().toString();
     // not a contact, and nobody asked to be added: cut before anything reaches the app
-    if (!this._allowed(peer) || peer === this.id()) { conn.close(1n, []); return; }
+    if (!this._allowed(peer) || peer === this.id() || this._many(peer)) { conn.close(1n, []); return; }
     let bi;
     try { bi = await timeout(conn.acceptBi(), ACCEPT_MS); } catch (e) { conn.close(1n, []); return; }
     this.onIncoming(this._keep(new Stream(conn, bi, peer)));

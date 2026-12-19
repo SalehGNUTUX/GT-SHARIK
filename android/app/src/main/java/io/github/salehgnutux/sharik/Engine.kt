@@ -206,6 +206,7 @@ object Engine {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) WebSettingsCompat.setSafeBrowsingEnabled(w.settings, false)
         val loader = WebViewAssetLoader.Builder().setDomain(DOMAIN).addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(a)).build()
         w.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String?, icon: android.graphics.Bitmap?) { endCallAudio() }
             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
                 if (req.url.scheme == "https" && req.url.host == DOMAIN && req.url.path?.startsWith("/share/") == true) return ShareIn.serve(app, req.url)
                 if (req.url.scheme == "https" && req.url.host == DOMAIN) return loader.shouldInterceptRequest(req.url)
@@ -275,7 +276,9 @@ object Engine {
         runCatching { old.destroy() }
         runCatching { ringer.stopAll() }
         runCatching { bt?.stop() }; bt = null
+        netWatch?.stop(); netWatch = null; netWaits = false; lostFor = 0
         runCatching { net.stop() }
+        endCallAudio()
         if (inCall) { inCall = false; Notifier.cancelCall(app); releaseLocks(); act?.setCallMode(false) }
         val now = android.os.SystemClock.elapsedRealtime()
         if (lastRestart != 0L && now - lastRestart < 60_000L) return       // again at once: left to the next alarm
@@ -405,6 +408,7 @@ object Engine {
                     net.irohAllow((0 until minOf(keys.length(), 2000)).map { keys.optString(it) }, a.optLong(1, 0L), (0 until minOf(old.length(), 2000)).map { old.optString(it) }); answer(id, null)
                 }
                 "irohRenew" -> io.execute { call(id) { net.irohRenew() } }
+                "irohForget" -> io.execute { call(id) { net.irohForget() } }
                 "irohDropOld" -> io.execute { call(id) { net.irohDropOld() } }
                 "setAccount" -> { val s = a.optString(0); io.execute { call(id) { net.setAccount(if (Regex("^[a-z0-9]{1,12}$").matches(s)) s else "") } } }
                 "btStatus" -> answer(id, BtNet.status(app))
@@ -580,6 +584,8 @@ object Engine {
         } else releaseLocks()
     }
 
+    /** The page that held a call is gone (restarted, or opened again): the microphone's service type, the call mode and the locks go too. */
+    private fun endCallAudio() { if (Stay.inCall) callAudio(false, false) }
     private var route: CallRoute? = null
     private var netWatch: NetWatch? = null
     private var netWaits = false

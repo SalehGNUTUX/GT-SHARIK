@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('sharikNative', {
     setIroh: on => ipcRenderer.invoke('net:set-iroh', !!on),
     irohAllow: (ids, until, old) => ipcRenderer.invoke('net:iroh-allow', Array.isArray(ids) ? ids.slice(0, 2000).map(String) : [], Number(until) || 0, Array.isArray(old) ? old.slice(0, 2000).map(String) : []),
     irohRenew: () => ipcRenderer.invoke('net:iroh-renew'),
+    irohForget: () => ipcRenderer.invoke('net:iroh-forget'),
     irohDropOld: () => ipcRenderer.invoke('net:iroh-drop-old'),
     // which of the accounts on this computer is open (its own key on the internet; the other's links are closed)
     account: slot => ipcRenderer.invoke('net:account', String(slot || '').slice(0, 12)),

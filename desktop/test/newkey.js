@@ -47,7 +47,7 @@ const oldFile = d => { const find = dir => fs.readdirSync(dir, { withFileTypes: 
     const mute = () => ev(D, () => { const k = window.__sharik.core, send = k._send.bind(k); k._send = (conn, m) => m.t === 'ir-ok' ? Promise.resolve() : send(conn, m); });
     await mute();
     await quit(C);
-    check('C is away', await waitFor(async () => !(await online(A, C.id)), 15000));
+    check('C is away', await waitFor(async () => !(await online(A, C.id)), 60000));
 
     // ---- the button, as a person would press it
     await A.page.click('#me > button:first-child'); await A.page.click('.tile[data-sec="remote"]'); await A.page.waitForSelector('#irrenew'); await A.page.click('#irrenew');

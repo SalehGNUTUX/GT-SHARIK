@@ -247,7 +247,10 @@ class Net {
 
   /** On or off (the global edition only); answers { on, id, old }: id is what to give the other person; old: the key
    *  before it, still answering for the contacts that do not know the new one yet (see irohRenew), or null. */
-  async setIroh(on) {
+  setIroh(on) { return this._inTurn(() => this._setIroh(on)); }
+  /** Changes to the keys happen one after the other (a new key, another account…), never across each other. */
+  _inTurn(f) { const p = (this.irohTurn || Promise.resolve()).then(f, f); this.irohTurn = p.catch(() => {}); return p; }
+  async _setIroh(on) {
     if (!this.irohOpts) return { on: false, id: null, old: null };
     if (on) {
       if (!this.iroh) this.iroh = this._irohOn(this.irohOpts.keyFile);
@@ -263,7 +266,7 @@ class Net {
     try { await this.irohOld.start(); } catch (e) { await this.irohOld.stop(); }
   }
 
-  irohInfo() { const on = !!(this.iroh && this.iroh.on); return { on, id: on ? this.iroh.id() : null, old: on && this.irohOld && this.irohOld.on ? this.irohOld.id() : null }; }
+  irohInfo() { const on = !!(this.iroh && this.iroh.on); return { on, id: on ? this.iroh.id() : null, old: on && this.irohOld && this.irohOld.on ? this.irohOld.id() : null, oldKept: on && require('fs').existsSync(this._oldFile()) }; }
 
   /** The contacts' keys (the only devices let in) and until when anyone may add this device; oldIds: those that may
    *  still know only the key of before (only they are let in by it, never anyone new). */
@@ -274,7 +277,8 @@ class Net {
   }
 
   /** A new key. The one before keeps answering beside it, so nobody is cut off, until irohDropOld(). One at a time. */
-  async irohRenew() {
+  irohRenew() { return this._inTurn(() => this._irohRenew()); }
+  async _irohRenew() {
     const fs = require('fs');
     if (!this.irohOpts || !this.iroh || !this.iroh.on || fs.existsSync(this._oldFile())) return this.irohInfo();
     await this.iroh.stop();
@@ -289,12 +293,25 @@ class Net {
   }
 
   /** Everyone knows the new key (or the person says so): the one before stops and is erased. */
-  async irohDropOld() {
+  irohDropOld() { return this._inTurn(() => this._irohDropOld()); }
+  async _irohDropOld() {
     if (!this.irohOpts) return this.irohInfo();
     if (this.irohOld) await this.irohOld.stop();
     this.irohOld = null;
     try { require('fs').unlinkSync(this._oldFile()); } catch (e) {}
     return this.irohInfo();
+  }
+
+  /** This account leaves this computer: its keys are erased, so nothing ties whoever comes next to it. */
+  irohForget() {
+    return this._inTurn(async () => {
+      if (!this.irohOpts) return true;
+      if (this.iroh) await this.iroh.stop();
+      if (this.irohOld) await this.irohOld.stop();
+      this.iroh = this.irohOld = null;
+      for (const f of [this.irohOpts.keyFile, this._oldFile()]) try { require('fs').unlinkSync(f); } catch (e) {}
+      return true;
+    });
   }
 
   /** The side to call a key from: one that may know only the key of before is called from both in turn. */
@@ -307,7 +324,8 @@ class Net {
 
   /** Another account on this computer (see app/js/accounts.js): its own key on the internet, and nothing of the one
    *  before stays connected. slot: '' for the first account, else a few lowercase letters and digits. */
-  async setAccount(slot) {
+  setAccount(slot) { return this._inTurn(() => this._setAccount(slot)); }
+  async _setAccount(slot) {
     slot = /^[a-z0-9]{1,12}$/.test(String(slot)) ? String(slot) : '';
     if (this.slot === slot) return true;
     this.slot = slot; this.oldIds = new Set(); this.turns = null;
