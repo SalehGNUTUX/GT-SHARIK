@@ -120,6 +120,7 @@ const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.no
     check('without opening it', (await ev(A, () => document.querySelector('.row.active')?.dataset.chat || '')) === chatBefore);
     await carry('G3', 9 * hgt); check('never below the pinned ones', (await names()).join() === 'G1*,G2*,G3*,TestB-win,G4', (await names()).join());
     await carry('G4', -4 * hgt); check('one not pinned is not carried', (await names()).join() === 'G1*,G2*,G3*,TestB-win,G4');
+    await sleep(1000);      // right after a drag the list ignores the menu for a moment
     await menu('G3', UP); check('moved by the menu too', (await names()).slice(0, 3).join() === 'G1*,G3*,G2*');
     await A.page.reload(); await A.page.waitForSelector('#list .row'); check('kept after a restart', await waitFor(async () => (await names()).slice(0, 3).join() === 'G1*,G3*,G2*'));
     await menu('G1', OFF); check('let go', (await names()).slice(0, 2).join() === 'G3*,G2*' && !(await names()).includes('G1*'));

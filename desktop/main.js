@@ -83,7 +83,10 @@ function ringUp(st) {
   ringWin.setAlwaysOnTop(true, 'screen-saver'); ringWin.setVisibleOnAllWorkspaces(true);
   ringWin.webContents.on('will-navigate', e => e.preventDefault());
   ringWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  ringWin.once('ready-to-show', () => { if (ringWin) ringWin.show(); });
+  // 'ready-to-show' may never come for a hidden window where nothing is drawn by the graphics card: shown anyway once loaded
+  const mine = ringWin, up = () => { if (ringWin === mine && !mine.isDestroyed() && !mine.isVisible()) mine.show(); };
+  ringWin.once('ready-to-show', up);
+  ringWin.webContents.once('did-finish-load', () => setTimeout(up, 500));
   ringWin.on('closed', () => { ringWin = null; });
   ringWin.loadURL('app://ring/ring.html');
 }

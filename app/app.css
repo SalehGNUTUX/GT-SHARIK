@@ -1146,6 +1146,7 @@ body.gmoving, body.gmoving * { user-select: none !important; -webkit-user-select
     .gamewin.free .gstatus { font-size: .88rem; min-height: 1.3em; }
     .gamewin.free .gboard:not(.g-pool) { --bw: min(94cqw, calc(100cqh - 190px)); } .gamewin.free .gboard.g-mor { --bw: min(94cqw, calc(100cqh - 262px)); }
   }
+  @container gw (max-height: 420px) { .gamewin.free .pooltable { min-height: 88px; } }
 }
 
 /* ---- 1.10: pinned chats */

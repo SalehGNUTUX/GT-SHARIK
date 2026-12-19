@@ -49,7 +49,7 @@ async function onboard(d, nm) {
     
     const R = await ringWin(); await R.waitForSelector('#name');
     check('it shows who calls, with answer, decline and silence', await waitFor(async () => (await R.textContent('#name')) === 'المتصل') && await R.isVisible('#accept') && await R.isVisible('#decline') && await R.isVisible('#silence') && !(await R.isVisible('#video')));
-    check('it stays over the other windows', await B.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(w => /^app:\/\/ring\/ring\.html$/.test(w.webContents.getURL()) && w.isAlwaysOnTop() && w.isVisible())));
+    check('it stays over the other windows', await waitFor(() => B.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(w => /^app:\/\/ring\/ring\.html$/.test(w.webContents.getURL()) && w.isAlwaysOnTop() && w.isVisible())), 5000));
     await R.screenshot({ path: path.join(OUT, 'ring-win.png') });
     check('its page can reach nothing but its two words', await R.evaluate(() => typeof window.sharikNative === 'undefined' && Object.keys(window.sharikRing).sort().join() === 'act,info' && typeof require === 'undefined'));
     await R.click('#silence'); await sleep(500);

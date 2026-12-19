@@ -651,6 +651,8 @@ export class Link {
     await S.kv.set('acctKey', key);
     const list = this.acct.list, old = list.central;
     await this._setList({}, { ...list, v: list.v + 1, central: this.core.devId, devs: dropOld ? list.devs.filter(d => d.id !== old) : list.devs });
+    // contacts taken for older ones (reached through the lost device until now) are called at once, not in ten minutes
+    for (const k of [...this.core.lastTry.keys()]) if (k.startsWith('old|')) this.core.lastTry.delete(k);
     this.pushList();
     this.core.emit('link', { central: this.core.devId });
     return 'ok';

@@ -132,8 +132,7 @@ const hangup = async (a, b) => { await a.page.click('#callend'); await waitFor(a
     await B.page.locator('.row', { hasText: 'صالح' }).first().click(); await B.page.waitForSelector('.head');
     await B.page.locator('.head .iconbtn:not(.backbtn)').nth(0).click();                       // voice call to A
     await A.page.waitForSelector('#callaccept', { timeout: 15000 });
-    await sleep(500);
-    st = await vis();
+    for (let i = 0; i < 25; i++) { await sleep(200); st = await vis(); if (st && st.visible && st.top) break; }
     check('an incoming call shows the window on top of the others', st && st.visible && st.top, JSON.stringify(st));
     check('it rings while it was hidden', await A.page.evaluate(() => window.__sharik.sounds.playing('call')));
     await A.page.click('#calldecline');
