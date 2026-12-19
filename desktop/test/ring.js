@@ -54,7 +54,8 @@ async function onboard(d, nm) {
     check('its page can reach nothing but its two words', await R.evaluate(() => typeof window.sharikNative === 'undefined' && Object.keys(window.sharikRing).sort().join() === 'act,info' && typeof require === 'undefined'));
     await R.click('#silence'); await sleep(500);
     check('silence: the ringtone stops, the call still rings', await Q.evaluate(() => !window.__sharik.sounds.playing('call') && window.__sharik.calls.call && window.__sharik.calls.call.step === 'ringing'));
-    await R.click('#accept');
+    const gone = e => { if (!/has been closed/.test(e.message)) throw e; };      // the window closes at the click itself
+    await R.click('#accept').catch(gone);
     check('answered from it: the call is live, the window gone, the app in front', await waitFor(async () => await Q.evaluate(() => window.__sharik.calls.call && window.__sharik.calls.call.step === 'live') && !(await ringWin()), 15000));
     check('the ringback stopped once answered', !(await P.evaluate(() => window.__sharik.sounds.ringingBack())));
     await P.evaluate(() => window.__sharik.calls.hangup()); await sleep(1500);
@@ -62,7 +63,7 @@ async function onboard(d, nm) {
     await away(); await sleep(500);
     await P.click('.head .iconbtn[title="مكالمة صوتية"]');
     check('again: the small window', await waitFor(async () => !!(await ringWin()), 10000));
-    await (await ringWin()).click('#decline');
+    await (await ringWin()).click('#decline').catch(gone);
     check('declined from it: the call ends on both sides, the window gone', await waitFor(async () => !(await Q.evaluate(() => window.__sharik.calls.call)) && !(await P.evaluate(() => window.__sharik.calls.call)) && !(await ringWin()), 10000));
     // 4. the caller hangs up while it rings: the window goes
     await away(); await sleep(500);
