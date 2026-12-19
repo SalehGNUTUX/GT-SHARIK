@@ -51,9 +51,9 @@ const oldFile = d => { const find = dir => fs.readdirSync(dir, { withFileTypes: 
 
     // ---- the button, as a person would press it
     await A.page.click('#me > button:first-child'); await A.page.click('.tile[data-sec="remote"]'); await A.page.waitForSelector('#irrenew'); await A.page.click('#irrenew');
-    await A.page.waitForFunction(() => /لن ينقطع أحد/.test(document.querySelector('#modals').textContent), null, { timeout: 5000 }).then(() => check('it says nobody is cut off', true), () => check('it says nobody is cut off', false));
+    await A.page.waitForFunction(() => /لن ينقطع أحد/.test(document.querySelector('.askov').textContent), null, { timeout: 5000 }).then(() => check('it says nobody is cut off', true), () => check('it says nobody is cut off', false));
     await A.page.screenshot({ path: path.join(OUT, 'newkey-ask.png') });
-    await A.page.evaluate(() => [...document.querySelectorAll('#modals .btn')].filter(b => b.textContent.trim() === 'مفتاح جديد' && b.id !== 'irrenew').pop().click());
+    await A.page.evaluate(() => document.querySelector('#cfmok').click());
     check('a new key is made', await waitFor(async () => { const k = await ev(A, () => window.__sharik.core.iroh); return k && k !== A.key; }));
     const oldKey = A.key; A.key = await ev(A, () => window.__sharik.core.iroh);
     check('B is connected again and knows the new key', await waitFor(async () => (await online(B, A.id)) && (await knows(B, A.id)) === A.key, 45000));
@@ -79,7 +79,7 @@ const oldFile = d => { const find = dir => fs.readdirSync(dir, { withFileTypes: 
     check('B cannot say that C knows the key', hostile[0]); check('a malformed key changes nothing', hostile[1]); check('someone known only through a group gives no key', hostile[2]);
     await ev(A, c => { const x = window.__sharik.core.contacts.get(c); x.__n = x.name; x.name = '<img src=x onerror="window.__pwn=1">'; window.__sharik.core.emit('iroh', window.__sharik.core.iroh); }, C.id);
     await A.page.evaluate(() => window.__sharikBack()); await A.page.click('.tile[data-sec="remote"]').catch(() => {}); await A.page.waitForSelector('#irprev'); await A.page.click('#irdrop'); await sleep(600);
-    check('a contact\'s name is shown as text, never run', await ev(A, () => !window.__pwn && !document.querySelector('#modals img[src="x"]')));
+    check('a contact\'s name is shown as text, never run', await ev(A, () => !window.__pwn && !document.querySelector('img[src="x"]') && document.querySelector('.askov').textContent.includes('<img')));
 
     // ---- A restarts meanwhile
     await quit(A); { const k = A.key, id = A.id; A = await launch('a'); A.key = k; A.id = id; } await A.page.waitForSelector('#list');

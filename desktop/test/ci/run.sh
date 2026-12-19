@@ -6,6 +6,14 @@ T=$1; HERE=$(cd "$(dirname "$0")" && pwd); DESK=$(cd "$HERE/../.." && pwd); OUT=
 export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"; export HERE DESK OUT T
 export PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=nonexistent ALSA_CONFIG_PATH=$XDG_RUNTIME_DIR/asound.conf
 printf 'pcm.!default { type null }\nctl.!default { type null }\n' > "$ALSA_CONFIG_PATH"
+# the wide picture photo.js sends (made here, not kept in the repository)
+[ "$T" != photo ] || python3 - "$OUT/../big.png" <<'PY'
+import struct, sys, zlib
+w, h = 1600, 1000
+raw = b''.join(b'\0' + bytes(c for x in range(w) for c in (x * 255 // w, y * 255 // h, (x ^ y) & 255)) for y in range(h))
+part = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+open(sys.argv[1], 'wb').write(b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + part(b'IDAT', zlib.compress(raw)) + part(b'IEND', b''))
+PY
 NS=""; case $T in overlay|iroh|irlink|qrlink|newkey) NS="unshare -rn sh test/overlay-net.sh";; esac; export NS
 export LANG=ar_DZ.UTF-8 LC_ALL=ar_DZ.UTF-8 LANGUAGE=ar      # the tests look for the buttons by their Arabic names
 cd "$DESK"

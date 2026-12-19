@@ -49,6 +49,7 @@ const VPN_EVERY = 15000;
 const ADDR_OPEN = 600000;   // ten minutes: a key sent to another country takes a while to arrive (since 1.7.0; it was two)
 // the internet by key (iroh, global edition): a contact away from home, reached through its key
 const IR_EVERY = 20000;
+const UNSURE_WITHIN = 14 * 86400000;      // texts without a receipt are sent again for this long
 const IR_RE = /^[0-9a-f]{64}$/;
 const isBt = h => typeof h === 'string' && h.startsWith('bt:');
 const isIr = h => typeof h === 'string' && h.startsWith('ir:');
@@ -89,6 +90,7 @@ export class Core {
     this.inFiles = new Map();      // `${peer}|${fid}` → incoming file state
     this.sending = new Map();      // `${peer}|${fid}` → {acked, cancelled, wake}
     this.lastTry = new Map();
+    this.taking = new Set();       // messages being taken in right now
     this.lastPost = new Map();     // `${gid}|${member}` → when their last message arrived (the "slow" limit)
     this.overlay = false;          // virtual networks on (global edition, the person's choice)
     this.addrOpenUntil = 0;        // until when someone may add this device by its address
@@ -1277,6 +1279,10 @@ export class Core {
     const list = await S.messages.byState('pending');
     list.sort((a, b) => a.ts - b.ts);
     for (const m of list) if (m.todo && m.todo.includes(peerId)) await this._deliver(m, peerId);
+    // texts sent over a link that was lost before their receipt came (2.1.2): the other side may never have had them.
+    // Once more; whoever has one already only answers with the receipt
+    const recent = Date.now() - UNSURE_WITHIN, unsure = m => m.kind === 'text' && m.from === this.myId && m.ts > recent && m.to && m.to.includes(peerId) && !(m.acks || {})[peerId] && !(m.todo || []).includes(peerId);
+    for (const m of [...await S.messages.byState('sent'), ...list].filter(unsure).sort((a, b) => a.ts - b.ts)) await this._deliver(m, peerId);
     // files that failed on the way to this device lately (not cancelled): once more, if we still have them
     const since = Date.now() - AUTO_WITHIN;
     for (const m of await S.messages.byState('failed'))
@@ -1652,7 +1658,13 @@ export class Core {
 
   _memberOf(gid, id) { const g = this.groups.get(gid); return !!g && g.members.includes(id) && g.members.includes(this.myId); }
 
+  /** The same message may come twice at once (over the link being lost and the new one): taken in once. */
   async _onChatMessage(conn, m) {
+    if (this.taking.has(m.id)) return;
+    this.taking.add(m.id);
+    try { await this._takeMessage(conn, m); } finally { this.taking.delete(m.id); }
+  }
+  async _takeMessage(conn, m) {
     const from = conn.peerId;
     if (!MID_RE.test(m.id || '')) return;
     let chat = from;
