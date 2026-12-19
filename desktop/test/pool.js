@@ -217,8 +217,10 @@ async function shoot(p, frac = 0.55) {
     {   // the inviter's cue is theirs only: the other plays with the classic one; the one not playing sees it faded
       const a = await G(A.page);
       if (!a.st.over) {
-        const [ca, cb] = await Promise.all([A, B].map(x => waitFor(() => x.page.evaluate(() => !!document.querySelector('.poolcv').dataset.cue), 8000).then(() => x.page.evaluate(() => document.querySelector('.poolcv').dataset.cue))));
+        const cue = x => x.page.evaluate(() => document.querySelector('.poolcv').dataset.cue || ''), both = () => Promise.all([cue(A), cue(B)]);
         const want = a.mine ? ['mine:gold', 'theirs:gold'] : ['theirs:classic', 'mine:classic'];
+        await waitFor(async () => (await both()).join() === want.join(), 15000);       // the last shot may still be rolling on one side
+        const [ca, cb] = await both();
         check('the inviter\'s chosen cue for the inviter only, and the other\'s turn faded on each side', ca === want[0] && cb === want[1], ca + ' / ' + cb);
       }
     }
