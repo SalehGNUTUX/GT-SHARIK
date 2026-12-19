@@ -355,6 +355,7 @@ export class Link {
     sock.onClose = () => { if (this.mine.get(dev) === conn) { this.mine.delete(dev); this.core.emit('link', { online: dev, up: false }); } if (this.joining && this.joining.conn === conn) { this.joining = null; this.core.emit('link', { step: 'failed' }); } };
     if (!joining) this._hello(conn);
     this.core.emit('link', { online: dev, up: true });
+    if (channel.taken) channel.taken();        // what it said while the link was being made (see core._pairListen)
     return conn;
   }
   /** A normal connection from or to an own device (see core._register). */

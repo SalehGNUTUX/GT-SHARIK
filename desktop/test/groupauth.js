@@ -81,7 +81,10 @@ const ev = (d, f, a) => d.page.evaluate(f, a);
     await B.page.screenshot({ path: path.join(OUT, 'gauth-B-add.png') });
     await row.locator('button').click();
     await Promise.all([B.page.waitForSelector('#paircode', { timeout: 20000 }), Cc.page.waitForSelector('#paircode', { timeout: 20000 })]);
-    await B.page.click('#pairok'); await Cc.page.click('#pairok');
+    // C says yes last and is slow to write it down: what B says meanwhile must not be lost
+    await ev(Cc, () => { const t = window.__sharik.S.contacts, put = t.put; t.put = async c => { await new Promise(r => setTimeout(r, 1500)); return put(c); }; setTimeout(() => { t.put = put; }, 8000); });
+    await B.page.click('#pairok'); await sleep(500); await Cc.page.click('#pairok');
+    check('B\'s hello during that time is heard', await waitFor(() => ev(Cc, b => [...window.__sharik.core.conns.values()].some(x => x.peerId === b && x.hi), b), 12000));
     check('after the code, B and C are direct contacts', await waitFor(() => Promise.all([ev(B, c => window.__sharik.core.isDirect(c), c), ev(Cc, b => window.__sharik.core.isDirect(b), b)]).then(r => r.every(Boolean)), 15000));
     await waitFor(() => ev(B, c => window.__sharik.core.isOnline(c), c), 20000);
     await ev(B, c => window.__sharik.core.sendText(c, 'خاص الآن'), c);

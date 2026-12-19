@@ -590,6 +590,7 @@ export class Core {
     ch.onChunk = (fid, b) => { conn.lastRx = Date.now(); return this._onChunk(conn, fid, b); };
     sock.onClose = () => this._closed(conn);
     ch.start();
+    if (ch.taken) ch.taken();
     const c = this.contacts.get(peerId);
     if (c) {
       c.lastSeen = Date.now(); if (dev === c.id) setAddr(c, sock.remote);
@@ -798,7 +799,11 @@ export class Core {
   }
 
   _pairListen(p) {
-    p.channel.onJson = async m => {
+    // Both said yes, and this side is still writing the contact down: what the other one already says (its hello with its
+    // key on the internet, a first message) waits for the link to be ready, in order; it was lost before 2.1.2.
+    const ready = new Promise(r => { p.channel.taken = r; });
+    const listen = p.channel.onJson = async m => {
+      if (p.step === 'done') { await ready; return p.channel.onJson !== listen ? p.channel.onJson(m) : undefined; }
       if (this.pairing !== p) return;
       if (m.t === 'pair-ok') { p.theirs = true; p.theirProfile = m; await this._pairMaybeDone(p); }
       else if (m.t === 'pair-no') this._endPair(p, 'cancelled', true);
