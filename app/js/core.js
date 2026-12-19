@@ -496,6 +496,8 @@ export class Core {
     this.irohPrev = { key: r.old, now: r.id, wait: Object.fromEntries(devs.filter(d => this._keysOf(d).length).map(d => [d, 1])) };
     await S.kv.set('irohPrev', this.irohPrev);
   }
+  /** Says the key arrived, only once it is really kept, and only to someone added with the code. */
+  _gotKey(conn, key) { if (this.isDirect(conn.peerId) && this._keysOf(conn.dev).includes(key)) this._send(conn, { t: 'ir-ok', key }); }
   _knowsNew(dev) {
     if (!this.irohPrev || !this.irohPrev.wait[dev]) return;
     delete this.irohPrev.wait[dev];
@@ -1560,11 +1562,11 @@ export class Core {
         // where it listens: to call it back on its virtual network address
         if (c && conn.vpn && Number.isInteger(m.port) && m.port > 0 && m.port < 65536 && c.vport !== m.port) { c.vport = m.port; S.contacts.put(c); }
         if (c && (c.pv || 0) !== Number(m.pv)) this._send(conn, { t: 'prof-req' });
-        if (typeof m.ir === 'string') { this._learnKey(c, m.ir, conn.dev); this._send(conn, { t: 'ir-ok', key: m.ir }); }
+        if (typeof m.ir === 'string') { this._learnKey(c, m.ir, conn.dev); this._gotKey(conn, m.ir); }
         this.emit('presence', from, true);
         return;
       case 'ir':      // its key on the internet changed ('': versions before 2.1.2 turning it off; the key is kept)
-        if (typeof m.key === 'string') { this._learnKey(c, m.key, conn.dev); this._send(conn, { t: 'ir-ok', key: m.key }); }
+        if (typeof m.key === 'string') { this._learnKey(c, m.key, conn.dev); this._gotKey(conn, m.key); }
         return;
       case 'ir-ok':   // it has this device's key (2.1.2)
         if (m.key && m.key === this.iroh) this._knowsNew(conn.dev);

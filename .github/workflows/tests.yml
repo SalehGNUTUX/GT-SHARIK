@@ -26,6 +26,8 @@ jobs:
           node app/test/channel.test.mjs
           node app/test/game-rules.test.mjs
           node app/test/echo-guard.test.mjs
+      - name: Known vulnerabilities in what is shipped
+        run: cd desktop && npm audit --omit=dev --audit-level=moderate
 
   desktop:
     name: ${{ matrix.test }}
@@ -51,7 +53,7 @@ jobs:
       - name: Dependencies
         run: |
           chown -R tester: .
-          su tester -c 'cd desktop && npm ci --no-audit --no-fund && npm run sync-app && mkdir -p ~/pw && cd ~/pw && npm init -y > /dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --ignore-scripts --no-audit --no-fund playwright@1'
+          su tester -c 'cd desktop && npm ci --no-audit --no-fund && npx install-electron --no && node -p "require(\"electron\")" && npm run sync-app && mkdir -p ~/pw && cd ~/pw && npm init -y > /dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --ignore-scripts --no-audit --no-fund playwright@1'
       - name: Test
         run: su tester -c 'cd desktop && NODE_PATH=$HOME/pw/node_modules OUT=$PWD/../ci-out bash test/ci/run.sh ${{ matrix.test }}'
       - if: always()

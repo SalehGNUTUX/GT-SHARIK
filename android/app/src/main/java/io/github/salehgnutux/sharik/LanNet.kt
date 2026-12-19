@@ -245,7 +245,7 @@ class LanNet(private val events: (JSONObject) -> Unit) {
     @Volatile private var slot = ""
     fun setAccount(s: String): Boolean {
         if (s == slot) return true
-        slot = s
+        slot = s; oldKeys = emptySet(); turns.clear()
         for (id in conns.keys.toList()) close(id)
         iroh?.let { if (it.useKey(keyName())) irohOn = false }
         irohOld?.useKey(oldName())

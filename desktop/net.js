@@ -310,7 +310,7 @@ class Net {
   async setAccount(slot) {
     slot = /^[a-z0-9]{1,12}$/.test(String(slot)) ? String(slot) : '';
     if (this.slot === slot) return true;
-    this.slot = slot;
+    this.slot = slot; this.oldIds = new Set(); this.turns = null;
     for (const s of [...this.sockets.values()]) s.destroy();
     if (this.irohOpts) {
       const path = require('path'), file = path.join(path.dirname(this.irohOpts.keyFile), slot ? `iroh-${slot}.key` : 'iroh.key');

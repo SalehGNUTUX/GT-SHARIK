@@ -65,6 +65,22 @@ const oldFile = d => { const find = dir => fs.readdirSync(dir, { withFileTypes: 
     await A.page.waitForSelector('#irprev'); check('the page names C, and offers no second new key', (await A.page.textContent('#irprev')).includes('عائشة') && !(await A.page.$('#irrenew')));
     await A.page.screenshot({ path: path.join(OUT, 'newkey-wait.png') });
 
+    // ---- nobody can use the change against A
+    const hostile = await ev(A, async ([b, c]) => {
+      const k = window.__sharik.core, conn = k._connsOf(b)[0], out = [], prev = () => Object.keys(k.irohPrev.wait).join();
+      await k._onMessage(conn, { t: 'ir-ok', key: k.iroh, dev: c }); out.push(prev() === c);                                  // B cannot speak for C
+      const key = k.contacts.get(b).ir; for (const bad of ['', 'x', 'F'.repeat(64), '<img src=x>', null, {}, ['a'.repeat(64)]]) await k._onMessage(conn, { t: 'ir', key: bad });
+      out.push(k.contacts.get(b).ir === key);                                                                                 // rubbish does not replace a key
+      const sent = [], real = k._send; k._send = (x, m) => { sent.push(m.t); return Promise.resolve(); };
+      const ct = k.contacts.get(b), via = ct.via; ct.via = 'group'; await k._onMessage(conn, { t: 'ir', key: 'a'.repeat(64) }); ct.via = via; k._send = real;
+      out.push(!sent.includes('ir-ok') && ct.ir === key);                                                                     // known through a group only: not taken, not answered
+      return out;
+    }, [B.id, C.id]);
+    check('B cannot say that C knows the key', hostile[0]); check('a malformed key changes nothing', hostile[1]); check('someone known only through a group gives no key', hostile[2]);
+    await ev(A, c => { const x = window.__sharik.core.contacts.get(c); x.__n = x.name; x.name = '<img src=x onerror="window.__pwn=1">'; window.__sharik.core.emit('iroh', window.__sharik.core.iroh); }, C.id);
+    await A.page.evaluate(() => window.__sharikBack()); await A.page.click('.tile[data-sec="remote"]').catch(() => {}); await A.page.waitForSelector('#irprev'); await A.page.click('#irdrop'); await sleep(600);
+    check('a contact\'s name is shown as text, never run', await ev(A, () => !window.__pwn && !document.querySelector('#modals img[src="x"]')));
+
     // ---- A restarts meanwhile
     await quit(A); { const k = A.key, id = A.id; A = await launch('a'); A.key = k; A.id = id; } await A.page.waitForSelector('#list');
     check('after a restart: the same new key, C still waited for', (await ev(A, () => window.__sharik.core.iroh)) === A.key && JSON.stringify(await waits(A)) === JSON.stringify([C.id]), JSON.stringify(await waits(A)));

@@ -89,17 +89,20 @@ class IrohLink(private val ctx: Context, private val net: LanNet) : IrohPort {
     override fun useKey(name: String): Boolean {
         val f = File(ctx.filesDir, name)
         if (f.path == keyFile.path) return false
-        stop(); keyFile = f
+        stop(); closeDoor(); keyFile = f            // another account's contacts are nobody's here
         return true
     }
 
     override fun hasKey() = keyFile.length() == 32L
 
     @Synchronized
-    override fun moveKey(name: String): Boolean { stop(); return keyFile.renameTo(File(ctx.filesDir, name)) }
+    override fun moveKey(name: String): Boolean { stop(); closeDoor(); return keyFile.renameTo(File(ctx.filesDir, name)) }
 
     @Synchronized
-    override fun forget() { stop(); keyFile.delete() }
+    override fun forget() { stop(); closeDoor(); keyFile.delete() }
+
+    /** Nobody is let in until the page says who (allow). */
+    private fun closeDoor() { allowed = emptySet(); openUntil = 0L }
 
     @Synchronized
     override fun refresh() { stop(); start() }
