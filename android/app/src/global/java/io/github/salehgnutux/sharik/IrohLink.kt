@@ -111,6 +111,7 @@ class IrohLink(private val ctx: Context, private val net: LanNet) : IrohPort {
 
     @Volatile private var lastRx = 0L
     override fun heard(ms: Long) = streams.isNotEmpty() && android.os.SystemClock.elapsedRealtime() - lastRx < ms
+    override fun idle() = streams.isEmpty()
     override fun lost(): Boolean {
         val e = ep ?: return true
         return streams.isEmpty() && runCatching { e.addr().relayUrl() == null }.getOrDefault(false)

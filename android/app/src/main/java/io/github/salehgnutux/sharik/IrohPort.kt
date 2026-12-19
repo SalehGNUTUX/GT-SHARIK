@@ -27,6 +27,8 @@ interface IrohPort {
     fun refresh()
     /** Something arrived on one of its links in the last ms milliseconds. */
     fun heard(ms: Long): Boolean
+    /** No link over it now. */
+    fun idle(): Boolean
     /** On, but with no helper to be found through and no link: contacts cannot reach this phone. */
     fun lost(): Boolean
     /** The file of the key, one per account on this device; answers whether it changed (then it is off). */

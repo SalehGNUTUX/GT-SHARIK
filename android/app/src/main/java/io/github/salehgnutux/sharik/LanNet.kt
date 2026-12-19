@@ -305,6 +305,8 @@ class LanNet(private val events: (JSONObject) -> Unit) {
         }
     }
     fun irohHeard(ms: Long) = irohOn && (iroh?.heard(ms) == true || irohOld?.heard(ms) == true)
+    /** Nobody is linked over the internet now: nothing to cut. */
+    fun irohIdle() = iroh?.idle() != false && irohOld?.idle() != false
     fun irohLost() = irohOn && iroh?.lost() == true
 
     /** Tells the page the phone is on another network: it calls its contacts again at once. */

@@ -19,6 +19,7 @@ ok=0; for i in $(seq 60); do pid=$(adb shell pidof $P | tr -d '\r'); [ -n "$pid"
 }
 open_app
 check "the app starts" $ok; [ $ok = 1 ] || { adb logcat -d | tail -100; exit 1; }
+for i in $(seq 60); do adb shell dumpsys wifi | grep -q "mWifiInfo.*COMPLETED" && break; sleep 1; done; net "[0-9]+"
 js "window.__net=0; sharikNative.net.onNetChange && sharikNative.net.onNetChange(()=>{window.__net++}); 1" > /dev/null
 KEY=$(js "(async()=>{const c=__sharik.core; return c.iroh || await c.setIroh(true)})()" | tr -d '"'); echo "phone key ${KEY:0:8}…"
 check "iroh is on" $([ ${#KEY} = 64 ] && echo 1 || echo 0) "$KEY"
@@ -30,6 +31,7 @@ W=$(now_on); adb shell svc wifi disable; net "[0-9]+" "$W"
 r=$(dial 90); echo "     mobile data: $r"; check "…and again after moving to mobile data" $([[ $r == reached* ]] && echo 1 || echo 0) "$r"
 W=$(now_on); adb shell svc wifi enable; net "[0-9]+" "$W"
 r=$(dial 90); echo "     back on Wi-Fi: $r"; check "…and back on Wi-Fi" $([[ $r == reached* ]] && echo 1 || echo 0) "$r"
+for i in $(seq 40); do [ "$L" != new ] || [ "$(js 'window.__net')" -ge 2 ] && break; sleep 1; done
 echo "     the page was told $(js 'window.__net') time(s); same key: $(js "sharikNative.net.iroh().then(r=>r.id==='$KEY')")"
 [ "$L" = new ] && check "the page was told of both moves" $([ "$(js 'window.__net')" -ge 2 ] && echo 1 || echo 0)
 

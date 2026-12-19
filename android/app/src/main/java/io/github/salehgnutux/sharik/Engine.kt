@@ -276,7 +276,7 @@ object Engine {
         runCatching { old.destroy() }
         runCatching { ringer.stopAll() }
         runCatching { bt?.stop() }; bt = null
-        netWatch?.stop(); netWatch = null; netWaits = false; lostFor = 0
+        netWatch?.stop(); netWatch = null; netWaits = false; netTurn++; lostFor = 0
         runCatching { net.stop() }
         endCallAudio()
         if (inCall) { inCall = false; Notifier.cancelCall(app); releaseLocks(); act?.setCallMode(false) }
@@ -589,19 +589,23 @@ object Engine {
     private var route: CallRoute? = null
     private var netWatch: NetWatch? = null
     private var netWaits = false
+    private var netTurn = 0
     private var lostFor = 0
-    /** Another network: iroh listens again on it, then the page calls its contacts. A call that still works is left alone
-     *  until it ends (its old network may live on for a while); one that fell silent is not waited for. */
+    /** Another network: the page calls its contacts again at once. iroh often finds its way alone, so a link that still
+     *  works is never cut: iroh is started afresh at once only when nobody is linked, otherwise as soon as the links fall
+     *  silent (the network of before may live on for a while, so it is watched for a minute and a half). */
     private fun netChanged() {
-        if (netWaits) return
-        netWaits = true
-        fun go() {
-            if (Stay.inCall && net.irohHeard(20_000)) { main.postDelayed({ go() }, 3_000); return }
-            netWaits = false; lostFor = 0
-            Wake.hold(app)
-            thread(isDaemon = true) { net.irohRefresh(); net.sayNetChanged() }
+        val turn = ++netTurn                 // another change while this one is watched: watched anew
+        netWaits = true; lostFor = 0
+        Wake.hold(app)
+        val until = android.os.SystemClock.elapsedRealtime() + 90_000
+        fun look() {
+            if (turn != netTurn) return
+            if (!net.irohHeard(25_000)) { netWaits = false; Wake.hold(app); thread(isDaemon = true) { net.irohRefresh(); net.sayNetChanged() } }
+            else if (android.os.SystemClock.elapsedRealtime() < until) main.postDelayed({ look() }, 5_000)
+            else netWaits = false
         }
-        go()
+        if (net.irohIdle()) look() else { net.sayNetChanged(); main.postDelayed({ look() }, 25_000) }
     }
     /** Once a minute: on the internet, yet no helper knows this phone, twice in a row: start iroh's side afresh. */
     private fun netMinute() {
