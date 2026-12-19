@@ -917,6 +917,12 @@ export class Core {
 
   // ------------------------------------------------------------------ invitations (2.1)
   _canInvite(pid) { return this._connsOf(pid).some(c => c.inv); }
+  /** It said itself, on a live link, that it is a version before invitations, and was never seen with a newer one:
+   *  saying nothing yet (a link just made) is not enough to be taken for one (2.1.2). */
+  _beforeInvites(pid) {
+    const c = this.contacts.get(pid), l = this._connsOf(pid);
+    return !(c && c.inv) && l.some(x => x.hi) && !l.some(x => x.inv);
+  }
   /** Sends the invitation: the group's name and kind, who invites, and how many are in it; nobody's name or key. */
   _invite(g, pid) {
     if (!this.isOnline(pid) || !this._canInvite(pid)) return false;
@@ -1120,7 +1126,7 @@ export class Core {
     // a new one: only if I said yes to its invitation (a device before 2.1 still adds straight away, as it always did)
     // (or back in it after being removed: asked again too)
     const putsMeIn = gm.members.some(x => x && x.id === this.myId);
-    if ((!prev || (prev.removed && putsMeIn)) && putsMeIn) { const inv = this.invites[gm.id]; if (!(inv && inv.ok) && (gm.kind === 'channel' || (prev && prev.kind === 'channel') || this._canInvite(from) || !this._connsOf(from).length)) return; }     // no live link to say it is an older version: refused too
+    if ((!prev || (prev.removed && putsMeIn)) && putsMeIn) { const inv = this.invites[gm.id]; if (!(inv && inv.ok) && (gm.kind === 'channel' || (prev && prev.kind === 'channel') || !this._beforeInvites(from))) return; }
     const v = Number(gm.v) || 1;
     if (prev && prev.v >= v) return;
     const list = x => Array.isArray(x) ? x.filter(id => ID_RE.test(id)).slice(0, CHANNEL_MAX) : [];
@@ -1572,7 +1578,8 @@ export class Core {
       case 'acct': if (c && m.acc) await this._contactList(c, m.acc); return;
       case 'hi':
         conn.app = typeof m.app === 'string' && /^\d+\.\d+(\.\d+)?$/.test(m.app) ? m.app : '';
-        conn.inv = m.inv === 1;                                   // knows invitations and channels (2.1)
+        conn.hi = true; conn.inv = m.inv === 1;                   // knows invitations and channels (2.1)
+        if (c && conn.inv && !c.inv) { c.inv = 1; S.contacts.put(c); }
         this._invitesFor(from);
         // where it listens: to call it back on its virtual network address
         if (c && conn.vpn && Number.isInteger(m.port) && m.port > 0 && m.port < 65536 && c.vport !== m.port) { c.vport = m.port; S.contacts.put(c); }

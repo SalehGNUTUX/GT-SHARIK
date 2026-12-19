@@ -77,7 +77,18 @@ const core = (d, f, a) => d.page.evaluate(([src, a]) => (0, eval)(src)(window.__
     check('C declines: never in it, A is told', (await waitFor(() => core(Cc, (k, g) => !!k.invites[g], gid), 20000)) && (await core(Cc, (k, g) => k.declineInvite(g), gid)) && await waitFor(() => core(A, (k, g) => !k.groups.get(g).invited.length && k.groups.get(g).members.length === 2, gid), 15000));
     check('C has no group and no request left', await core(Cc, (k, g) => !k.groups.has(g) && !k.invites[g], gid));
     // a forged group message (no invitation accepted): refused
-    check('a group pushed without consent is refused', await core(Cc, async (k, a) => { const conn = k._conn(a); await k._onGroup(a, { id: 'g:' + 'ab'.repeat(12), name: 'دخيلة', v: 1, owner: a, members: [{ id: a, spki: k.contacts.get(a).spki }, { id: k.myId, spki: 'x' }] }); return !k.groups.size; }, a));
+    const push = (k, [a, how]) => {
+      const l = k._connsOf(a), was = l.map(x => [x.hi, x.inv]), c = k.contacts.get(a), inv = c.inv;
+      if (how === 'silent') for (const x of l) { x.hi = x.inv = undefined; }                 // a link just made: no hello yet
+      if (how === 'older') for (const x of l) { x.hi = true; x.inv = false; }                // says it is an older version now
+      if (how === 'silent') delete c.inv;
+      return k._onGroup(a, { id: 'g:' + 'ab'.repeat(12), name: 'دخيلة', v: 1, owner: a, members: [{ id: a, spki: c.spki }, { id: k.myId, spki: 'x' }] })
+        .then(() => { l.forEach((x, n) => { [x.hi, x.inv] = was[n]; }); c.inv = inv; return !k.groups.size; });
+    };
+    await waitFor(() => core(Cc, (k, a) => !!k.contacts.get(a).inv && k.isOnline(a), a), 20000);
+    check('a group pushed without consent is refused', await core(Cc, push, [a, '']));
+    check('also before its hello, on a link just made', await core(Cc, push, [a, 'silent']));
+    check('also when it now says it is an older version', await core(Cc, push, [a, 'older']));
 
     console.log('\n2. a channel');
     await A.page.click('#newgroupbtn'); await A.page.click('#menu button:last-child');
