@@ -26,6 +26,7 @@ jobs:
           node app/test/channel.test.mjs
           node app/test/game-rules.test.mjs
           node app/test/echo-guard.test.mjs
+          node app/test/games-ai-resign.test.mjs
       - name: Known vulnerabilities in what is shipped
         run: cd desktop && npm audit --omit=dev --audit-level=moderate
 

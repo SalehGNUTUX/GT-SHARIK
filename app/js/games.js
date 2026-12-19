@@ -245,7 +245,7 @@ export class Games {
     if (!s || s.kind !== 'local' || !s.ai || s.step !== 'playing' || s.st.over || s.st.turn !== 1) return;
     const key = s.round + ':' + s.st.n, seq = ++this.aiSeq, started = Date.now();
     const done = mv => {
-      if (this.s !== s || seq !== this.aiSeq || s.round + ':' + s.st.n !== key) return;
+      if (this.s !== s || s.st.over || seq !== this.aiSeq || s.round + ':' + s.st.n !== key) return;      // over: given up while it was thinking
       let next = mv && GAMES[s.g].move(s.st, 1, mv);
       if (!next) { this._finish('error'); return; }
       this._apply(next);
@@ -263,7 +263,7 @@ export class Games {
     }
     // never instant: it looks like thinking; at billiards, not before the last shot has rolled to a stop on screen
     const least = s.g === 'pool' ? (s.st.last ? s.st.last.ms : 0) + 1100 + Math.random() * 700 : 500;
-    const live = () => this.s === s && seq === this.aiSeq && s.round + ':' + s.st.n === key;
+    const live = () => this.s === s && !s.st.over && seq === this.aiSeq && s.round + ':' + s.st.n === key;
     const wait = mv => setTimeout(() => { if (!live()) return; if (s.g === 'pool' && mv) this._aiCue(s, mv, live, () => done(mv)); else done(mv); }, Math.max(0, least - (Date.now() - started)));
     this._think(s.g, s.st, s.ai).then(wait, () => done(null));
   }
