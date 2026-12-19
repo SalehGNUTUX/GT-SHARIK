@@ -1,6 +1,6 @@
 # سجل التغييرات / Changelog
 
-## غير منشور — 2.1.2: اتصال أسرع بعد تبدّل الشبكة، وصوت المكالمة من السماعة، وعلاج الصدى
+## 2026-12-19 — 2.1.2: مفتاح جديد لا يقطع أحداً، وتنقية الرسائل الصوتية، وعلاج الصدى ومخرج صوت المكالمة
 
 - **تبدّل الشبكة على الهاتف (الشاملة):** أصبح «شارك» يلاحظ بنفسه الانتقال بين الوايفاي وبيانات الجوال وعودة الشبكة، فيتصل بجهات الاتصال فوراً بدل انتظار الدورة التالية، ويجدد الاستماع عبر الإنترنت بالمفتاح نفسه إن لم يبق رابط يعمل. والرابط أو المكالمة التي ما زالت تعمل لا تُقطع.
 - **رسالة أُرسلت لحظة انقطاع الاتصال لا تضيع:** كانت تبقى «مرسلة» ولا تصل. أصبحت تُرسل من جديد عند أول اتصال، وتظهر عند الطرف الآخر مرة واحدة.
@@ -17,7 +17,7 @@
   - «عزل الصوت» كان يرفع ما يتبقى من الصدى بنحو 10 ديسيبل. أزيل هذا الرفع.
   - في المكالمات عبر الإنترنت والبلوتوث حارس ثانٍ يتعرّف على صدى الطرف الآخر ويخفضه، ويدع صوت من يتكلم يمر.
 
-**English:** A new key no longer cuts anyone off: the previous one keeps answering for your contacts alone until each has learnt the new one by itself. On Android, iroh does not notice a move between Wi-Fi and mobile data; Sharik now watches for it, listens again with the same key and calls contacts at once (a call that still works is left alone). The call's voice no longer jumps to the loudspeaker when the web engine opens the microphone. Echo: the canceller now stays on when the voice clean-up is off, voice isolation no longer amplifies residual echo, and relayed calls have a second echo guard.
+**English:** A new key no longer cuts anyone off: the previous one keeps answering for your contacts alone until each has learnt the new one by itself. Voice messages have a clean-up of their own, on from the start; hold the record button, or open Settings → Sounds, to turn it off. Calls: the echo canceller stays on when the voice clean-up is off, voice isolation no longer amplifies the echo that is left, relayed calls have a second echo guard, and Sharik puts the voice back on the earpiece when the web engine moves it to the loudspeaker. Android calls contacts again as soon as the network changes or returns. Nothing is lost any more when the link drops while a message is sent, or in the first moments after adding a contact. Also: a contact can no longer add you to a group without your consent in the first moment of a link, the ringing window on the computer shows without graphics acceleration, and giving up while the computer thinks no longer closes the game.
 
 ## 2026-12-13 — 2.1.1: الجهاز المرتبط يصل جهات الاتصال البعيدة، والربط برمز QR، وزر تنقية الصوت في المكالمة
 
