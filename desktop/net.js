@@ -84,7 +84,7 @@ class Net {
       host = String(host || '');
       if (host.startsWith('ir:')) {
         if (!this.iroh || !this.iroh.on) return reject(new Error('internet off'));
-        return this.iroh.connect(host.slice(3)).then(s => resolve(this._adopt(s, false)), reject);
+        return this._irohFor(host.slice(3)).connect(host.slice(3)).then(s => resolve(this._adopt(s, false)), reject);
       }
       const vpn = !isPrivate(host);
       if (vpn && !(this.overlay && isOverlay(host))) return reject(new Error('not a local address'));   // local network only, never the internet
@@ -245,29 +245,64 @@ class Net {
 
   // ---------------------------------------------------------------- the internet, by key (iroh)
 
-  /** On or off (the global edition only); answers { on, id }: id is what to give the other person. */
+  /** On or off (the global edition only); answers { on, id, old }: id is what to give the other person; old: the key
+   *  before it, still answering for the contacts that do not know the new one yet (see irohRenew), or null. */
   async setIroh(on) {
-    if (!this.irohOpts) return { on: false, id: null };
+    if (!this.irohOpts) return { on: false, id: null, old: null };
     if (on) {
-      if (!this.iroh) {
-        const { Iroh } = require('./iroh');
-        this.iroh = new Iroh(this.irohOpts.keyFile, s => this._adopt(s, true), this.irohOpts.testDir);
-      }
-      try { await this.iroh.start(); } catch (e) { await this.iroh.stop(); }
-    } else if (this.iroh) await this.iroh.stop();
+      if (!this.iroh) this.iroh = this._irohOn(this.irohOpts.keyFile);
+      try { await this.iroh.start(); await this._startOld(); } catch (e) { await this.iroh.stop(); }
+    } else { if (this.iroh) await this.iroh.stop(); if (this.irohOld) await this.irohOld.stop(); }
+    return this.irohInfo();
+  }
+  _irohOn(file) { const { Iroh } = require('./iroh'); return new Iroh(file, s => this._adopt(s, true), this.irohOpts.testDir); }
+  _oldFile() { return this.irohOpts.keyFile.replace(/\.key$/, '') + '.old.key'; }
+  async _startOld() {
+    if (!require('fs').existsSync(this._oldFile())) return;
+    if (!this.irohOld) this.irohOld = this._irohOn(this._oldFile());
+    try { await this.irohOld.start(); } catch (e) { await this.irohOld.stop(); }
+  }
+
+  irohInfo() { const on = !!(this.iroh && this.iroh.on); return { on, id: on ? this.iroh.id() : null, old: on && this.irohOld && this.irohOld.on ? this.irohOld.id() : null }; }
+
+  /** The contacts' keys (the only devices let in) and until when anyone may add this device; oldIds: those that may
+   *  still know only the key of before (only they are let in by it, never anyone new). */
+  irohAllow(ids, openUntil, oldIds) {
+    if (this.iroh) this.iroh.setAllow(Array.isArray(ids) ? ids.map(String) : [], openUntil);
+    this.oldIds = new Set(Array.isArray(oldIds) ? oldIds.map(String) : []);
+    if (this.irohOld) this.irohOld.setAllow([...this.oldIds], 0);
+  }
+
+  /** A new key. The one before keeps answering beside it, so nobody is cut off, until irohDropOld(). One at a time. */
+  async irohRenew() {
+    const fs = require('fs');
+    if (!this.irohOpts || !this.iroh || !this.iroh.on || fs.existsSync(this._oldFile())) return this.irohInfo();
+    await this.iroh.stop();
+    fs.renameSync(this.irohOpts.keyFile, this._oldFile());
+    try { await this.iroh.start(); } catch (e) {
+      await this.iroh.stop(); fs.renameSync(this._oldFile(), this.irohOpts.keyFile);      // as it was
+      await this.iroh.start().catch(() => {});
+      return this.irohInfo();
+    }
+    await this._startOld();
     return this.irohInfo();
   }
 
-  irohInfo() { return { on: !!(this.iroh && this.iroh.on), id: this.iroh && this.iroh.on ? this.iroh.id() : null }; }
-
-  /** The contacts' keys (the only devices let in) and until when anyone may add this device. */
-  irohAllow(ids, openUntil) { if (this.iroh) this.iroh.setAllow(Array.isArray(ids) ? ids.map(String) : [], openUntil); }
-
-  /** A new key: everyone must add this device again. */
-  async irohRenew() {
+  /** Everyone knows the new key (or the person says so): the one before stops and is erased. */
+  async irohDropOld() {
     if (!this.irohOpts) return this.irohInfo();
-    if (this.iroh) await this.iroh.renew(); else try { require('fs').unlinkSync(this.irohOpts.keyFile); } catch (e) {}
+    if (this.irohOld) await this.irohOld.stop();
+    this.irohOld = null;
+    try { require('fs').unlinkSync(this._oldFile()); } catch (e) {}
     return this.irohInfo();
+  }
+
+  /** The side to call a key from: one that may know only the key of before is called from both in turn. */
+  _irohFor(peer) {
+    if (!(this.irohOld && this.irohOld.on && this.oldIds && this.oldIds.has(peer))) return this.iroh;
+    this.turns = this.turns || new Map();
+    const old = !this.turns.get(peer); this.turns.set(peer, old);
+    return old ? this.irohOld : this.iroh;
   }
 
   /** Another account on this computer (see app/js/accounts.js): its own key on the internet, and nothing of the one
@@ -279,13 +314,14 @@ class Net {
     for (const s of [...this.sockets.values()]) s.destroy();
     if (this.irohOpts) {
       const path = require('path'), file = path.join(path.dirname(this.irohOpts.keyFile), slot ? `iroh-${slot}.key` : 'iroh.key');
-      if (file !== this.irohOpts.keyFile) { if (this.iroh) await this.iroh.stop(); this.iroh = null; this.irohOpts = { ...this.irohOpts, keyFile: file }; }
+      if (file !== this.irohOpts.keyFile) { if (this.iroh) await this.iroh.stop(); if (this.irohOld) await this.irohOld.stop(); this.iroh = this.irohOld = null; this.irohOpts = { ...this.irohOpts, keyFile: file }; }
     }
     return true;
   }
 
   stop() {
     if (this.iroh) this.iroh.stop();
+    if (this.irohOld) this.irohOld.stop();
     clearInterval(this.timer);
     try { this.disc && this.disc.close(); } catch (e) {}
     try { this.server && this.server.close(); } catch (e) {}

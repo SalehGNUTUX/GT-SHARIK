@@ -3,6 +3,8 @@
 // (about 3 KB/s), or sent as 16 kHz samples otherwise (32 KB/s), and played on the other side with a small buffer
 // that absorbs Bluetooth's uneven pace. The channel already encrypts and authenticates every piece.
 
+import { EchoGuard, rms } from './echo-guard.js';
+
 const RATE = 48000, FRAME = 1920;            // 40 ms at 48 kHz
 const PCM_RATE = 16000;
 const T_OPUS = 1, T_PCM = 2;
@@ -14,6 +16,8 @@ export function relayAudio(track, send, peerOpus = true) {
   const ac = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: RATE });
   let stopped = false, enc = null, dec = null, ts = 0, next = 0, muted = false;
   const opus = typeof AudioEncoder === 'function' && typeof AudioDecoder === 'function';
+
+  const guard = new EchoGuard();
 
   // ---- out: microphone → pieces
   let src = null, proc = null;
@@ -40,6 +44,7 @@ export function relayAudio(track, send, peerOpus = true) {
       for (; o + FRAME <= all.length; o += FRAME) {
         const f = all.slice(o, o + FRAME);
         if (muted) { ts += FRAME; continue; }
+        guard.clean(f, ac.currentTime);
         if (enc && enc.state === 'configured') {
           enc.encode(new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: FRAME, numberOfChannels: 1, timestamp: Math.round(ts * 1e6 / RATE), data: f }));
         } else {
@@ -65,6 +70,7 @@ export function relayAudio(track, send, peerOpus = true) {
     const now = ac.currentTime;
     if (next < now + 0.02 || next > now + MAX_LAG) next = now + LEAD;     // started, ran dry, or fell too far behind
     const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start(next);
+    guard.played(rms(samples), next, buf.duration);
     next += buf.duration;
   };
   if (opus) {

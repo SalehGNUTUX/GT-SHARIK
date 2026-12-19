@@ -93,12 +93,22 @@ class IrohLink(private val ctx: Context, private val net: LanNet) : IrohPort {
         return true
     }
 
+    override fun hasKey() = keyFile.length() == 32L
+
     @Synchronized
-    override fun renew(): String? {
-        val was = ep != null
-        stop()
-        keyFile.delete()
-        return if (was) start() else null
+    override fun moveKey(name: String): Boolean { stop(); return keyFile.renameTo(File(ctx.filesDir, name)) }
+
+    @Synchronized
+    override fun forget() { stop(); keyFile.delete() }
+
+    @Synchronized
+    override fun refresh() { stop(); start() }
+
+    @Volatile private var lastRx = 0L
+    override fun heard(ms: Long) = streams.isNotEmpty() && android.os.SystemClock.elapsedRealtime() - lastRx < ms
+    override fun lost(): Boolean {
+        val e = ep ?: return true
+        return streams.isEmpty() && runCatching { e.addr().relayUrl() == null }.getOrDefault(false)
     }
 
     override fun allow(keys: List<String>, openUntil: Long) {
@@ -150,14 +160,14 @@ class IrohLink(private val ctx: Context, private val net: LanNet) : IrohPort {
     }
 
     /** LanNet's reader thread reads the stream as a plain InputStream. */
-    private class RecvIn(private val recv: RecvStream) : InputStream() {
+    private inner class RecvIn(private val recv: RecvStream) : InputStream() {
         private var buf = ByteArray(0); private var pos = 0; private var end = false
         private fun fill(): Boolean {
             if (end) return false
             while (pos >= buf.size) {
                 val d = try { runBlocking { recv.read(READ.toUInt()) } } catch (x: Exception) { throw IOException(x.message ?: "closed") }
                 if (d.isEmpty()) { end = true; return false }
-                buf = d; pos = 0
+                buf = d; pos = 0; lastRx = android.os.SystemClock.elapsedRealtime()
             }
             return true
         }

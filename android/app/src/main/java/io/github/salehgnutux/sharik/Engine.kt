@@ -185,6 +185,8 @@ object Engine {
         }
         bt = BtNet(a, net)
         net.iroh = IrohProvider.create(a, net)
+        net.irohOld = IrohProvider.create(a, net)
+        netWatch = NetWatch(a, { netChanged() }, { netMinute() }).also { it.start() }
         downloads = Downloads(a)
         ringer = Ringer(a)
         holdWifi()
@@ -367,6 +369,8 @@ object Engine {
         awakeLock?.let { if (it.isHeld) it.release() }
         runCatching { ringer.stopAll() }
         releaseLocks()
+        netWatch?.stop(); netWatch = null
+        main.post { route?.set(false, false) }
         wifiLock?.let { if (it.isHeld) it.release() }
         runCatching { bt?.stop() }
         runCatching { net.stop() }
@@ -397,9 +401,11 @@ object Engine {
                 "setIroh" -> { val on = a.optBoolean(0); io.execute { call(id) { net.setIroh(on) } } }
                 "irohAllow" -> {
                     val keys = a.optJSONArray(0) ?: JSONArray()
-                    net.irohAllow((0 until minOf(keys.length(), 2000)).map { keys.optString(it) }, a.optLong(1, 0L)); answer(id, null)
+                    val old = a.optJSONArray(2) ?: JSONArray()
+                    net.irohAllow((0 until minOf(keys.length(), 2000)).map { keys.optString(it) }, a.optLong(1, 0L), (0 until minOf(old.length(), 2000)).map { old.optString(it) }); answer(id, null)
                 }
                 "irohRenew" -> io.execute { call(id) { net.irohRenew() } }
+                "irohDropOld" -> io.execute { call(id) { net.irohDropOld() } }
                 "setAccount" -> { val s = a.optString(0); io.execute { call(id) { net.setAccount(if (Regex("^[a-z0-9]{1,12}$").matches(s)) s else "") } } }
                 "btStatus" -> answer(id, BtNet.status(app))
                 "btBonded" -> io.execute { call(id) { bt?.bonded() ?: JSONArray() } }
@@ -563,9 +569,7 @@ object Engine {
     private fun callAudio(active: Boolean, speaker: Boolean) {
         // the service's types follow: with a call on, it also uses the microphone (set while the app is in front)
         if (Stay.inCall != active) { Stay.inCall = active; KeepAliveService.start(app) }
-        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        if (active) { am.mode = AudioManager.MODE_IN_COMMUNICATION; @Suppress("DEPRECATION") run { am.isSpeakerphoneOn = speaker } }
-        else { am.mode = AudioManager.MODE_NORMAL; @Suppress("DEPRECATION") run { am.isSpeakerphoneOn = false } }
+        main.post { (route ?: CallRoute(app).also { route = it }).set(active, speaker) }
         val pm = app.getSystemService(PowerManager::class.java)
         if (active) {
             if (cpuLock == null) cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sharik:call").apply { setReferenceCounted(false); acquire(4 * 3600_000L) }
@@ -574,6 +578,29 @@ object Engine {
                 proximity?.let { if (!it.isHeld) it.acquire(4 * 3600_000L) }
             } else proximity?.let { if (it.isHeld) it.release() }
         } else releaseLocks()
+    }
+
+    private var route: CallRoute? = null
+    private var netWatch: NetWatch? = null
+    private var netWaits = false
+    private var lostFor = 0
+    /** Another network: iroh listens again on it, then the page calls its contacts. A call that still works is left alone
+     *  until it ends (its old network may live on for a while); one that fell silent is not waited for. */
+    private fun netChanged() {
+        if (netWaits) return
+        netWaits = true
+        fun go() {
+            if (Stay.inCall && net.irohHeard(20_000)) { main.postDelayed({ go() }, 3_000); return }
+            netWaits = false; lostFor = 0
+            Wake.hold(app)
+            thread(isDaemon = true) { net.irohRefresh(); net.sayNetChanged() }
+        }
+        go()
+    }
+    /** Once a minute: on the internet, yet no helper knows this phone, twice in a row: start iroh's side afresh. */
+    private fun netMinute() {
+        if (netWaits || netWatch?.validated() != true || !net.irohLost()) { lostFor = 0; return }
+        if (++lostFor >= 2) netChanged()
     }
 
     private fun releaseLocks() {

@@ -104,9 +104,6 @@ class Iroh {
     if (ep) await ep.close().catch(() => {});
   }
 
-  /** Forgets this device's key: contacts must add it again (when its key went where it should not). */
-  async renew() { const was = this.on; await this.stop(); try { fs.unlinkSync(this.keyFile); } catch (e) {} return was ? this.start() : null; }
-
   setAllow(ids, openUntil) {
     this.allow = new Set((ids || []).filter(x => HEX.test(x)));
     this.openUntil = Number(openUntil) || 0;

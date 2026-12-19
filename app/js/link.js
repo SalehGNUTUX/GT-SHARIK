@@ -196,7 +196,7 @@ export class Link {
     const msgs = since === Infinity ? [] : (await S.messages.all()).filter(m => m.kind !== 'sys' && m.ts >= since).sort((x, y) => x.ts - y.ts);
     this._send(conn, { t: 'link-count', n: msgs.length });
     await this._sendMsgs(conn, msgs);
-    this._send(conn, { t: 'self-hi', ir: this.core.iroh || '', acc: this.hello() });
+    conn.toldAt = now(); this._send(conn, { t: 'self-hi', ir: this.core.iroh || '', acc: this.hello() });
     this._send(conn, { t: 'link-fin', lt: now() });
     this.syncFrom[dev.id] = now(); await S.kv.set('linkSync', this.syncFrom);
     this.pushList();
@@ -333,7 +333,7 @@ export class Link {
       case 'link-fin':
         this.syncFrom[conn.dev] = Number(m.lt) || 0; await S.kv.set('linkSync', this.syncFrom);
         this.joining = null;
-        this._send(conn, { t: 'self-hi', ir: this.core.iroh || '', acc: this.hello() });
+        conn.toldAt = now(); this._send(conn, { t: 'self-hi', ir: this.core.iroh || '', acc: this.hello() });
         this.core._irohAllow();
         this.core.emit('link', { step: 'joined' });
         this.core.emit('contacts');
@@ -362,7 +362,7 @@ export class Link {
 
   _send(conn, obj) { conn.lastTx = now(); return conn.channel.send(obj).catch(() => {}); }
   _hello(conn) {
-    this._send(conn, { t: 'self-hi', ir: this.core.iroh || '', acc: this.hello() });
+    conn.toldAt = now(); this._send(conn, { t: 'self-hi', ir: this.core.iroh || '', acc: this.hello() });
     this._send(conn, { t: 'self-state', contacts: [...this.core.contacts.values()].map(c => this._contactOut(c)), groups: [...this.core.groups.values()], profile: this.core.profile });
     this._send(conn, { t: 'self-since', lt: this.syncFrom[conn.dev] || 0 });
   }
@@ -376,7 +376,7 @@ export class Link {
     switch (m.t) {
       case 'self-hi':
         if (m.acc) await this.onList(m.acc);
-        if (typeof m.ir === 'string' && (m.ir === '' || IR_RE.test(m.ir)) && (this.devs[conn.dev] || {}).ir !== m.ir) { this.devs[conn.dev] = { ir: m.ir }; await S.kv.set('linkDevs', this.devs); this.core._irohAllow(); this.core._tellDevKeys(); }
+        if (typeof m.ir === 'string' && IR_RE.test(m.ir) && (this.devs[conn.dev] || {}).ir !== m.ir) { this.devs[conn.dev] = { ir: m.ir }; await S.kv.set('linkDevs', this.devs); this.core._irohAllow(); this.core._tellDevKeys(); }
         return;
       case 'self-state':
         for (const c of Array.isArray(m.contacts) ? m.contacts.slice(0, 5000) : []) await this._contactIn(c);
@@ -681,7 +681,7 @@ export class Link {
     if (!this.acct) return;
     const core = this.core, t = now();
     for (const conn of this.mine.values()) {
-      if (t - conn.lastRx > 100000) { conn.channel.close(); continue; }
+      if (core._silent(conn, t)) { conn.channel.close(); continue; }
       if (t - conn.lastTx > 15000) this._send(conn, { t: 'ping' });
     }
     for (const d of this.acct.list.devs) {

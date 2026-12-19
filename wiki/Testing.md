@@ -5,6 +5,7 @@
 ```bash
 node app/test/channel.test.mjs      # المصافحة والتشفير ورفض المفاتيح المزيفة
 node app/test/game-rules.test.mjs   # قواعد الألعاب
+node app/test/echo-guard.test.mjs   # حارس الصدى في المكالمات عبر الإنترنت والبلوتوث
 node app/test/game-ai.test.mjs      # مستويات اللاعب الآلي (طويل: ~13 دقيقة)
 ```
 

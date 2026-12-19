@@ -23,7 +23,7 @@ const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + 
       window.__asked = []; md.__gum = md.__gum || md.getUserMedia.bind(md);
       md.getUserMedia = async c => { window.__asked.push(JSON.parse(JSON.stringify(c))); return md.__gum({ audio: true }); };
     }, list);
-    const ask = () => ev(async () => { const v = await import('./js/voice.js'); try { const s = await v.micStream(); const tr = s.getAudioTracks()[0]; const r = { ok: tr.readyState, id: (window.__asked.at(-1).audio.deviceId || {}).exact || '', ns: window.__asked.at(-1).audio.noiseSuppression }; tr.stop(); return r; } catch (e) { return { err: e.name }; } });
+    const ask = () => ev(async () => { const v = await import('./js/voice.js'); try { const s = await v.micStream(); const tr = s.getAudioTracks()[0]; const r = { ok: tr.readyState, id: (window.__asked.at(-1).audio.deviceId || {}).exact || '', ns: window.__asked.at(-1).audio.noiseSuppression, ec: window.__asked.at(-1).audio.echoCancellation }; tr.stop(); return r; } catch (e) { return { err: e.name }; } });
     const MON = { id: 'm1', g: 'g1', label: 'Monitor of Built-in Audio Analog Stereo' };
     await fake([{ id: 'default', g: 'g1', label: 'Default' }, MON]);
     check('voice isolation is on from the start', await ev(async () => (await import('./js/voice.js')).voiceClean()) === 'strong');
@@ -34,7 +34,7 @@ const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + 
     r = await ask(); check('a real default stays the default', r.id === '' && r.ns === true, JSON.stringify(r));
     await ev(() => localStorage.setItem('sharik.dev.mic', 'r2')); r = await ask(); check('the one chosen is used', r.id === 'r2', JSON.stringify(r));
     await ev(() => localStorage.setItem('sharik.dev.mic', 'gone')); r = await ask(); check('a chosen one now unplugged: back to the default', r.id === '', JSON.stringify(r));
-    await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'off')); r = await ask(); check('no clean-up: the browser\'s own off too', r.ns === false, JSON.stringify(r));
+    await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'off')); r = await ask(); check('no clean-up: the browser\'s own off too, but never the echo canceller', r.ns === false && r.ec === true, JSON.stringify(r));
     await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'strong')); r = await ask(); check('the strong clean-up gives a live track', r.ok === 'live' && r.ns === true, JSON.stringify(r));
     check('it is kept on this device only, not sent to linked ones', await ev(async () => { const s = await (await fetch('js/link.js')).text(); const m = s.match(/const SETTINGS = (\/.*\/);/); return !!m && !new RegExp(m[1].slice(1, -1)).test('sharik.dev.mic') && !new RegExp(m[1].slice(1, -1)).test('sharik.dev.voiceClean'); }));
     // Settings → Sounds

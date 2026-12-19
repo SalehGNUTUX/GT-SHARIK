@@ -39,6 +39,8 @@ android {
         }
     }
     buildTypes {
+        // -Pemulator: a debug build that also runs on a computer's emulator (desktop/test/ci/android.sh)
+        debug { if (project.hasProperty('emulator')) ndk { abiFilters 'x86_64' } }
         release {
             if (ks.getProperty('storeFile')) signingConfig signingConfigs.release
             minifyEnabled false

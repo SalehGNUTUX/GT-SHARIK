@@ -80,6 +80,20 @@ const SET = '#me > button:first-child';
     check('on again: the same key (contacts reach it again)', again.id === key1);
     const nk = await srv.irohRenew();
     check('a new key when asked', nk.on && nk.id !== key1 && /^[0-9a-f]{64}$/.test(nk.id));
+    check('the key of before answers beside it', nk.old === key1 && fs.existsSync(path.join(base, 's.old.key')) && (fs.statSync(path.join(base, 's.old.key')).mode & 0o777) === 0o600, JSON.stringify(nk));
+    const conns = () => got.filter(g => g[0] === 'net:conn').length;
+    const call = async (from, id) => { const n = conns(), x = await from.connect('ir:' + id, 0).then(y => y, () => null); if (x) from.write(x.id, new TextEncoder().encode('hi')); await sleep(900); return conns() > n; };
+    srv.irohAllow([c.id], Date.now() + 60000, []);
+    check('it lets in nobody but those named for it, even while adding is open', !(await call(cli, key1)));
+    srv.irohAllow([c.id], 0, [c.id]);
+    check('a contact that knows only the key of before is let in by it', await call(cli, key1));
+    check('and by the new one', await call(cli, nk.id));
+    const twice = await srv.irohRenew();
+    check('a second new key waits for the first to be known', twice.id === nk.id && twice.old === key1);
+    await srv.setIroh(false); const on2 = await srv.setIroh(true);
+    check('both are kept across off and on', on2.id === nk.id && on2.old === key1);
+    const dropped = await srv.irohDropOld();
+    check('dropped when asked: erased, the new one stays', dropped.id === nk.id && !dropped.old && !fs.existsSync(path.join(base, 's.old.key')));
     for (const n of [srv, cli, local]) n.stop();
   }
 

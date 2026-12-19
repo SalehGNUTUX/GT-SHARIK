@@ -1,0 +1,130 @@
+# الاختبارات والبناء على خوادم GitHub، بلا أي سر: الحزم هنا غير موقّعة، ومفتاح التوقيع لا يغادر جهاز المطوّر.
+# يعمل عند الدفع إلى فرع يبدأ بـ dev/ أو يدوياً.
+name: Tests and builds
+
+on:
+  push:
+    branches: ['dev/**']
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - run: |
+          for f in app/js/*.js; do node --input-type=module --check < "$f"; done
+          node app/test/channel.test.mjs
+          node app/test/game-rules.test.mjs
+          node app/test/echo-guard.test.mjs
+
+  desktop:
+    name: ${{ matrix.test }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [newkey, irlink, iroh, qrlink, overlay, voice, e2e, msgs, narrow, wake, games, v13, pool, linked, groupauth, features, status, lock, side, bt, photo, edit, accounts, ring, tour, react, win, channel]
+    container:
+      image: debian:trixie
+      options: --privileged --shm-size=2g
+    steps:
+      - name: Tools
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates nodejs npm kwin-wayland dbus dbus-x11 dbus-daemon python3 python3-dbus python3-gi iproute2 util-linux \
+            libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libxtst6 libnotify4 libsecret-1-0 libatspi2.0-0t64 libdrm2 libegl1 libgl1-mesa-dri fonts-noto-core fonts-noto-color-emoji locales > /dev/null
+          sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          useradd -m tester
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Dependencies
+        run: |
+          chown -R tester: .
+          su tester -c 'cd desktop && npm ci --no-audit --no-fund && npm run sync-app && mkdir -p ~/pw && cd ~/pw && npm init -y > /dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --ignore-scripts --no-audit --no-fund playwright@1'
+      - name: Test
+        run: su tester -c 'cd desktop && NODE_PATH=$HOME/pw/node_modules OUT=$PWD/../ci-out bash test/ci/run.sh ${{ matrix.test }}'
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: "out-${{ matrix.test }}", path: ci-out, retention-days: 7, if-no-files-found: ignore }
+
+  android:
+    name: Android build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: Release packages, unsigned
+        working-directory: android
+        run: |
+          export JAVA_HOME=$JAVA_HOME_17_X64; mkdir -p ../out
+          sh ./gradlew -q :app:assembleRelease && cp app/build/outputs/apk/release/app-release-unsigned.apk ../out/local-unsigned.apk
+          sh ./gradlew -q :app:assembleRelease -Pedition=global && cp app/build/outputs/apk/release/app-release-unsigned.apk ../out/global-unsigned.apk
+      - name: For the emulator (this version, and 2.1.1 to compare with)
+        run: |
+          export JAVA_HOME=$JAVA_HOME_17_X64; mkdir -p emu
+          (cd android && sh ./gradlew -q :app:assembleDebug -Pedition=global -Pemulator && cp app/build/outputs/apk/debug/app-debug.apk ../emu/new.apk)
+          git worktree add -q old v2.1.1
+          cp android/app/build.gradle old/android/app/build.gradle
+          (cd old/android && sh ./gradlew -q :app:assembleDebug -Pedition=global -Pemulator && cp app/build/outputs/apk/debug/app-debug.apk ../../emu/old.apk)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: apk-unsigned, path: out, retention-days: 14 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: apk-emulator, path: emu, retention-days: 3 }
+
+  emulator:
+    name: Android emulator (${{ matrix.which }})
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { which: [new, old] }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: apk-emulator, path: emu }
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"
+          T="$ANDROID_HOME/cmdline-tools/latest/bin"; I="system-images;android-34;google_apis;x86_64"
+          yes | "$T/sdkmanager" --licenses > /dev/null || true
+          "$T/sdkmanager" emulator platform-tools "$I" > /dev/null
+          echo no | "$T/avdmanager" create avd -n t -k "$I" -d pixel_5
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-audio -memory 4096 -cores 4 > emu.log 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/platform-tools/adb" wait-for-device
+          timeout 600 bash -c 'until [ "$('"$ANDROID_HOME"'/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'
+      - run: cd desktop && npm ci --ignore-scripts --no-audit --no-fund
+      - run: OUT=$PWD/ci-out bash desktop/test/ci/android.sh emu/${{ matrix.which }}.apk ${{ matrix.which }}
+        continue-on-error: ${{ matrix.which == 'old' }}
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: "out-emulator-${{ matrix.which }}", path: ci-out, retention-days: 7, if-no-files-found: ignore }
+
+  packages:
+    name: Desktop packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - run: sudo apt-get install -y -qq rpm > /dev/null
+      - working-directory: desktop
+        run: npm ci --no-audit --no-fund && npm run dist -- --publish never && npm run dist:global -- --publish never
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: desktop-packages, path: "desktop/dist*/*.*[bme]", retention-days: 14 }

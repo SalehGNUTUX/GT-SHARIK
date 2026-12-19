@@ -36,7 +36,8 @@ export async function mics() {
 
 /** What to ask for: the chosen microphone while it is there, never the computer's own sound. Throws NoRealMic when there is none. */
 export async function micConstraints() {
-  const c = voiceClean() !== 'off', o = { echoCancellation: c, noiseSuppression: c, autoGainControl: c };
+  // the echo canceller is not part of the cleaning: without it the other side hears their own voice come back (2.1.2)
+  const c = voiceClean() !== 'off', o = { echoCancellation: true, noiseSuppression: c, autoGainControl: c };
   let all = [];
   try { all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch (e) {}
   if (!all.some(d => d.label)) return o;                // not named yet: the first use asks for the default
@@ -57,8 +58,9 @@ export async function micStream() {
 }
 
 /**
- * The strong cleaning, on top of the browser's own: the hum under the voice and the hiss above it are cut, the voice kept
- * even, and the quiet between words (a fan, the street) is lowered instead of sent.
+ * The strong cleaning, on top of the browser's own: the hum under the voice and the hiss above it are cut, and the quiet
+ * between words (a fan, the street) is lowered instead of sent. The voice is not made louder here: the browser already
+ * evens it, and a compressor (until 2.1.1) also raised, by some 10 dB, the little echo the canceller leaves.
  */
 function deeper(s) {
   let ctx;
@@ -67,11 +69,10 @@ function deeper(s) {
   const src = ctx.createMediaStreamSource(s);
   const low = ctx.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 90;
   const high = ctx.createBiquadFilter(); high.type = 'lowpass'; high.frequency.value = 7600;
-  const even = ctx.createDynamicsCompressor(); even.threshold.value = -28; even.ratio.value = 3; even.attack.value = .005; even.release.value = .2;
   const gate = ctx.createGain();
   const ear = ctx.createAnalyser(); ear.fftSize = 512;
   const out = ctx.createMediaStreamDestination();
-  src.connect(low); low.connect(high); high.connect(ear); high.connect(even); even.connect(gate); gate.connect(out);
+  src.connect(low); low.connect(high); high.connect(ear); high.connect(gate); gate.connect(out);
   const buf = new Float32Array(ear.fftSize);
   let floor = 0.004, open = 0;
   const timer = setInterval(() => {

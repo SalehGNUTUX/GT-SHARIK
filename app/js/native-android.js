@@ -5,7 +5,7 @@
   if (!A || window.sharikNative) return;
 
   var seq = 1, pending = new Map();
-  var L = { data: [], conn: [], closed: [], peer: [], upd: [], share: [] };
+  var L = { data: [], conn: [], closed: [], peer: [], upd: [], share: [], net: [] };
 
   function b64(u8) { var s = ''; for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
   function unb64(s) { var bin = atob(s), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
@@ -25,6 +25,7 @@
     else if (m.ev === 'peer') fire(L.peer, [m.p]);
     else if (m.ev === 'updProgress') fire(L.upd, [m.p]);
     else if (m.ev === 'share') fire(L.share, []);
+    else if (m.ev === 'net') fire(L.net, []);
   };
 
   function call(c) {
@@ -55,11 +56,13 @@
       state: function (probe) { return call('netState', !!probe); },
       overlay: function () { return call('overlay'); },
       setOverlay: function (on) { return call('setOverlay', !!on); },
+      onNetChange: function (f) { L.net.push(f); },          // the phone moved to another network
       // the internet by key (iroh, global edition): { on, id }
       iroh: function () { return call('iroh'); },
       setIroh: function (on) { return call('setIroh', !!on); },
-      irohAllow: function (keys, until) { return call('irohAllow', Array.isArray(keys) ? keys.slice(0, 2000).map(String) : [], Number(until) || 0); },
+      irohAllow: function (keys, until, old) { return call('irohAllow', Array.isArray(keys) ? keys.slice(0, 2000).map(String) : [], Number(until) || 0, Array.isArray(old) ? old.slice(0, 2000).map(String) : []); },
       irohRenew: function () { return call('irohRenew'); },
+      irohDropOld: function () { return call('irohDropOld'); },
       account: function (slot) { return call('setAccount', String(slot || '').slice(0, 12)); },
       onData: function (f) { L.data.push(f); },
       onConnection: function (f) { L.conn.push(f); },

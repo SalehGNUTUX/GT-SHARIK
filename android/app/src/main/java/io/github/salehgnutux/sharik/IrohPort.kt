@@ -11,12 +11,22 @@ interface IrohPort {
     fun stop()
     /** This device's key, or null while off. */
     fun id(): String?
-    /** Forgets the key: contacts must add this device again (or learn the new key at home). */
-    fun renew(): String?
+    /** There is a key kept already (start() would make one otherwise). */
+    fun hasKey(): Boolean
+    /** Off, and its key is kept under another name from now on (a new one is made at the next start). */
+    fun moveKey(name: String): Boolean
+    /** Off, and its key is erased. */
+    fun forget()
     /** The contacts' keys (the only devices let in) and until when anyone may add this device. */
     fun allow(keys: List<String>, openUntil: Long)
     /** Calls a key; answers the LanNet id of the new stream. */
     fun connect(peer: String): Int
+    /** The phone changed networks: listens again on the new one, with the same key (the links of before are closed). */
+    fun refresh()
+    /** Something arrived on one of its links in the last ms milliseconds. */
+    fun heard(ms: Long): Boolean
+    /** On, but with no helper to be found through and no link: contacts cannot reach this phone. */
+    fun lost(): Boolean
     /** The file of the key, one per account on this device; answers whether it changed (then it is off). */
     fun useKey(name: String): Boolean
 }

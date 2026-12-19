@@ -167,6 +167,7 @@ function wire() {
   });
   calls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'net-voice' ? 'netVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : n === 'no-mic-real' ? 'noMicReal' : 'noMic')));
   gcalls.isBusy = () => !!calls.call;
+  core.busy = () => !!(calls.call || gcalls.call || games.s);          // a link is not closed under a call or a game
   // a game comes during a call (an invitation, or it starts): the call becomes its small bar, once per game
   games.on('state', s => {
     if (!s || ui.callMinFor === s.gid || ui.callMin) return;
@@ -2606,10 +2607,18 @@ const SECTION_BODY = {
         h('div', { class: 'fp irkey', id: 'irkey', dir: 'ltr', text: key.match(/.{1,8}/g).join(' ') }),
         h('div', { class: 'vpnrow' },
           h('button', { class: 'btn', id: 'ircopy', onclick: async () => { await native.share.text(key).catch(() => {}); toast(t('irCopied')); } }, icon('copy'), t('irCopy')),
-          h('button', { class: 'btn ghost', id: 'irrenew', onclick: async () => {
-            if (!(await ask(t('irRenewAsk'), { ok: t('irRenew'), danger: true }))) return;
+          core.irohPrev ? null : h('button', { class: 'btn ghost', id: 'irrenew', onclick: async () => {
+            if (!(await ask(t('irRenewAsk'), { ok: t('irRenew') }))) return;
             await core.renewIroh(); drawIr();
           } }, icon('refresh'), t('irRenew')))));
+      if (core.irohPrev) {
+        const names = core.waitingForKey().map(id => id === core.myId ? t('irMyDevices') : core.displayName(id)), who = names.slice(0, 6).join(t('irComma')) + (names.length > 6 ? '…' : '');
+        ibox.append(h('div', { class: 'section notice', id: 'irprev' }, h('b', { text: t('irPrev') }), h('p', { class: 'hint', text: names.length ? t('irPrevText', who) : t('irPrevDone') }),
+          names.length ? h('button', { class: 'btn ghost', id: 'irdrop', onclick: async () => {
+            if (!(await ask(t('irDropAsk', who), { ok: t('irDrop'), danger: true }))) return;
+            await core.dropOldKey(); drawIr();
+          } }, t('irDrop')) : null));
+      }
       const go = h('button', { class: 'btn primary', id: 'iradd', onclick: () => {
         const k = keyOf('irpeer');
         if (!k) { toast(t('vpnBad')); return; }

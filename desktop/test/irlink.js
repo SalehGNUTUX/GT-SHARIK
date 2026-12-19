@@ -143,6 +143,20 @@ const clear = d => ev(d, () => document.querySelector('#modals').replaceChildren
     await ev(P, () => window.__sharik.calls.hangup());
     await waitFor(() => ev(S, () => !window.__sharik.calls.call), 10000);
 
+    // ---------------------------------------------------------------- P moves to another network (2.1.2): the links are gone, the key stays
+    const before = await ev(P, async () => { const k = window.__sharik.core, n = k.native.net, key = k.iroh;
+      for (const dev of k.contacts.keys()) for (const d of k.devicesOf(k.contacts.get(dev))) { k.lastTry.set('ir|' + d, Date.now() + 600000); k.lastTry.set('irv|' + d, Date.now() + 600000); }      // no call of its own is due
+      await n.setIroh(false); const r = await n.setIroh(true); k._irohAllow(); return { same: r.id === key }; });
+    check('the same key after listening again', before.same);
+    await ev(S, () => { const k = window.__sharik.core; k.__mc = k._maybeConnectDev; k._maybeConnectDev = () => {}; });       // only P calls
+    check('P lost its link to S', await waitFor(() => ev(P, s => !window.__sharik.core.isOnline(s), s), 15000));
+    const t0 = Date.now(); await ev(P, () => window.__sharik.core.netChanged());
+    check('told of the new network, P reaches S at once', await waitFor(() => ev(P, s => window.__sharik.core.isOnline(s), s), 12000), (Date.now() - t0) + ' ms');
+    const doubt = await ev(P, () => { const k = window.__sharik.core, t = Date.now(), c = (rx, d) => ({ lastRx: t - rx, doubt: d ? t - d : 0 });
+      return [k._silent(c(60000), t), k._silent(c(60000, 50000), t), k._silent(c(60000, 20000), t), k._silent(c(10000, 50000), t), k._silent(c(110000), t)].join(); });
+    check('a link silent since the change is given up after 40 s, others as before', doubt === 'false,true,false,false,true', doubt);
+    await ev(S, () => { const k = window.__sharik.core; k._maybeConnectDev = k.__mc; delete k._maybeConnectDev; });
+
     // ---------------------------------------------------------------- A takes P off the list: S forgets P's key
     A = await launch('a');
     await A.page.waitForSelector('#list');

@@ -1,0 +1,22 @@
+#!/bin/bash
+# One interface test on a screen of its own (KWin without a display) and a D-Bus of its own.
+# bash test/ci/run.sh <test name>      (from desktop/, after npm run sync-app; NODE_PATH must have playwright)
+set -u
+T=$1; HERE=$(cd "$(dirname "$0")" && pwd); DESK=$(cd "$HERE/../.." && pwd); OUT=${OUT:-$DESK/../ci-out}; mkdir -p "$OUT"
+export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"; export HERE DESK OUT T
+export PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=nonexistent ALSA_CONFIG_PATH=$XDG_RUNTIME_DIR/asound.conf
+printf 'pcm.!default { type null }\nctl.!default { type null }\n' > "$ALSA_CONFIG_PATH"
+NS=""; case $T in overlay|iroh|irlink|qrlink|newkey) NS="unshare -rn sh test/overlay-net.sh";; esac; export NS
+cd "$DESK"
+timeout -k 5 900 dbus-run-session -- bash -c '
+  unset DISPLAY; export ELECTRON_OZONE_PLATFORM_HINT=wayland XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/w
+  kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --width 3840 --height 2400 --socket "$WAYLAND_DISPLAY" > "$OUT/kwin.log" 2>&1 & K=$!
+  for i in $(seq 100); do [ -S "$WAYLAND_DISPLAY" ] && break; sleep .2; done
+  python3 "$HERE/notifyd.py" > /dev/null 2>&1 & D=$!
+  sleep .5
+  $NS node "test/$T.js" "$DESK" "$OUT"; r=$?
+  kill -9 $K $D; exit $r' > "$OUT/$T.log" 2>&1 < /dev/null
+r=$?
+grep -E "^(ok|FAIL|ERR|ALL|[0-9]+ FAILED)|pageerror" "$OUT/$T.log"
+[ $r = 0 ] || { echo "---- exit $r"; tail -n 40 "$OUT/$T.log"; }
+exit $r
