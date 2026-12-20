@@ -105,7 +105,7 @@ const SCENES = {
     return (t, L) => { a.place(t, L, { dy: 600 }); b.place(t, L, { dy: -600, at: .25, ph: 2 }); rise([...h.children], t, .3, .22); };
   },
   call(s) {
-    const h = title(TX.call, 34), m = [[0, 0], [.9, 'ring'], [2.1, 'ring+1500'], [3, 'live'], [7.2, 'live+4200']];
+    const h = title(TX.call, 34), m = [[0, 0], [.9, 'ring'], [2.1, 'ring+1500'], [2.9, 'ring+2080'], [2.91, 'live+100'], [7.2, 'live+4200']];
     const pc = new Device('pc', 'call-pc', m, 1000, 260, 318), ph = new Device('ph', 'call-ph', m, 318, 1350, 330); s.append(pc.e, ph.e, h);
     return (t, L) => { pc.place(t, L, { dx: -500, ry0: 20 }); pc.cur.style.visibility = t > 2 ? 'hidden' : ''; ph.place(t, L, { dx: 500, at: .2, ry0: -20, ph: 2 }); rise([...h.children], t); };
   },
