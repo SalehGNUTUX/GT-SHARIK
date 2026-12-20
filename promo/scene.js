@@ -22,9 +22,9 @@ const ALL = { ar: {
   hero: ['على حاسوبك، وعلى هاتفك', '', 'One messenger for your computer and your phone'],
   pair: ['إضافة آمنة برمز من 6 أرقام', 'بلا حسابات ولا رقم هاتف: الرمز نفسه على الجهازين', 'No accounts, no phone number: the same code on both'],
   chat: ['محادثات حيّة', 'رسائل وصور وتفاعلات تصل في لحظتها', 'Messages, photos and reactions, the moment they are sent'],
-  voice: ['رسائل صوتية كما تريدها', '', 'Voice messages, your way', ['صوت نقي بلا ضجيج المكان', 'استمع إليها قبل إرسالها', 'تتوالى وحدها حتى الأخيرة']],
+  voice: ['رسائل صوتية<br>كما تريدها', '', 'Voice messages, your way', ['تنقية الصوت من ضجيج المكان', 'استمع إليها قبل إرسالها', 'تتوالى وحدها حتى الأخيرة']],
   call: ['مكالمات صوت وفيديو', 'مشفّرة من طرف إلى طرف', 'Voice and video calls, encrypted end to end'],
-  group: ['العائلة كلها في مكان واحد', '', 'The whole family in one place', ['مجموعات وقنوات', 'ملفات بلا حدّ للحجم', 'مكالمة جماعية على شبكة البيت']],
+  group: ['العائلة كلها<br>في مكان واحد', '', 'The whole family in one place', ['مجموعات وقنوات', 'ملفات بلا حدّ للحجم', 'مكالمة جماعية على شبكة البيت']],
   games: ['إحدى عشرة لعبة تجمعكم', 'العبوا معاً من بعيد، أو تحدَّ الحاسوب', 'Eleven games: together, or against the computer'],
   anywhere: ['نسختان، والاختيار لك', '', 'Two editions: choose yours', [['المحلية', 'على شبكة البيت وحدها،<br>وتعمل حتى إن انقطع الإنترنت', 'Local: your home network, even offline'], ['الشاملة', 'في البيت، ومع من تحب أينما كان،<br>عبر الإنترنت بمفتاح الجهاز', 'Global: at home, and from anywhere']]],
   privacy: ['خصوصيتك أولاً', '', 'Your privacy comes first', ['تشفير من طرف إلى طرف', 'بلا حسابات ولا خوادم', 'قفل بكلمة مرور أو نقش أو بصمة', 'شيفرته مفتوحة للجميع']],
@@ -35,12 +35,12 @@ const ALL = { ar: {
   hero: ['On your computer, and on your phone', '', 'One messenger for the whole family'],
   pair: ['Add each other safely with a 6-digit code', 'No accounts, no phone number: the same code on both devices', ''],
   chat: ['Chats that feel alive', 'Messages, photos and reactions, the moment they are sent', ''],
-  voice: ['Voice messages, your way', '', '', ['Clean sound, less background noise', 'Listen before you send', 'The next one plays by itself']],
+  voice: ['Voice messages,<br>your way', '', '', ['Clean sound, less background noise', 'Listen before you send', 'The next one plays by itself']],
   call: ['Voice and video calls', 'Encrypted end to end', ''],
-  group: ['The whole family in one place', '', '', ['Groups and channels', 'Files with no size limit', 'Group calls on the home network']],
+  group: ['The whole family<br>in one place', '', '', ['Groups and channels', 'Files with no size limit', 'Group calls on the home network']],
   games: ['Eleven games to share', 'Play together from afar, or take on the computer', ''],
-  anywhere: ['Two editions: the choice is yours', '', '', [['Local', 'On your home network alone,<br>even when the internet is down', ''], ['Global', 'At home, and with those you love anywhere,<br>over the internet with your device’s key', '']]],
-  privacy: ['Your privacy comes first', '', '', ['End-to-end encryption', 'No accounts, no servers', 'Lock: password, pattern or fingerprint', 'Open source for everyone']],
+  anywhere: ['Two editions: the choice is yours', '', '', [['Local', 'On your home network alone,<br>even when the internet is down', ''], ['Global', 'At home, and with loved ones anywhere,<br>over the internet', '']]],
+  privacy: ['Your privacy<br>comes first', '', '', ['End-to-end encryption', 'No accounts, no servers', 'Lock: password, pattern or fingerprint', 'Open source for everyone']],
   looks: ['Make it yours', 'Dark or light, English or Arabic', ''],
   outro: ['Free for your whole family', 'Linux and Android · Free and open source', ''],
 } }, TX = ALL[EN ? 'en' : 'ar'];
@@ -51,8 +51,8 @@ class Device {
     this.m = META[name]; if (!this.m) throw new Error('no clip ' + name); this.name = name; this.kind = kind; this.w = w; if (EN) x = 1920 - x - w; this.x = x; this.y = y;
     const m = this.m, pad = kind === 'pc' ? 16 : 13, h = Math.round((w - 2 * pad) * m.h / m.w);
     this.map = map.map(([t, c]) => { if (typeof c === 'number') return [t, c]; const [, n, d] = /^(\w+)([+-]\d+)?$/.exec(c); if (!(n in m.marks)) throw new Error(`${name}: no moment ${n}`); return [t, m.marks[n] + (+d || 0)]; });
-    this.e = el('dev ' + kind, `<div class="case"><div class="scr" style="height:${h}px"><img><div class="tap"></div>${kind === 'pc' ? '<div class="cur"><svg viewBox="0 0 24 32"><path d="M2 2v24l6-6 4 10 5-2-4-10h9z" fill="#fff" stroke="#0a1f44" stroke-width="2"/></svg></div>' : ''}</div></div>${kind === 'pc' ? '<div class="stand"></div><div class="foot"></div>' : ''}`, { width: w + 'px', left: x + 'px', top: y + 'px' });
-    this.img = $('img', this.e); this.tap = $('.tap', this.e); this.cur = $('.cur', this.e); this.sw = w - 2 * pad; this.sh = h;
+    this.e = el('dev ' + kind, `<div class="case"><div class="scr" style="height:${h}px"><div class="view"><img><div class="tap"></div>${kind === 'pc' ? '<div class="cur"><svg viewBox="0 0 24 32"><path d="M2 2v24l6-6 4 10 5-2-4-10h9z" fill="#fff" stroke="#0a1f44" stroke-width="2"/></svg></div>' : ''}</div></div></div>${kind === 'pc' ? '<div class="stand"></div><div class="foot"></div>' : ''}`, { width: w + 'px', left: x + 'px', top: y + 'px' });
+    this.img = $('img', this.e); this.tap = $('.tap', this.e); this.cur = $('.cur', this.e); this.view = $('.view', this.e); this.sw = w - 2 * pad; this.sh = h;
   }
   clock(t) { const a = this.map; if (t <= a[0][0]) return a[0][1]; for (let i = 1; i < a.length; i++) if (t <= a[i][0]) return lerp(a[i - 1][1], a[i][1], (t - a[i - 1][0]) / (a[i][0] - a[i - 1][0])); return a.at(-1)[1]; }
   draw(t) {
@@ -61,6 +61,12 @@ class Device {
     const tap = this.m.taps.filter(p => c >= p[0] && c < p[0] + 520).at(-1); this.tap.style.opacity = 0;
     if (tap) { const p = (c - tap[0]) / 520; Object.assign(this.tap.style, { left: tap[1] * this.sw + 'px', top: tap[2] * this.sh + 'px', opacity: 1 - p, transform: `scale(${lerp(.35, 1.25, out(p))})` }); }
     if (this.cur) { let x = .6, y = .72; for (const p of this.m.taps) { if (c >= p[0]) { x = p[1]; y = p[2]; } else { const q = io((c - (p[0] - 800)) / 750); x = lerp(x, p[1], q); y = lerp(y, p[2], q); break; } } Object.assign(this.cur.style, { left: x * this.sw + 'px', top: y * this.sh + 'px', display: this.m.taps.length ? '' : 'none' }); }
+  }
+  /** Closer to what happens on the screen: [moment, how close, across, down] (across and down: 0 to 1, as in the Arabic film). */
+  look(t, keys) {
+    let a = keys[0], b = a, p = 1; for (const k of keys) { if (t >= k[0]) { a = b = k; } else { b = k; p = io((t - (k[0] - 1)) / 1); break; } }
+    const [z, x, y] = [1, 2, 3].map(i => lerp(a[i], b[i], b === a ? 1 : p)), fx = EN ? 1 - x : x, ox = clamp(this.sw / 2 - fx * this.sw * z, this.sw * (1 - z), 0), oy = clamp(this.sh / 2 - y * this.sh * z, this.sh * (1 - z), 0);
+    this.view.style.transform = `translate(${ox}px, ${oy}px) scale(${z})`;
   }
   /** from: where it comes from; a slow drift keeps it alive */
   place(t, len, o = {}) {
@@ -86,12 +92,12 @@ const SCENES = {
   pair(s) {
     const h = title(TX.pair, 34), m = [[0, 0], [1.2, 'list+600'], [3.2, 'code'], [6.6, 'code+2200'], [8.2, 'paired'], [9.6, 'end']];
     const pc = new Device('pc', 'pair-pc', m, 1000, 260, 318), ph = new Device('ph', 'pair-ph', m, 318, 1350, 330); s.append(pc.e, ph.e, h);
-    return (t, L) => { pc.place(t, L, { dy: 500 }); ph.place(t, L, { dy: 500, at: .2, ph: 2 }); rise([...h.children], t); };
+    return (t, L) => { pc.place(t, L, { dy: 500 }); pc.look(t, [[0, 1, .5, .5], [2.4, 1.75, .5, .5], [7.2, 1.75, .5, .5], [8.6, 1, .5, .5]]); ph.place(t, L, { dy: 500, at: .2, ph: 2 }); rise([...h.children], t); };
   },
   chat(s) {
     const h = title(TX.chat, 34), m = [[0, 0], [.9, 'type'], [3.8, 'sent'], [5, 'react+900'], [6.4, 'photo'], [7.2, 'photo+1300'], [8.8, 'sent2'], [9.6, 'end']];
     const ph = new Device('ph', 'chat-ph', m, 318, 250, 330), pc = new Device('pc', 'chat-pc', m, 1000, 650, 318); s.append(pc.e, ph.e, h);
-    return (t, L) => { pc.place(t, L, { dx: 500 }); ph.place(t, L, { dx: -500, at: .2, ph: 2 }); rise([...h.children], t); };
+    return (t, L) => { pc.place(t, L, { dx: 500 }); pc.look(t, [[0, 1, .5, .5], [1.6, 1.5, .33, .78], [3.8, 1.5, .33, .78], [5, 1.42, .33, .4], [9.6, 1.42, .33, .55]]); ph.place(t, L, { dx: -500, at: .2, ph: 2 }); rise([...h.children], t); };
   },
   voice(s) {
     const h = side(TX.voice, ['mic', 'ear', 'next'], 210);
@@ -101,15 +107,15 @@ const SCENES = {
   call(s) {
     const h = title(TX.call, 34), m = [[0, 0], [.9, 'ring'], [2.1, 'ring+1500'], [3, 'live'], [7.2, 'live+4200']];
     const pc = new Device('pc', 'call-pc', m, 1000, 260, 318), ph = new Device('ph', 'call-ph', m, 318, 1350, 330); s.append(pc.e, ph.e, h);
-    return (t, L) => { pc.place(t, L, { dx: -500, ry0: 20 }); ph.place(t, L, { dx: 500, at: .2, ry0: -20, ph: 2 }); rise([...h.children], t); };
+    return (t, L) => { pc.place(t, L, { dx: -500, ry0: 20 }); pc.cur.style.visibility = t > 2 ? 'hidden' : ''; ph.place(t, L, { dx: 500, at: .2, ry0: -20, ph: 2 }); rise([...h.children], t); };
   },
   group(s) {
     const h = side(TX.group, ['group', 'file', 'phone'], 210), pc = new Device('pc', 'group-pc', [[0, 0], [2.6, 'talk'], [3.4, 'file'], [6.2, 'done'], [7.2, 'end']], 1000, 70, 190); s.append(pc.e, h);
-    return (t, L) => { pc.place(t, L, { dx: -600, ry0: 25, ry: 5 }); rise([...h.children], t, .3, .2); };
+    return (t, L) => { pc.place(t, L, { dx: -600, ry0: 25, ry: 5 }); pc.look(t, [[0, 1, .5, .5], [2, 1.42, .34, .62], [7.2, 1.42, .34, .68]]); rise([...h.children], t, .3, .2); };
   },
   games(s) {
     const h = title(TX.games, 34), pc = new Device('pc', 'pool-pc', [[0, 0], [2.6, 'pull'], [3.6, 'shot'], [9.6, 'shot+6000']], 1000, 650, 318), ph = new Device('ph', 'chess-ph', [[0, 0], [9, 'end']], 318, 250, 330); s.append(pc.e, ph.e, h);
-    return (t, L) => { pc.place(t, L, { dy: 500 }); ph.place(t, L, { dy: 500, at: .2, ph: 2 }); rise([...h.children], t); };
+    return (t, L) => { pc.place(t, L, { dy: 500 }); pc.look(t, [[0, 1, .5, .5], [2, 1.5, .5, .5]]); ph.place(t, L, { dy: 500, at: .2, ph: 2 }); rise([...h.children], t); };
   },
   anywhere(s) {
     const h = title(TX.anywhere, 90), [a, b] = TX.anywhere[3].map(([n, d, e], i) => el('abs card' + (i ? ' gold' : ''), `${i ? IC.globe : IC.home}<h2>${n}</h2><p>${d}</p>${e ? `<div class="en" style="text-align:center">${e}</div>` : ''}`, { [!!i === EN ? 'right' : 'left']: '230px', top: '340px' })); s.append(h, a, b);

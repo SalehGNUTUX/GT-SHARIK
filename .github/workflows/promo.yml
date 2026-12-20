@@ -16,6 +16,7 @@ permissions:
 jobs:
   capture:
     name: Film (${{ matrix.lang }})
+    if: false      # the film of the run named in promo/reuse is used; remove this line and that file to film again
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy: { fail-fast: false, matrix: { lang: [ar, en] } }
@@ -57,6 +58,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
         with: { name: "clips-${{ matrix.lang }}", path: ci-out }
       - name: The pictures and the tools
         env: { GH_TOKEN: "${{ github.token }}" }
@@ -82,6 +84,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
         with: { name: "clips-${{ matrix.lang }}", path: ci-out }
       - name: The pictures and the tools
         env: { GH_TOKEN: "${{ github.token }}" }

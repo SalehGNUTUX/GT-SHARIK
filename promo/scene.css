@@ -1,6 +1,7 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
+html { overflow: hidden; } .view { position: absolute; inset: 0; transform-origin: 0 0; }
 body { width: 1920px; height: 1080px; overflow: hidden; background: #040d24; color: #fff; font-family: "Noto Kufi Arabic", "Noto Sans Arabic", "Noto Sans", sans-serif; }
-#bg, #stage, .scene { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+#bg, #stage, .scene { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; }
 .scene { visibility: hidden; }
 .abs { position: absolute; }
 h1 { font-weight: 700; font-size: 74px; line-height: 1.45; letter-spacing: 0; }
