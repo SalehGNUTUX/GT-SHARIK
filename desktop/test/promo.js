@@ -64,7 +64,8 @@ const all = [];
 const toList = async d => { for (let i = 0; i < 6; i++) if (!await d.ev(() => window.__sharikBack())) break; };
 const open = async (d, nm) => {                             // the list may change its order under the press: sure of the name, or again
   for (let i = 0; i < 5; i++) {
-    await toList(d); await sleep(250); await d.page.locator('#list .row', { hasText: nm }).first().click({ timeout: 5000 }).catch(() => {});
+    await toList(d); await sleep(250); const id = await d.ev(nm => { const { core } = window.__sharik; return [...core.groups.values()].find(g => g.name === nm)?.id || [...core.contacts.keys()].find(i => core.displayName(i) === nm); }, nm);
+    await d.page.locator(`#list .row[data-chat="${id}"]`).click({ timeout: 5000 }).catch(() => {});
     if (await waitFor(() => d.page.locator('.head .mid b').first().textContent().then(t => t === nm), 2000).catch(() => false)) return;
   }
   throw new Error('chat not opened: ' + nm);
