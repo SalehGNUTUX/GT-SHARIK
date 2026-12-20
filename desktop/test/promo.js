@@ -8,6 +8,7 @@ const ELECTRON = require(path.join(DESK, 'node_modules', 'electron'));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await Promise.resolve(fn()).catch(() => false)) return true; await sleep(120); } throw new Error('waited in vain: ' + String(fn).slice(0, 120)); };
 let failures = 0;
+const EN = process.env.PROMO_LANG === 'en', say = (ar, en) => EN ? en : ar;       // the app itself, the names and the words
 async function launch(name, home, size) {
   fs.mkdirSync(home, { recursive: true });
   const app = await _electron.launch({ executablePath: ELECTRON, args: [DESK], cwd: DESK,
@@ -24,12 +25,14 @@ async function launch(name, home, size) {
   return { app, page, cdp, name, size, alone, ev: (f, a) => page.evaluate(f, a) };
 }
 async function onboard(d, nm, av, theme, wall) {
+  await d.ev(l => localStorage.setItem('sharik.lang', l), EN ? 'en' : 'ar'); await d.page.reload();
   await d.page.waitForSelector('.onboard input[type=text]');
   await d.page.fill('.onboard input[type=text]', nm);
   await d.page.click(`.onboard .avgrid button:nth-child(${av})`);
   await d.page.click('.onboard .btn.primary'); await d.page.waitForSelector('#list');
   await d.ev(([th, w]) => { localStorage.setItem('sharik.theme', th); return window.__sharik.S.kv.set('walls', { all: { w, dim: 20, blur: 0 }, by: {} }); }, [theme, wall]);
   await d.page.reload(); await d.page.waitForSelector('#list');
+  await d.ev(() => { document.hasFocus = () => true; });                 // three windows, one focus: each is being looked at
 }
 /** Films the devices while fn runs. c.tap(d, selector) presses and remembers where; c.mark(name) names a moment. */
 async function film(targets, fn, hold = 900) {
@@ -65,7 +68,7 @@ const open = async (d, nm) => { await toList(d); await d.page.locator('#list .ro
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sharik-promo-'));
   const PC = { w: 1280, h: 800, k: 1.5 }, PH = { w: 392, h: 820, k: 2.2, phone: true };
   const [A, B, C] = await Promise.all([launch('a', base + '/a', PC), launch('b', base + '/b', PH), launch('c', base + '/c', PC)]); all.push(A, B, C);
-  await onboard(A, 'يوسف', 10, 'dark', 'aurora'); await onboard(B, 'أمي', 2, 'light', 'doodle');
+  await onboard(A, say('يوسف', 'Adam'), 10, 'dark', 'aurora'); await onboard(B, say('أمي', 'Mom'), 2, 'light', 'doodle');
   const id = d => d.ev(() => window.__sharik.core.myId), a = await id(A), b = await id(B), c = await id(C).catch(() => null);
   const text = (d, to, s) => d.ev(([to, s]) => window.__sharik.core.sendText(to, s), [to, s]);
   const pairing = async (x, y, yName, k) => {
@@ -75,12 +78,12 @@ const open = async (d, nm) => { await toList(d); await d.page.locator('#list .ro
     await k.tap(x, '#pairok'); await sleep(500); await k.tap(y, '#pairok');
     await Promise.all([x, y].map(d => d.page.waitForSelector('.head'))); k.mark('paired');
   };
-  await part('pair', () => film([[A, 'pair-pc'], [B, 'pair-ph']], async k => { await sleep(700); await pairing(A, B, 'أمي', k); }, 1500));
+  await part('pair', () => film([[A, 'pair-pc'], [B, 'pair-ph']], async k => { await sleep(700); await pairing(A, B, say('أمي', 'Mom'), k); }, 1500));
   if (failures) throw new Error('not paired');
-  await onboard(C, 'جدّي', 5, 'dark', 'deep');
-  await part('pair-c', async () => { await toList(A); await pairing(A, C, 'جدّي', { tap: (d, s) => (typeof s === 'string' ? d.page.locator(s).first() : s).click({ timeout: 20000 }), mark() {} }); });
+  await onboard(C, say('جدّي', 'Grandpa'), 5, 'dark', 'deep');
+  await part('pair-c', async () => { await toList(A); await pairing(A, C, say('جدّي', 'Grandpa'), { tap: (d, s) => (typeof s === 'string' ? d.page.locator(s).first() : s).click({ timeout: 20000 }), mark() {} }); });
 
-  await text(B, a, 'متى تصل يا يوسف؟ العشاء جاهز 🍲'); await open(A, 'أمي'); await open(B, 'يوسف'); await sleep(800);
+  await text(B, a, say('متى تصل يا يوسف؟ العشاء جاهز 🍲', 'When will you be home, Adam? Dinner is ready 🍲')); await open(A, say('أمي', 'Mom')); await open(B, say('يوسف', 'Adam')); await sleep(800);
   const photo = await A.ev(() => {
     const c = document.createElement('canvas'); c.width = 1200; c.height = 800; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 520);
     g.addColorStop(0, '#2b2a6b'); g.addColorStop(.45, '#c2477a'); g.addColorStop(.8, '#ff9a56'); g.addColorStop(1, '#ffd27a'); x.fillStyle = g; x.fillRect(0, 0, 1200, 520);
@@ -93,11 +96,11 @@ const open = async (d, nm) => { await toList(d); await d.page.locator('#list .ro
     return c.toDataURL('image/jpeg', .92).split(',')[1];
   });
   await part('chat', () => film([[A, 'chat-pc'], [B, 'chat-ph']], async k => {
-    await sleep(600); k.mark('type'); await A.page.focus('.composer textarea'); await A.page.locator('.composer textarea').pressSequentially('وصلت إلى البيت، خمس دقائق وأكون معكم', { delay: 70 });
-    await k.tap(A, '.composer .sendbtn'); k.mark('sent'); await B.page.waitForSelector('.msg.in .text >> text=وصلت إلى البيت'); await sleep(900);
+    await sleep(600); k.mark('type'); await A.page.focus('.composer textarea'); await A.page.locator('.composer textarea').pressSequentially(say('وصلت إلى البيت، خمس دقائق وأكون معكم', 'Almost there, five more minutes!'), { delay: 70 });
+    await k.tap(A, '.composer .sendbtn'); k.mark('sent'); await B.page.waitForSelector('.msg.in .text >> text=' + say('وصلت إلى البيت', 'Almost there')); await sleep(900);
     k.mark('react'); await B.ev(() => { const { S, core, ui } = window.__sharik; return S.messages.chat(ui.chat, 1).then(l => core.react(l[0].id, '❤️')); }); await A.page.waitForSelector('.rxs', { timeout: 8000 }); await sleep(1000);
-    await B.page.setInputFiles('.composer input[type=file]', { name: 'الغروب.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') }); await A.page.waitForSelector('.msg.in img.photo[src^="blob:"]', { timeout: 15000 }); k.mark('photo'); await sleep(1300);
-    await A.page.focus('.composer textarea'); await A.page.locator('.composer textarea').pressSequentially('ما أجمل هذا الغروب! 😍', { delay: 70 }); await k.tap(A, '.composer .sendbtn'); k.mark('sent2'); await B.page.waitForSelector('.msg.in .text >> text=ما أجمل');
+    await B.page.setInputFiles('.composer input[type=file]', { name: say('الغروب.jpg', 'sunset.jpg'), mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') }); await A.page.waitForSelector('.msg.in img.photo[src^="blob:"]', { timeout: 15000 }); k.mark('photo'); await sleep(1300);
+    await A.page.focus('.composer textarea'); await A.page.locator('.composer textarea').pressSequentially(say('ما أجمل هذا الغروب! 😍', 'What a beautiful sunset! 😍'), { delay: 70 }); await k.tap(A, '.composer .sendbtn'); k.mark('sent2'); await B.page.waitForSelector('.msg.in .text >> text=' + say('ما أجمل', 'What a'));
   }, 1500));
 
   const clip = (d, to, ms) => d.ev(async ([to, ms]) => {
@@ -125,33 +128,33 @@ const open = async (d, nm) => { await toList(d); await d.page.locator('#list .ro
     const draw = () => { const t = performance.now() / 1000, g = x.createLinearGradient(0, 0, 1280, 720); g.addColorStop(0, `hsl(${hue} 45% 78%)`); g.addColorStop(1, `hsl(${hue + 20} 40% 58%)`); x.fillStyle = g; x.fillRect(0, 0, 1280, 720);
       x.fillStyle = '#fff8'; x.fillRect(90, 90, 250, 300); x.fillStyle = '#9fd4ff'; x.fillRect(104, 104, 222, 272); x.fillStyle = '#fff'; x.fillRect(210, 104, 10, 272); x.fillRect(104, 235, 222, 10);
       x.fillStyle = `hsl(${hue + 10} 35% 42%)`; x.fillRect(960, 210, 240, 16); for (const [i, h] of [[0, 90], [1, 110], [2, 76], [3, 100], [4, 84]]) { x.fillStyle = `hsl(${i * 70 + hue} 55% 55%)`; x.fillRect(975 + i * 40, 210 - h, 32, h); }
-      x.save(); x.translate(640, 760); x.rotate(Math.sin(t * 1.3) * .025); x.drawImage(pic, -390, -770 + Math.sin(t * 2.1) * 8, 780, 780); x.restore(); };
+      x.save(); x.translate(640, 760); x.rotate(Math.sin(t * 1.3) * .025); x.drawImage(pic, -300, -590 + Math.sin(t * 2.1) * 6, 600, 600); x.restore(); };
     draw(); setInterval(draw, 40); const md = navigator.mediaDevices, gum = md.getUserMedia.bind(md);
     md.getUserMedia = async o => { if (!o.video) return gum(o); const s = o.audio ? await gum({ audio: o.audio }) : new MediaStream(); s.addTrack(c.captureStream(25).getVideoTracks()[0]); return s; };
   }, [av, hue]);
   await part('call', async () => {
     await cam(A, 9, 205); await cam(B, 1, 35);
     await film([[A, 'call-pc'], [B, 'call-ph']], async k => {
-      await sleep(400); await k.tap(A, '.head .iconbtn[title="مكالمة مرئية"]'); await B.page.waitForSelector('#callaccept', { timeout: 15000 }); k.mark('ring'); await sleep(1500); await k.tap(B, '#callaccept');
+      await sleep(400); await k.tap(A, `.head .iconbtn[title="${say('مكالمة مرئية', 'Video call')}"]`); await B.page.waitForSelector('#callaccept', { timeout: 15000 }); k.mark('ring'); await sleep(1500); await k.tap(B, '#callacceptvideo');
       for (const d of [A, B]) await waitFor(() => d.ev(() => window.__sharik.calls.call && window.__sharik.calls.call.step === 'live'), 30000); await waitFor(() => A.ev(() => { const v = document.querySelector('#call video.remote'); return v && v.videoWidth > 0; }), 15000); k.mark('live'); await sleep(6500);
     }, 300);
-    await A.page.mouse.move(640, 400); await A.page.click('#callend'); await waitFor(() => B.ev(() => !window.__sharik.calls.call)); await sleep(800);
   });
+  await A.ev(() => window.__sharik.calls.hangup()); await waitFor(() => B.ev(() => !window.__sharik.calls.call)); await sleep(2500);
 
   await part('group', async () => {
-    const cid = await id(C), gid = await A.ev(([b, c]) => window.__sharik.core.createGroup('العائلة', [b, c]).then(g => g.id), [b, cid]);
+    const cid = await id(C), gid = await A.ev(([b, c]) => window.__sharik.core.createGroup(say('العائلة', 'Family'), [b, c]).then(g => g.id), [b, cid]);
     for (const d of [B, C]) { await toList(d); await d.page.waitForSelector('#invbanner', { timeout: 20000 }); await d.page.click('#invbanner'); await d.page.click('[data-accept]'); await sleep(400); await toList(d); }
-    await waitFor(() => A.ev(() => [...window.__sharik.core.groups.values()].some(g => g.members.length === 3)), 20000); await open(A, 'العائلة'); await sleep(1500);
-    const big = path.join(base, 'صور الرحلة.zip'); fs.writeFileSync(big, crypto.randomBytes(120 * 1024 * 1024));
-    await text(A, gid, 'ما رأيكم في نزهة يوم الجمعة؟ 🌳'); await waitFor(() => C.ev(g => window.__sharik.S.messages.chat(g, 5).then(l => l.some(m => m.kind === 'text')), gid));
+    await waitFor(() => A.ev(() => [...window.__sharik.core.groups.values()].some(g => g.members.length === 3)), 20000); await open(A, say('العائلة', 'Family')); await sleep(1500);
+    const big = path.join(base, say('صور الرحلة.zip', 'Trip photos.zip')); fs.writeFileSync(big, crypto.randomBytes(120 * 1024 * 1024));
+    await text(A, gid, say('ما رأيكم في نزهة يوم الجمعة؟ 🌳', 'How about a picnic on Friday? 🌳')); await waitFor(() => C.ev(g => window.__sharik.S.messages.chat(g, 5).then(l => l.some(m => m.kind === 'text')), gid));
     await film([[A, 'group-pc']], async k => {
-      await sleep(900); await text(B, gid, 'فكرة رائعة! سأحضّر الشاي والحلوى'); await sleep(1100); await text(C, gid, 'وأنا آتي بالقصص 😄'); await sleep(1100); k.mark('talk');
+      await sleep(900); await text(B, gid, say('فكرة رائعة! سأحضّر الشاي والحلوى', 'Great idea! I will bring tea and sweets')); await sleep(1100); await text(C, gid, say('وأنا آتي بالقصص 😄', 'And I will bring the stories 😄')); await sleep(1100); k.mark('talk');
       await A.page.setInputFiles('.composer input[type=file]', big); await A.page.waitForSelector('.filecard'); k.mark('file'); await waitFor(() => A.ev(g => window.__sharik.S.messages.chat(g, 1).then(l => l[0].file && l[0].state !== 'sending' && l[0].state !== 'pending'), gid), 60000); k.mark('done');
     }, 1300);
   });
 
   await part('chess', async () => {
-    await open(A, 'أمي'); await open(B, 'يوسف'); await A.page.click('#gamebtn'); await A.page.click('#gpick-chess .gmain'); await B.page.waitForSelector('#gameaccept', { timeout: 10000 }); await B.page.click('#gameaccept');
+    await open(A, say('أمي', 'Mom')); await open(B, say('يوسف', 'Adam')); await A.page.click('#gamebtn'); await A.page.click('#gpick-chess .gmain'); await B.page.waitForSelector('#gameaccept', { timeout: 10000 }); await B.page.click('#gameaccept');
     const n = d => d.ev(() => window.__sharik.games.s.st.n), sq = s => `#gameboard .sq[data-i="${(8 - +s[1]) * 8 + 'abcdefgh'.indexOf(s[0])}"]`; await waitFor(() => B.ev(() => window.__sharik.games.s.step === 'playing')); await B.page.waitForSelector(sq('e2')); await sleep(800);
     await film([[B, 'chess-ph'], [A, 'chess-pc']], async k => {
       for (const [d, f, t] of [[A, 'e2', 'e4'], [B, 'e7', 'e5'], [A, 'g1', 'f3'], [B, 'b8', 'c6'], [A, 'f1', 'c4'], [B, 'g8', 'f6'], [A, 'd2', 'd3'], [B, 'f8', 'c5']]) { await k.tap(d, sq(f), { before: 200 }); await k.tap(d, sq(t), { before: 200 }); await waitFor(async () => await n(A) === await n(B)); }
@@ -159,7 +162,7 @@ const open = async (d, nm) => { await toList(d); await d.page.locator('#list .ro
     await A.page.click('#gameclose'); await A.page.click('#cfmok'); await waitFor(() => A.ev(() => !window.__sharik.games.s)); await waitFor(() => B.ev(() => !window.__sharik.games.s)).catch(() => {}); await toList(B);
   });
   await part('pool', async () => {
-    await toList(A); await A.page.click('#playalone'); await A.page.waitForSelector('#ailevel'); await A.page.locator('#ailevel button', { hasText: 'محترف' }).click(); await A.page.click('#gpick-pool .gmain'); await waitFor(() => A.ev(() => window.__sharik.games.s && window.__sharik.games.s.step === 'playing')); await A.page.waitForSelector('.poolcv'); await sleep(1200);
+    await toList(A); await A.page.click('#playalone'); await A.page.waitForSelector('#ailevel'); await A.page.locator('#ailevel button', { hasText: say('محترف', 'Pro') }).click(); await A.page.click('#gpick-pool .gmain'); await waitFor(() => A.ev(() => window.__sharik.games.s && window.__sharik.games.s.step === 'playing')); await A.page.waitForSelector('.poolcv'); await sleep(1200);
     await film([[A, 'pool-pc']], async k => {
       const cv = await (await A.page.$('.poolcv')).boundingBox(), z = cv.width / 2920, sx = w => cv.x + (w + 190) * z, sy = w => cv.y + (w + 190) * z, cx = 515, cy = 635;
       const M = (k, ...a) => A.alone(() => A.page.mouse[k](...a));
@@ -176,7 +179,7 @@ const open = async (d, nm) => { await toList(d); await d.page.locator('#list .ro
     }, 1500);
   });
   await part('looks', async () => {
-    await open(A, 'أمي'); await sleep(800);
+    await open(A, say('أمي', 'Mom')); await sleep(800);
     await film([[A, 'looks-pc']], async k => { await sleep(900); await k.tap(A, '.bar .chip:nth-last-of-type(2)'); k.mark('light'); await sleep(1500); await k.tap(A, '.bar .chip:first-of-type'); k.mark('english'); await sleep(1600); await k.tap(A, '.bar .chip:nth-last-of-type(2)'); k.mark('dark'); }, 1500);
   });
   for (const d of all) await d.app.evaluate(({ app }) => app.exit(0)).catch(() => {});

@@ -15,12 +15,40 @@ const IC = {
   code: '<svg viewBox="0 0 24 24"><path d="M8.500 6 10 7.500 5.500 12l4.500 4.500L8.500 18l-6-6zm7 0 6 6-6 6-1.500-1.500 4.500-4.500L14 7.500z"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M12 2 1.500 11.500h3V21h15v-9.500h3zm0 9a6 6 0 0 1 4.300 1.800l-1.400 1.400a4 4 0 0 0-5.800 0l-1.400-1.400A6 6 0 0 1 12 11zm0 4.500a1.700 1.700 0 1 1 0 3.400 1.700 1.700 0 0 1 0-3.400z"/></svg>',
   globe: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.900 6h-2.900a15 15 0 0 0-1.400-3.500A8 8 0 0 1 18.900 8zM12 4c.8 1.100 1.500 2.500 1.900 4h-3.800c.4-1.500 1.100-2.900 1.900-4zM4.300 14a8 8 0 0 1 0-4h3.300a17 17 0 0 0 0 4zm.8 2H8a15 15 0 0 0 1.400 3.500A8 8 0 0 1 5.100 16zM8 8H5.100a8 8 0 0 1 4.300-3.500A15 15 0 0 0 8 8zm4 12c-.8-1.100-1.500-2.500-1.900-4h3.800c-.4 1.500-1.100 2.900-1.900 4zm2.300-6H9.700a15 15 0 0 1 0-4h4.600a15 15 0 0 1 0 4zm.3 5.500A15 15 0 0 0 16 16h2.900a8 8 0 0 1-4.300 3.500zM16.400 14a17 17 0 0 0 0-4h3.300a8 8 0 0 1 0 4z"/></svg>' };
-let META = {}; const waits = [];
+let META = {}; const waits = [], EN = document.documentElement.lang === 'en', dirX = EN ? -1 : 1;
+// what each scene says: the title, a line under it, the same in English (Arabic clip only), and the points
+const ALL = { ar: {
+  intro: ['عائلتك قريبة منك، في البيت وبعيداً عنه', '', 'Your family close to you, at home and away'],
+  hero: ['على حاسوبك، وعلى هاتفك', '', 'One messenger for your computer and your phone'],
+  pair: ['إضافة آمنة برمز من 6 أرقام', 'بلا حسابات ولا رقم هاتف: الرمز نفسه على الجهازين', 'No accounts, no phone number: the same code on both'],
+  chat: ['محادثات حيّة', 'رسائل وصور وتفاعلات تصل في لحظتها', 'Messages, photos and reactions, the moment they are sent'],
+  voice: ['رسائل صوتية كما تريدها', '', 'Voice messages, your way', ['صوت نقي بلا ضجيج المكان', 'استمع إليها قبل إرسالها', 'تتوالى وحدها حتى الأخيرة']],
+  call: ['مكالمات صوت وفيديو', 'مشفّرة من طرف إلى طرف', 'Voice and video calls, encrypted end to end'],
+  group: ['العائلة كلها في مكان واحد', '', 'The whole family in one place', ['مجموعات وقنوات', 'ملفات بلا حدّ للحجم', 'مكالمة جماعية على شبكة البيت']],
+  games: ['إحدى عشرة لعبة تجمعكم', 'العبوا معاً من بعيد، أو تحدَّ الحاسوب', 'Eleven games: together, or against the computer'],
+  anywhere: ['نسختان، والاختيار لك', '', 'Two editions: choose yours', [['المحلية', 'على شبكة البيت وحدها،<br>وتعمل حتى إن انقطع الإنترنت', 'Local: your home network, even offline'], ['الشاملة', 'في البيت، ومع من تحب أينما كان،<br>عبر الإنترنت بمفتاح الجهاز', 'Global: at home, and from anywhere']]],
+  privacy: ['خصوصيتك أولاً', '', 'Your privacy comes first', ['تشفير من طرف إلى طرف', 'بلا حسابات ولا خوادم', 'قفل بكلمة مرور أو نقش أو بصمة', 'شيفرته مفتوحة للجميع']],
+  looks: ['على ذوقك', 'داكن وفاتح، عربي وإنجليزي', 'Dark or light, Arabic or English'],
+  outro: ['حمّله مجاناً لعائلتك', 'لينكس وأندرويد · برنامج حر مفتوح المصدر', 'Free and open source, for Linux and Android'],
+}, en: {
+  intro: ['Your family close to you, at home and away', '', ''],
+  hero: ['On your computer, and on your phone', '', 'One messenger for the whole family'],
+  pair: ['Add each other safely with a 6-digit code', 'No accounts, no phone number: the same code on both devices', ''],
+  chat: ['Chats that feel alive', 'Messages, photos and reactions, the moment they are sent', ''],
+  voice: ['Voice messages, your way', '', '', ['Clean sound, less background noise', 'Listen before you send', 'The next one plays by itself']],
+  call: ['Voice and video calls', 'Encrypted end to end', ''],
+  group: ['The whole family in one place', '', '', ['Groups and channels', 'Files with no size limit', 'Group calls on the home network']],
+  games: ['Eleven games to share', 'Play together from afar, or take on the computer', ''],
+  anywhere: ['Two editions: the choice is yours', '', '', [['Local', 'On your home network alone,<br>even when the internet is down', ''], ['Global', 'At home, and with those you love anywhere,<br>over the internet with your device’s key', '']]],
+  privacy: ['Your privacy comes first', '', '', ['End-to-end encryption', 'No accounts, no servers', 'Lock: password, pattern or fingerprint', 'Open source for everyone']],
+  looks: ['Make it yours', 'Dark or light, English or Arabic', ''],
+  outro: ['Free for your whole family', 'Linux and Android · Free and open source', ''],
+} }, TX = ALL[EN ? 'en' : 'ar'];
 
 /** A device playing one clip. map: [moment in the scene, moment in the clip], the latter in ms, or a named one ('sent+300'). */
 class Device {
   constructor(kind, name, map, w, x, y) {
-    this.m = META[name]; if (!this.m) throw new Error('no clip ' + name); this.name = name; this.kind = kind; this.w = w; this.x = x; this.y = y;
+    this.m = META[name]; if (!this.m) throw new Error('no clip ' + name); this.name = name; this.kind = kind; this.w = w; if (EN) x = 1920 - x - w; this.x = x; this.y = y;
     const m = this.m, pad = kind === 'pc' ? 16 : 13, h = Math.round((w - 2 * pad) * m.h / m.w);
     this.map = map.map(([t, c]) => { if (typeof c === 'number') return [t, c]; const [, n, d] = /^(\w+)([+-]\d+)?$/.exec(c); if (!(n in m.marks)) throw new Error(`${name}: no moment ${n}`); return [t, m.marks[n] + (+d || 0)]; });
     this.e = el('dev ' + kind, `<div class="case"><div class="scr" style="height:${h}px"><img><div class="tap"></div>${kind === 'pc' ? '<div class="cur"><svg viewBox="0 0 24 32"><path d="M2 2v24l6-6 4 10 5-2-4-10h9z" fill="#fff" stroke="#0a1f44" stroke-width="2"/></svg></div>' : ''}</div></div>${kind === 'pc' ? '<div class="stand"></div><div class="foot"></div>' : ''}`, { width: w + 'px', left: x + 'px', top: y + 'px' });
@@ -37,66 +65,66 @@ class Device {
   /** from: where it comes from; a slow drift keeps it alive */
   place(t, len, o = {}) {
     const p = out((t - (o.at || 0)) / 1.1), s = (o.s || 1) * lerp(.9, 1, p) * (1 + .02 * t / len), d = Math.sin(t * .9 + (o.ph || 0)) * 5;
-    this.e.style.transform = `perspective(2200px) translate(${lerp(o.dx || 0, 0, p)}px, ${lerp(o.dy || 0, 0, p) + d}px) rotateY(${lerp(o.ry0 ?? 0, o.ry || 0, p)}deg) scale(${s})`; this.e.style.opacity = clamp((t - (o.at || 0)) / .35); this.draw(t);
+    this.e.style.transform = `perspective(2200px) translate(${lerp((o.dx || 0) * dirX, 0, p)}px, ${lerp(o.dy || 0, 0, p) + d}px) rotateY(${lerp((o.ry0 ?? 0) * dirX, (o.ry || 0) * dirX, p)}deg) scale(${s})`; this.e.style.opacity = clamp((t - (o.at || 0)) / .35); this.draw(t);
   }
 }
 /** Words that rise one after the other. */
 const rise = (nodes, t, at = .15, step = .16) => nodes.forEach((n, i) => { const p = out((t - at - i * step) / .8); n.style.opacity = p; n.style.transform = `translateY(${lerp(46, 0, p)}px)` + (n.classList.contains('rule') ? ` scaleX(${p})` : ''); });
-const title = (ar, sub, en, y = 46) => { const e = el('abs center', `<h1>${ar}</h1>${sub ? `<div class="ar">${sub}</div>` : ''}<div class="en">${en}</div>`, { top: y + 'px' }); return e; };
-const side = (ar, en, pts, y) => el('abs side', `<h1>${ar}</h1><div class="rule"></div><div class="en">${en}</div>${pts.map(([i, s]) => `<div class="pt"><i>${IC[i]}</i><span>${s}</span></div>`).join('')}`, { top: y + 'px' });
+const title = ([ar, sub, en], y = 46) => { const e = el('abs center', `<h1>${ar}</h1>${sub ? `<div class="ar">${sub}</div>` : ''}${en ? `<div class="en">${en}</div>` : ''}`, { top: y + (en ? 0 : 22) + 'px' }); return e; };
+const side = ([ar, , en, pts], ics, y) => el('abs side', `<h1>${ar}</h1><div class="rule"></div>${en ? `<div class="en">${en}</div>` : ''}${pts.map((s, i) => `<div class="pt"><i>${IC[ics[i]]}</i><span>${s}</span></div>`).join('')}`, { top: y + 'px' });
 
 const SCENES = {
   intro(s) {
-    const l = el('abs center', '<img class="logo" src="../docs/logo.png">', { top: '150px' }), a = el('abs center', '<h1 style="font-size:66px">عائلتك قريبة منك، في البيت وبعيداً عنه</h1><div class="en">Your family close to you, at home and away</div>', { top: '690px' }); s.append(l, a);
+    const l = el('abs center', '<img class="logo" src="../docs/logo.png">', { top: '150px' }), a = el('abs center', `<h1 style="font-size:66px">${TX.intro[0]}</h1><div class="en">${TX.intro[2]}</div>`, { top: '690px' }); s.append(l, a);
     return t => { const p = back(t / .9); l.style.transform = `scale(${lerp(.4, 1, p) * (1 + t * .008)})`; l.style.opacity = clamp(t / .4); rise([...a.children], t, .9); };
   },
   hero(s) {
-    const h = title('على حاسوبك، وعلى هاتفك', '', 'One messenger for your computer and your phone', 40), c = el('abs center chips', '<span class="chip">Linux</span><span class="chip">Android</span>', { top: '222px' });
+    const h = title(TX.hero, 40), c = el('abs center chips', '<span class="chip">Linux</span><span class="chip">Android</span>', { top: '222px' });
     const pc = new Device('pc', 'chat-pc', [[0, 'end']], 1000, 300, 320), ph = new Device('ph', 'chat-ph', [[0, 'end']], 318, 1330, 330); s.append(pc.e, ph.e, h, c); pc.m.taps.length && (pc.cur.style.visibility = 'hidden');
     return (t, L) => { pc.place(t, L, { dx: -500, ry0: 28, ry: 7 }); ph.place(t, L, { dx: 500, at: .35, ry0: -28, ry: -7, ph: 2 }); rise([...h.children, ...c.children], t); };
   },
   pair(s) {
-    const h = title('إضافة آمنة برمز من 6 أرقام', 'بلا حسابات ولا رقم هاتف: الرمز نفسه على الجهازين', 'No accounts, no phone number: the same code on both', 34), m = [[0, 0], [1.2, 'list+600'], [3.2, 'code'], [6.6, 'code+2200'], [8.2, 'paired'], [9.6, 'end']];
+    const h = title(TX.pair, 34), m = [[0, 0], [1.2, 'list+600'], [3.2, 'code'], [6.6, 'code+2200'], [8.2, 'paired'], [9.6, 'end']];
     const pc = new Device('pc', 'pair-pc', m, 1000, 260, 318), ph = new Device('ph', 'pair-ph', m, 318, 1350, 330); s.append(pc.e, ph.e, h);
     return (t, L) => { pc.place(t, L, { dy: 500 }); ph.place(t, L, { dy: 500, at: .2, ph: 2 }); rise([...h.children], t); };
   },
   chat(s) {
-    const h = title('محادثات حيّة', 'رسائل وصور وتفاعلات تصل في لحظتها', 'Messages, photos and reactions, the moment they are sent', 34), m = [[0, 0], [.9, 'type'], [3.8, 'sent'], [5, 'react+900'], [6.4, 'photo'], [7.2, 'photo+1300'], [8.8, 'sent2'], [9.6, 'end']];
+    const h = title(TX.chat, 34), m = [[0, 0], [.9, 'type'], [3.8, 'sent'], [5, 'react+900'], [6.4, 'photo'], [7.2, 'photo+1300'], [8.8, 'sent2'], [9.6, 'end']];
     const ph = new Device('ph', 'chat-ph', m, 318, 250, 330), pc = new Device('pc', 'chat-pc', m, 1000, 650, 318); s.append(pc.e, ph.e, h);
     return (t, L) => { pc.place(t, L, { dx: 500 }); ph.place(t, L, { dx: -500, at: .2, ph: 2 }); rise([...h.children], t); };
   },
   voice(s) {
-    const h = side('رسائل صوتية كما تريدها', 'Voice messages, your way', [['mic', 'صوت نقي بلا ضجيج المكان'], ['ear', 'استمع إليها قبل إرسالها'], ['next', 'تتوالى وحدها حتى الأخيرة']], 210);
+    const h = side(TX.voice, ['mic', 'ear', 'next'], 210);
     const a = new Device('ph', 'voice-ph', [[0, 0], [1, 'play'], [7, 'third'], [9.6, 'third+2600']], 400, 130, 100), b = new Device('ph', 'sheet-ph', [[0, 0], [1.3, 'hold'], [1.8, 'sheet'], [3.5, 'off'], [4.3, 'off+1300'], [5.2, 'rec'], [7, 'rec+2600'], [7.7, 'draft'], [9.1, 'sent'], [9.6, 'sent+500']], 400, 600, 100); s.append(a.e, b.e, h);
     return (t, L) => { a.place(t, L, { dy: 600 }); b.place(t, L, { dy: -600, at: .25, ph: 2 }); rise([...h.children], t, .3, .22); };
   },
   call(s) {
-    const h = title('مكالمات صوت وفيديو', 'مشفّرة من طرف إلى طرف', 'Voice and video calls, encrypted end to end', 34), m = [[0, 0], [.9, 'ring'], [2.1, 'ring+1500'], [3, 'live'], [7.2, 'live+4200']];
+    const h = title(TX.call, 34), m = [[0, 0], [.9, 'ring'], [2.1, 'ring+1500'], [3, 'live'], [7.2, 'live+4200']];
     const pc = new Device('pc', 'call-pc', m, 1000, 260, 318), ph = new Device('ph', 'call-ph', m, 318, 1350, 330); s.append(pc.e, ph.e, h);
     return (t, L) => { pc.place(t, L, { dx: -500, ry0: 20 }); ph.place(t, L, { dx: 500, at: .2, ry0: -20, ph: 2 }); rise([...h.children], t); };
   },
   group(s) {
-    const h = side('العائلة كلها في مكان واحد', 'The whole family in one place', [['group', 'مجموعات وقنوات'], ['file', 'ملفات بلا حدّ للحجم'], ['phone', 'مكالمة جماعية على شبكة البيت']], 210), pc = new Device('pc', 'group-pc', [[0, 0], [2.6, 'talk'], [3.4, 'file'], [6.2, 'done'], [7.2, 'end']], 1000, 70, 190); s.append(pc.e, h);
+    const h = side(TX.group, ['group', 'file', 'phone'], 210), pc = new Device('pc', 'group-pc', [[0, 0], [2.6, 'talk'], [3.4, 'file'], [6.2, 'done'], [7.2, 'end']], 1000, 70, 190); s.append(pc.e, h);
     return (t, L) => { pc.place(t, L, { dx: -600, ry0: 25, ry: 5 }); rise([...h.children], t, .3, .2); };
   },
   games(s) {
-    const h = title('إحدى عشرة لعبة تجمعكم', 'العبوا معاً من بعيد، أو تحدَّ الحاسوب', 'Eleven games: together, or against the computer', 34), pc = new Device('pc', 'pool-pc', [[0, 0], [2.6, 'pull'], [3.6, 'shot'], [9.6, 'shot+6000']], 1000, 650, 318), ph = new Device('ph', 'chess-ph', [[0, 0], [9, 'end']], 318, 250, 330); s.append(pc.e, ph.e, h);
+    const h = title(TX.games, 34), pc = new Device('pc', 'pool-pc', [[0, 0], [2.6, 'pull'], [3.6, 'shot'], [9.6, 'shot+6000']], 1000, 650, 318), ph = new Device('ph', 'chess-ph', [[0, 0], [9, 'end']], 318, 250, 330); s.append(pc.e, ph.e, h);
     return (t, L) => { pc.place(t, L, { dy: 500 }); ph.place(t, L, { dy: 500, at: .2, ph: 2 }); rise([...h.children], t); };
   },
   anywhere(s) {
-    const h = title('نسختان، والاختيار لك', '', 'Two editions: choose yours', 90), a = el('abs card', `${IC.home}<h2>المحلية</h2><p>على شبكة البيت وحدها،<br>وتعمل حتى إن انقطع الإنترنت</p><div class="en" style="text-align:center">Local: your home network, even offline</div>`, { right: '230px', top: '340px' }), b = el('abs card gold', `${IC.globe}<h2>الشاملة</h2><p>في البيت، ومع من تحب أينما كان،<br>عبر الإنترنت بمفتاح الجهاز</p><div class="en" style="text-align:center">Global: at home, and from anywhere</div>`, { left: '230px', top: '340px' }); s.append(h, a, b);
-    return t => { rise([...h.children], t); for (const [e, at, d] of [[a, .5, 1], [b, 1.1, -1]]) { const p = back((t - at) / .9); e.style.opacity = clamp((t - at) / .3); e.style.transform = `translate(${lerp(260 * d, 0, p)}px, ${Math.sin(t * 1.1 + at * 3) * 6}px)`; $('svg', e).style.transform = `scale(${1 + .05 * Math.sin(t * 2.6 + at)})`; } };
+    const h = title(TX.anywhere, 90), [a, b] = TX.anywhere[3].map(([n, d, e], i) => el('abs card' + (i ? ' gold' : ''), `${i ? IC.globe : IC.home}<h2>${n}</h2><p>${d}</p>${e ? `<div class="en" style="text-align:center">${e}</div>` : ''}`, { [!!i === EN ? 'right' : 'left']: '230px', top: '340px' })); s.append(h, a, b);
+    return t => { rise([...h.children], t); for (const [e, at, d] of [[a, .5, 1], [b, 1.1, -1]]) { const p = back((t - at) / .9); e.style.opacity = clamp((t - at) / .3); e.style.transform = `translate(${lerp(260 * d * dirX, 0, p)}px, ${Math.sin(t * 1.1 + at * 3) * 6}px)`; $('svg', e).style.transform = `scale(${1 + .05 * Math.sin(t * 2.6 + at)})`; } };
   },
   privacy(s) {
-    const h = side('خصوصيتك أولاً', 'Your privacy comes first', [['lock', 'تشفير من طرف إلى طرف'], ['user', 'بلا حسابات ولا خوادم'], ['phone', 'قفل بكلمة مرور أو نقش أو بصمة'], ['code', 'شيفرته مفتوحة للجميع']], 170), ph = new Device('ph', 'lock-ph', [[0, 0], [1.2, 'locked'], [1.8, 'locked+1200'], [5, 'open'], [7.2, 'end']], 410, 380, 92); s.append(ph.e, h); h.querySelectorAll('.pt i')[2].innerHTML = IC.lock;
+    const h = side(TX.privacy, ['lock', 'user', 'phone', 'code'], 170), ph = new Device('ph', 'lock-ph', [[0, 0], [1.2, 'locked'], [1.8, 'locked+1200'], [5, 'open'], [7.2, 'end']], 410, 380, 92); s.append(ph.e, h); h.querySelectorAll('.pt i')[2].innerHTML = IC.lock;
     return (t, L) => { ph.place(t, L, { dx: -500, ry0: 30, ry: 8 }); rise([...h.children], t, .3, .3); };
   },
   looks(s) {
-    const h = title('على ذوقك', 'داكن وفاتح، عربي وإنجليزي', 'Dark or light, Arabic or English', 34), pc = new Device('pc', 'looks-pc', [[0, 0], [1.2, 'light'], [2.4, 'english'], [3.6, 'dark'], [4.8, 'end']], 1000, 460, 318); s.append(pc.e, h);
+    const h = title(TX.looks, 34), pc = new Device('pc', 'looks-pc', [[0, 0], [1.2, 'light'], [2.4, 'english'], [3.6, 'dark'], [4.8, 'end']], 1000, 460, 318); s.append(pc.e, h);
     return (t, L) => { pc.place(t, L, { dy: 500 }); rise([...h.children], t); };
   },
   outro(s) {
-    const l = el('abs center', '<img class="logo" src="../docs/logo.png" style="width:400px;height:400px;border-radius:82px">', { top: '80px' }), a = el('abs center', '<h1 style="font-size:64px">حمّله مجاناً لعائلتك</h1><div class="ar">لينكس وأندرويد · برنامج حر مفتوح المصدر</div><div class="en">Free and open source, for Linux and Android</div>', { top: '520px' }), u = el('abs center', '<span class="url">salehgnutux.github.io/GT-SHARIK</span>', { top: '850px' }); s.append(l, a, u);
+    const l = el('abs center', '<img class="logo" src="../docs/logo.png" style="width:400px;height:400px;border-radius:82px">', { top: '80px' }), a = el('abs center', `<h1 style="font-size:64px">${TX.outro[0]}</h1><div class="ar">${TX.outro[1]}</div><div class="en">${TX.outro[2]}</div>`, { top: '520px' }), u = el('abs center', '<span class="url">salehgnutux.github.io/GT-SHARIK</span>', { top: '850px' }); s.append(l, a, u);
     return (t, L) => { const p = back(t / .9); l.style.transform = `scale(${lerp(.5, 1, p) * (1 + t * .006)})`; l.style.opacity = clamp(t / .4); rise([...a.children], t, .6, .25); const q = back((t - 1.7) / .8); u.style.opacity = clamp((t - 1.7) / .3); u.style.transform = `scale(${lerp(.6, 1, q) * (1 + .018 * Math.sin(t * 3.2))})`; s.style.opacity = 1 - clamp((t - (L - 1)) / .9); };
   },
 };
@@ -105,7 +133,7 @@ let parts = [], total = 0;
 window.setup = async (meta, tl) => {
   META = meta; let at = 0;
   for (const [id, bars] of tl.scenes) { const s = el('scene'); $('#stage').append(s); const len = bars * tl.bar; parts.push({ id, at, len, s, up: SCENES[id](s) }); at += len; }
-  total = at; await document.fonts.ready; await Promise.all(['700 74px "Noto Kufi Arabic"', '400 34px "Noto Kufi Arabic"', '600 28px "Noto Sans"'].map(f => document.fonts.load(f, 'شارك Sharik')));
+  total = at; await document.fonts.ready; await Promise.all(['700 74px "Noto Kufi Arabic"', '400 34px "Noto Kufi Arabic"', '600 28px "Noto Sans"', '700 74px "Noto Sans"'].map(f => document.fonts.load(f, 'شارك Sharik')));
   if (!document.fonts.check('700 74px "Noto Kufi Arabic"', 'شارك')) throw new Error('the Arabic font is not there');
   await Promise.all([...document.querySelectorAll('.logo')].map(i => i.decode())); return total;
 };

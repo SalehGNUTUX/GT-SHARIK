@@ -5,7 +5,7 @@ const { chromium } = require('playwright-core'), fs = require('fs'), path = requ
   const [a, b, c] = process.argv.slice(2), tl = JSON.parse(fs.readFileSync(path.join(__dirname, 'timeline.json'))), dir = path.join(__dirname, '..', 'clips'), meta = {};
   for (const n of fs.readdirSync(dir)) { const f = path.join(dir, n, 'meta.json'); if (fs.existsSync(f)) meta[n] = JSON.parse(fs.readFileSync(f)); }
   const br = await chromium.launch({ channel: 'chrome', args: ['--font-render-hinting=none', '--force-color-profile=srgb'] }), page = await br.newPage({ viewport: { width: 1920, height: 1080 } }); let bad = null; page.on('pageerror', e => { bad = e; });
-  await page.goto('file://' + path.join(__dirname, 'scene.html')); const total = await page.evaluate(([m, t]) => setup(m, t), [meta, tl]), shot = async t => { await page.evaluate(t => seek(t), t); if (bad) throw bad; return page.screenshot({ type: 'jpeg', quality: 96 }); };
+  await page.goto('file://' + path.join(__dirname, 'scene.html') + (process.env.PROMO_LANG === 'en' ? '#en' : '')); const total = await page.evaluate(([m, t]) => setup(m, t), [meta, tl]), shot = async t => { await page.evaluate(t => seek(t), t); if (bad) throw bad; return page.screenshot({ type: 'jpeg', quality: 96 }); };
   if (a === 'sheet') {
     fs.mkdirSync(b, { recursive: true }); let n = 0; for (let t = .6; t < total; t += 1.2) fs.writeFileSync(path.join(b, String(n++).padStart(3, '0') + '.jpg'), await shot(t));
     for (let k = 0; k * 20 < n; k++) execFileSync('ffmpeg', ['-v', 'error', '-y', '-start_number', String(k * 20), '-i', path.join(b, '%03d.jpg'), '-frames:v', '1', '-vf', 'scale=640:-1,tile=4x5:padding=6', path.join(b, `sheet-${k}.jpg`)]);

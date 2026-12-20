@@ -15,8 +15,10 @@ permissions:
 
 jobs:
   capture:
+    name: Film (${{ matrix.lang }})
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy: { fail-fast: false, matrix: { lang: [ar, en] } }
     container:
       image: debian:trixie@sha256:a6a49c76a9f57125e5351d1fabd20e68b6ee5a0d4a2346dc95e793f240f081c9
       options: --privileged --shm-size=2g
@@ -38,75 +40,80 @@ jobs:
       - name: Film the app
         run: |
           R=$(cat promo/reuse 2>/dev/null || true); [ -z "$R" ] || { echo "the pictures of run $R are used"; exit 0; }
-          su tester -c 'cd desktop && NODE_PATH=$HOME/pw/node_modules OUT=$PWD/../ci-out bash test/ci/run.sh promo'
+          su tester -c 'cd desktop && NODE_PATH=$HOME/pw/node_modules PROMO_LANG=${{ matrix.lang }} OUT=$PWD/../ci-out bash test/ci/run.sh promo'
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: clips, path: ci-out, retention-days: 14, if-no-files-found: ignore }
+        with: { name: "clips-${{ matrix.lang }}", path: ci-out, retention-days: 14, if-no-files-found: ignore }
 
   sheet:
-    name: Contact sheet
+    name: Contact sheet (${{ matrix.lang }})
     needs: capture
     runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { lang: [ar, en] } }
+    env: { PROMO_LANG: "${{ matrix.lang }}" }
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with: { name: clips, path: ci-out }
+        with: { name: "clips-${{ matrix.lang }}", path: ci-out }
       - name: The pictures and the tools
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          R=$(cat promo/reuse 2>/dev/null || true); [ -z "$R" ] || { rm -rf ci-out; gh run download "$R" -R "$GITHUB_REPOSITORY" -n clips -D ci-out; }
+          R=$(cat promo/reuse 2>/dev/null || true); [ -z "$R" ] || { rm -rf ci-out; gh run download "$R" -R "$GITHUB_REPOSITORY" -n clips-${{ matrix.lang }} -D ci-out; }
           mv ci-out/clips clips
           sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-core fonts-noto-color-emoji > /dev/null; fc-cache -f
           npm i --no-save --no-audit --no-fund --ignore-scripts playwright-core@1.56.0
       - run: node promo/render.js sheet sheet && mkdir out && mv sheet/sheet-*.jpg out/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: sheet, path: out, retention-days: 14 }
+        with: { name: "sheet-${{ matrix.lang }}", path: out, retention-days: 14 }
 
   render:
     needs: capture
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
-      matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7] }
+      fail-fast: false
+      matrix: { lang: [ar, en], part: [0, 1, 2, 3, 4, 5, 6, 7] }
+    env: { PROMO_LANG: "${{ matrix.lang }}" }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with: { name: clips, path: ci-out }
+        with: { name: "clips-${{ matrix.lang }}", path: ci-out }
       - name: The pictures and the tools
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          R=$(cat promo/reuse 2>/dev/null || true); [ -z "$R" ] || { rm -rf ci-out; gh run download "$R" -R "$GITHUB_REPOSITORY" -n clips -D ci-out; }
+          R=$(cat promo/reuse 2>/dev/null || true); [ -z "$R" ] || { rm -rf ci-out; gh run download "$R" -R "$GITHUB_REPOSITORY" -n clips-${{ matrix.lang }} -D ci-out; }
           mv ci-out/clips clips
           sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-core fonts-noto-color-emoji > /dev/null; fc-cache -f
           npm i --no-save --no-audit --no-fund --ignore-scripts playwright-core@1.56.0
       - run: node promo/render.js ${{ matrix.part }} 8 part-${{ matrix.part }}.mp4
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: "part-${{ matrix.part }}", path: "part-*.mp4", retention-days: 3 }
+        with: { name: "part-${{ matrix.lang }}-${{ matrix.part }}", path: "part-*.mp4", retention-days: 3 }
 
   clip:
-    name: The clip
+    name: The clip (${{ matrix.lang }})
     needs: render
     runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { lang: [ar, en] } }
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with: { pattern: "part-*", path: parts, merge-multiple: true }
+        with: { pattern: "part-${{ matrix.lang }}-*", path: parts, merge-multiple: true }
       - run: |
           sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends ffmpeg python3-numpy python3-scipy > /dev/null
           python3 promo/music.py music.wav; mkdir out
           for i in 0 1 2 3 4 5 6 7; do echo "file 'parts/part-$i.mp4'"; done > list.txt
           C="-c:v libx264 -profile:v high -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709 -c:a aac -af loudnorm=I=-15:TP=-1.2:LRA=9 -ar 48000 -movflags +faststart -shortest"
-          ffmpeg -v error -y -f concat -safe 0 -i list.txt -i music.wav -map 0:v -map 1:a $C -preset slow -crf 19 -b:a 192k -metadata title="شارك — GT-SHARIK" out/Sharik-promo-1080p.mp4
-          ffmpeg -v error -y -f concat -safe 0 -i list.txt -i music.wav -map 0:v -map 1:a $C -vf scale=1280:-2 -preset slow -crf 24 -b:a 128k -metadata title="شارك — GT-SHARIK" out/Sharik-promo-720p.mp4
+          ffmpeg -v error -y -f concat -safe 0 -i list.txt -i music.wav -map 0:v -map 1:a $C -preset slow -crf 19 -b:a 192k -metadata title="شارك — GT-SHARIK" out/Sharik-promo-${{ matrix.lang }}-1080p.mp4
+          ffmpeg -v error -y -f concat -safe 0 -i list.txt -i music.wav -map 0:v -map 1:a $C -vf scale=1280:-2 -preset slow -crf 24 -b:a 128k -metadata title="شارك — GT-SHARIK" out/Sharik-promo-${{ matrix.lang }}-720p.mp4
           for f in out/*.mp4; do echo "$f $(stat -c %s $f)"; ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,duration,nb_frames -of compact $f; done
-          ffmpeg -hide_banner -i out/Sharik-promo-720p.mp4 -af volumedetect,ebur128=framelog=quiet -f null - 2>&1 | grep -E "mean_volume|max_volume|I:|Peak" || true
+          ffmpeg -hide_banner -i out/Sharik-promo-${{ matrix.lang }}-720p.mp4 -af volumedetect,ebur128=framelog=quiet -f null - 2>&1 | grep -E "mean_volume|max_volume|I:|Peak" || true
           (cd out && sha256sum *.mp4 > SHA256SUMS.txt)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: promo-720p, path: "out/*720p.mp4", retention-days: 30 }
+        with: { name: "promo-${{ matrix.lang }}-720p", path: "out/*720p.mp4", retention-days: 30 }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: promo, path: out, retention-days: 90 }
+        with: { name: "promo-${{ matrix.lang }}", path: out, retention-days: 90 }
