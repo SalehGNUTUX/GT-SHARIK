@@ -142,7 +142,7 @@ const open = async (d, nm) => { await toList(d); await d.page.locator('#list .ro
   await A.ev(() => window.__sharik.calls.hangup()); await waitFor(() => B.ev(() => !window.__sharik.calls.call)); await sleep(2500);
 
   await part('group', async () => {
-    const cid = await id(C), gid = await A.ev(([b, c]) => window.__sharik.core.createGroup(say('العائلة', 'Family'), [b, c]).then(g => g.id), [b, cid]);
+    const cid = await id(C), gid = await A.ev(([b, c, n]) => window.__sharik.core.createGroup(n, [b, c]).then(g => g.id), [b, cid, say('العائلة', 'Family')]);
     for (const d of [B, C]) { await toList(d); await d.page.waitForSelector('#invbanner', { timeout: 20000 }); await d.page.click('#invbanner'); await d.page.click('[data-accept]'); await sleep(400); await toList(d); }
     await waitFor(() => A.ev(() => [...window.__sharik.core.groups.values()].some(g => g.members.length === 3)), 20000); await open(A, say('العائلة', 'Family')); await sleep(1500);
     const big = path.join(base, say('صور الرحلة.zip', 'Trip photos.zip')); fs.writeFileSync(big, crypto.randomBytes(120 * 1024 * 1024));
