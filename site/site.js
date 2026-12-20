@@ -11,6 +11,9 @@
     var lb = document.querySelector('#langBtn span'), tb = document.querySelector('#themeBtn span');
     if (lb) lb.textContent = lang === 'ar' ? 'English' : 'العربية';
     if (tb) tb.textContent = theme === 'dark' ? (lang === 'ar' ? 'فاتح' : 'Light') : (lang === 'ar' ? 'داكن' : 'Dark');
+    // the clip speaks the language of the page; nothing of it is fetched before it is played
+    var v = document.getElementById('promo'), src = 'site/video/promo-' + lang;
+    if (v && v.getAttribute('src') !== src + '.mp4') { v.pause(); v.poster = src + '.jpg'; v.src = src + '.mp4'; }
     document.title = lang === 'ar' ? 'شارك — GT-SHARIK' : 'Sharik — GT-SHARIK';
   }
   h.dataset.theme = theme; h.lang = lang; h.dir = lang === 'ar' ? 'rtl' : 'ltr';

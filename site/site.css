@@ -104,4 +104,5 @@ div.dlcard > b span { color: var(--text); }
 .ed.global .tag { background: #fbbf24; color: #3b2600; }
 .ed .cta.ghost { color: var(--text); border-color: var(--border); }
 @media (max-width: 760px) { .editions { grid-template-columns: 1fr; } }
-.editions + main .shot.main { margin-top: 0; }
+.editions + main .shot.main { margin-top: 1.5rem; }
+.shot.clip video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #040d24; }
