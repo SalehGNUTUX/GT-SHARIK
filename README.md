@@ -17,7 +17,11 @@
 - **الشاملة**: للبيت وللتواصل عن بعد عبر الإنترنت بمفتاح الجهاز.
 - **المحلية**: لشبكة البيت وحدها.
 
+<p align="center"><a href="https://salehgnutux.github.io/GT-SHARIK/site/video/promo-ar.mp4"><img src="site/video/play-ar.jpg" alt="▶ شاهد «شارك» في دقيقة ونصف" width="760"></a><br><b>▶ شاهد «شارك» في دقيقة ونصف</b></p>
+
 **Sharik** is a **family messenger**: messages, voice and video calls, voice messages, photos and files, and a family group, **end-to-end encrypted, with no accounts and no servers.** It comes in two editions: **Global**, for home and for contact from afar over the internet, and **Local**, for the home network alone.
+
+<p align="center"><a href="https://salehgnutux.github.io/GT-SHARIK/site/video/promo-en.mp4"><img src="site/video/play-en.jpg" alt="▶ See Sharik in a minute and a half" width="760"></a><br><b>▶ See Sharik in a minute and a half</b></p>
 
 <p align="center"><img src="site/shots/chat-dark.jpg" alt="" width="760"></p>
 
