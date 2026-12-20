@@ -16,7 +16,7 @@ import { AppLock, MIN as LOCK_MIN, AFTER as LOCK_AFTER } from './lock.js';
 import { patternPad, isPattern, DOTS } from './pattern.js';
 import * as sounds from './sounds.js';
 import { Recording, drafts, voiceName } from './voice-rec.js';
-import { micStream, msgClean, setMsgClean, sendDirect, setSendDirect, mics, micId, setMic, voiceClean, setVoiceClean, meter } from './voice.js';
+import { micStream, msgClean, setMsgClean, sendDirect, setSendDirect, playNext, setPlayNext, mics, micId, setMic, voiceClean, setVoiceClean, meter } from './voice.js';
 import { avatarUrl, builtin, AVATAR_COUNT, photoFromFile } from './avatars.js';
 
 // ------------------------------------------------------------------ tiny DOM helper
@@ -81,7 +81,7 @@ const put = (el, ...kids) => { for (const k of kids.flat()) if (k != null && k !
 const native = window.sharikNative ? Object.assign({}, window.sharikNative) : null;
 let core, calls, gcalls, games, gui;
 const lock = new AppLock(), walls = new Walls();
-const ui = { chat: null, filter: '', typing: new Map(), urls: new Map(), rec: null, dialog: null };
+const ui = { chat: null, filter: '', typing: new Map(), urls: new Map(), sounds: new Map(), rec: null, dialog: null };
 
 // ------------------------------------------------------------------ start
 async function boot() {
@@ -101,7 +101,7 @@ async function boot() {
   calls = new Calls(core);
   gcalls = new GroupCalls(core);
   games = new Games(core);
-  gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall, holdMic: btn => holdMic(btn, () => true), recorded, dropRecording, draftBox });
+  gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall, holdMic: btn => holdMic(btn, () => true), recorded, dropRecording, draftBox, quiet: () => quiet(), mayPlayNext: () => mayPlayNext() });
   if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
@@ -131,19 +131,22 @@ function wire() {
   core.on('reacted', (m, from, e) => onReacted(m, from, e));
   core.on('deleted', m => {
     const el = document.getElementById('m-' + m.id); if (el) el.remove();
+    if (ui.playing && ui.playing.mid === m.id) quiet();
+    ui.sounds.delete(m.id);
     for (const v of document.querySelectorAll('.viewer')) if (v.dataset.mid === m.id) v.remove();
     if (ui.sel && ui.sel.delete(m.id)) { if (ui.sel.size) renderHead(); else exitSelect(); }
     renderList();
   });
   // deleted here or on another of this person's devices: nothing of it stays on the screen or beside the chat
   core.on('gone', async id => {
+    if (ui.playing && ui.playing.chat === id) quiet();
     if (ui.drafts) delete ui.drafts[id];
     if (ui.rec && ui.rec.chat === id) { const x = ui.rec; ui.rec = null; clearInterval(x.timer); x.r.drop(); }
     if (ui.chat === id && !core.groups.has(id)) { if (ui.dialog === 'info' || ui.dialog === 'wall') closeDialog(); closeChat(); }
     await drafts.drop(id); if (walls.own(id)) await walls.set(id, null);
   });
   drafts.on(chat => { if (ui.chat === chat && !ui.rec) renderComposer(); });
-  core.on('cleared', chat => { if (ui.chat === chat) renderMessages(); renderList(); });
+  core.on('cleared', chat => { if (ui.playing && ui.playing.chat === chat) quiet(); if (ui.chat === chat) renderMessages(); renderList(); });
   core.on('unread', () => { renderList(); updateTitle(); });
   core.on('progress', (id, p) => { const el = document.querySelector(`#m-${id} .prog i`); if (el) el.style.width = Math.round(p * 100) + '%'; });
   core.on('typing', (chat, from) => {
@@ -156,6 +159,7 @@ function wire() {
   core.on('wiped', () => { closeDialog(); location.reload(); });
   core.on('refused', (chat, why) => toast(refusedText(why)));
   calls.on('state', c => {
+    if (c && !ui.quietFor) quiet(); ui.quietFor = !!c;          // a call begins: a voice message being heard waits
     renderCall(c);
     if (games.s && !!c !== !!ui.hadCall) { ui.hadCall = !!c; gui.render(); }
     // phones: the earpiece in voice calls, the speaker in video calls, or as the user switches it
@@ -187,6 +191,7 @@ function wire() {
     if (calls.call) calls._state(); else renderGroupCall(gcalls._last);
   });
   gcalls.on('state', c => {
+    if (c && !ui.quietForG) quiet(); ui.quietForG = !!c;
     gcalls._last = c;
     if (games.s && !!c !== !!ui.hadGCall) { ui.hadGCall = !!c; gui.render(); }
     if (!calls.call) renderGroupCall(c);
@@ -904,8 +909,8 @@ function openChat(id) {
   if (ui.chat !== id) { quietDrafts(); ui.sel = null; ui.reply = null; ui.edit = null; }
   ui.chat = id;
   ui.msgMap = new Map();
-  for (const u of ui.urls.values()) URL.revokeObjectURL(u);
-  ui.urls.clear();
+  for (const [k, u] of ui.urls) if (!ui.playing || ui.playing.mid !== k) { URL.revokeObjectURL(u); ui.urls.delete(k); }      // the one being heard goes on
+  for (const k of ui.sounds.keys()) if (!ui.playing || ui.playing.mid !== k) ui.sounds.delete(k);
   $('#app').classList.add('chatting');
   clear($('#main')).append(walls.node(walls.of(id)),
     h('header', { class: 'head', id: 'head' }),
@@ -1067,26 +1072,63 @@ function fileCard(m, mine) {
   return wrap;
 }
 
+/** The sound of a voice message: one for all the places it is drawn in, so that drawing it again (a reaction, a read mark,
+ *  the chat opened again, the chat of a game) neither stops it nor leaves it playing without a button. */
+function voiceSound(m) {
+  let a = ui.sounds.get(m.id);
+  if (!a) { a = new Audio(); a.mid = m.id; a.chat = m.chat; a.addEventListener('ended', () => voiceAfter(a)); a.addEventListener('error', () => voiceAfter(a)); ui.sounds.set(m.id, a); }
+  return a;
+}
+/** auto: after the one before it. */
+async function voicePlay(audio, url, auto) {
+  quiet(); ui.playing = audio;
+  if (!audio.src) {
+    const u = await url().catch(() => null);
+    if (ui.playing !== audio) return;                        // something else began, or it was stopped, meanwhile
+    if (!u) { if (auto) voiceAfter(audio); else ui.playing = null; return; }
+    audio.src = u;
+  }
+  audio.play().catch(() => {});
+}
+/** One has been heard to its end: the next voice message shown in the same chat plays, whoever sent it. Never over a call or a
+ *  recording, nor behind the lock, nor in a chat no longer on the screen. */
+function voiceAfter(audio) {
+  if (ui.playing !== audio) return;
+  ui.playing = null;
+  if (!mayPlayNext()) return;
+  for (const box of document.querySelectorAll('#msgs, .gcmsgs')) {
+    const all = [...box.querySelectorAll('.voice[data-v]')], at = all.findIndex(v => v.dataset.v === audio.mid), next = at >= 0 && all[at + 1];
+    if (!next) continue;
+    const was = all[at].getBoundingClientRect(), view = box.getBoundingClientRect();
+    if (was.bottom > view.top && was.top < view.bottom) next.scrollIntoView({ block: 'nearest' });        // followed, unless reading elsewhere
+    voicePlay(voiceSound({ id: next.dataset.v, chat: audio.chat }), () => blobUrl(next.dataset.v), true);
+    return;
+  }
+}
+const mayPlayNext = () => playNext() && !lock.locked && !inCall() && !ui.rec && !ui.recOpening;
+/** Voice messages being heard are paused: something else is to be heard, or the microphone opens. */
+function quiet() { const a = ui.playing; ui.playing = null; if (a) a.pause(); gui.hush(); }
+
 /** d: one not sent yet (its sound is in d.url). */
 function voicePlayer(m, d) {
   const bars = 32, wave = h('div', { class: 'wave' });
   let seed = 0; for (const c of m.id) seed = (seed * 31 + c.charCodeAt(0)) >>> 0;
   for (let i = 0; i < bars; i++) { seed = (seed * 1103515245 + 12345) >>> 0; const bar = h('i'); bar.style.height = (25 + (seed % 75)) + '%'; wave.append(bar); }
-  const audio = new Audio(); if (d) d.auds.push(audio);
+  const audio = d ? new Audio() : voiceSound(m); if (d) d.auds.push(audio);
   const len = () => Number.isFinite(audio.duration) && audio.duration || m.file.dur || 0;        // a recording does not say its own length
-  const btn = h('button', { class: 'play', title: '▶' }, icon('play'));
-  const dur = h('span', { class: 'dur', text: duration(m.file.dur || 0) });
-  const paint = () => { const p = len() ? audio.currentTime / len() : 0; [...wave.children].forEach((b, i) => b.classList.toggle('on', i / bars < p)); };
-  audio.ontimeupdate = () => { paint(); dur.textContent = duration(audio.currentTime); };
-  audio.onpause = () => btn.replaceChildren(icon('play'));
-  audio.onended = () => { btn.replaceChildren(icon('play')); paint(); dur.textContent = duration(m.file.dur || 0); };
-  btn.onclick = async () => {
-    if (!audio.src) { const u = d ? d.url : await blobUrl(m.id); if (!u) return; audio.src = u; }
-    if (audio.paused) { if (ui.playing && ui.playing !== audio) ui.playing.pause(); ui.playing = audio; audio.play(); btn.replaceChildren(icon('pause')); }
-    else { audio.pause(); btn.replaceChildren(icon('play')); }
+  const btn = h('button', { class: 'play', title: '▶' });
+  const dur = h('span', { class: 'dur' });
+  const paint = () => {
+    const p = len() ? audio.currentTime / len() : 0, rest = audio.ended || !audio.currentTime;
+    [...wave.children].forEach((b, i) => b.classList.toggle('on', i / bars < p)); dur.textContent = duration(rest ? m.file.dur || 0 : audio.currentTime);
   };
+  const state = () => { btn.replaceChildren(icon(audio.paused || audio.ended ? 'play' : 'pause')); paint(); };
+  audio.addEventListener('timeupdate', paint);
+  for (const e of ['play', 'pause', 'ended']) audio.addEventListener(e, state);
+  state();
+  btn.onclick = () => { if (audio.paused) voicePlay(audio, async () => d ? d.url : blobUrl(m.id)); else audio.pause(); };
   wave.onclick = e => { if (!audio.src) return; const r = wave.getBoundingClientRect(); let x = (e.clientX - r.left) / r.width; if (getLang() === 'ar') x = 1 - x; audio.currentTime = x * len(); };
-  return h('div', { class: 'voice' }, btn, wave, dur);
+  return h('div', { class: 'voice', 'data-v': d ? null : m.id }, btn, wave, dur);
 }
 
 function callLabel(m) {
@@ -1421,9 +1463,10 @@ function switchRow(id, ic, title, hint, on, set) {
   return h('label', { class: 'swrow' }, h('span', { class: 'si' }, icon(ic)), h('span', { class: 'st' }, h('b', { text: title }), h('small', { text: hint })),
     h('input', { type: 'checkbox', role: 'switch', class: 'switch', id, checked: on, onchange: e => set(e.target.checked) }));
 }
-/** How voice messages are recorded: in Settings (pre 'msg'), and by holding the microphone button (pre 'rec'). */
+/** How voice messages are recorded and heard: in Settings (pre 'msg'), and by holding the microphone button (pre 'rec'). */
 const voiceSwitches = pre => [switchRow(pre + 'clean', 'clean', t('msgClean'), t('msgCleanHint'), msgClean(), setMsgClean),
-  switchRow(pre + 'direct', 'send', t('msgDirect'), t('msgDirectHint'), sendDirect(), v => { setSendDirect(v); renderComposerSoon(); })];
+  switchRow(pre + 'direct', 'send', t('msgDirect'), t('msgDirectHint'), sendDirect(), v => { setSendDirect(v); renderComposerSoon(); }),
+  switchRow(pre + 'next', 'playnext', t('msgNext'), t('msgNextHint'), playNext(), setPlayNext)];
 /** Holding the microphone button (or a right click): the choices for voice messages. A plain press records as ever. */
 function holdMic(btn, can) {
   let timer = null, held = false, x = 0, y = 0;
@@ -1458,7 +1501,7 @@ function holdMic(btn, can) {
 
 async function startRecording() {
   if (ui.recOpening) return;                                // pressed again before the microphone opened
-  ui.recOpening = true;
+  ui.recOpening = true; quiet();                            // or it would be in the recording
   const chat = ui.chat;
   try {
     const r = await Recording.start({ inCall: inCall(), max: 600, onMax: () => stopRecording() });

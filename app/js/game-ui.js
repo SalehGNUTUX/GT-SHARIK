@@ -797,7 +797,7 @@ export function initGameUi(x) {
   }
   async function startVoice(chat) {
     if (ui.recOpening) return;
-    ui.recOpening = true;
+    ui.recOpening = true; x.quiet();
     try { ui.rec = { chat, r: await Recording.start({ inCall: !!(x.inCall && x.inCall()), max: 180, onMax: () => stopVoice() }) }; }
     catch (e) { toast(t(e.name === 'NoRealMic' ? 'noMicReal' : 'noMedia')); return; }
     finally { ui.recOpening = false; }
@@ -819,13 +819,22 @@ export function initGameUi(x) {
     ui.voices = [...ui.voices.slice(-2), { id: m.id, from: m.from, playing: false }];
     render();
   }
+  /** The one being heard here is paused (see quiet in ui.js). */
+  function hush() {
+    ui.turn = null;
+    if (!ui.audio) return;
+    ui.audio.pause(); ui.audio = null;
+    for (const v of ui.voices) v.playing = false;
+    render();
+  }
   async function playVoice(v) {
-    if (ui.audio) { ui.audio.pause(); ui.audio = null; }
-    if (v.playing) { v.playing = false; render(); return; }
-    const b = await S.blobs.get(v.id); if (!b) return;
+    const was = v.playing; x.quiet();
+    if (was) return;
+    const turn = ui.turn = {}, b = await S.blobs.get(v.id); if (!b || ui.turn !== turn) return;
     const url = URL.createObjectURL(b), a = new Audio(url);
     ui.audio = a; v.playing = true; render();
-    a.onended = a.onerror = () => { URL.revokeObjectURL(url); ui.voices = ui.voices.filter(x => x !== v); if (ui.audio === a) ui.audio = null; core.markRead(chatOf(games.s || {}) || v.chat); render(); };
+    a.onended = a.onerror = () => { URL.revokeObjectURL(url); const next = ui.voices[ui.voices.indexOf(v) + 1], mine = ui.audio === a; ui.voices = ui.voices.filter(x => x !== v); if (mine) ui.audio = null;
+      core.markRead(chatOf(games.s || {}) || v.chat); render(); if (mine && next && !ui.rec && x.mayPlayNext()) playVoice(next); };
     a.play().catch(() => {});
   }
   /** A quick reaction: big in the middle of the screen for two seconds. */
@@ -1261,5 +1270,5 @@ export function initGameUi(x) {
   }
   function logLabel(m) { const g = m.game || {}, T_ = T(); return T_.logTitle(T_.names[g.g] || '?'); }
 
-  return { pick, pickLocal, render, back, logRow, logLabel, voiceIn, title: () => T().games };
+  return { pick, pickLocal, render, back, logRow, logLabel, voiceIn, hush, title: () => T().games };
 }

@@ -53,7 +53,7 @@ const NAME = 'vdraft';
     // ---- the choices
     const r = await (await A.page.$(mic)).boundingBox();
     await A.page.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await A.page.mouse.down(); await A.page.waitForSelector('#recsheet'); await A.page.mouse.up();
-    check('a long press shows both switches, on', await A.page.isChecked('#recclean') && await A.page.isChecked('#recdirect') && (await A.page.$$('#recsheet [role=switch]')).length === 2);
+    check('a long press shows the switches, all on', await A.page.isChecked('#recclean') && await A.page.isChecked('#recdirect') && await A.page.isChecked('#recnext') && (await A.page.$$('#recsheet [role=switch]')).length === 3);
     await A.page.screenshot({ path: path.join(OUT, 'vdraft-sheet.png') });
     await A.page.click('#recdirect'); check('"send directly" turned off and kept', await ev(A, () => localStorage.getItem('sharik.dev.voiceDirect')) === 'off' && await ev(A, () => localStorage.getItem('sharik.dev.msgClean')) !== 'off');
     await ev(A, () => window.__sharikBack()); check('Back closes it, nothing was recorded', !(await A.page.$('#recsheet')) && !(await A.page.$('.recbar')));

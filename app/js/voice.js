@@ -1,7 +1,7 @@
 // The microphone, and how clean the voice is. Chosen in Settings → Sounds and kept on this device only (another device
 // has other microphones). Used by calls, group calls, games' voice and voice messages.
 
-const MIC = 'sharik.dev.mic', CLEAN = 'sharik.dev.voiceClean', MSG = 'sharik.dev.msgClean', DIRECT = 'sharik.dev.voiceDirect';
+const MIC = 'sharik.dev.mic', CLEAN = 'sharik.dev.voiceClean', MSG = 'sharik.dev.msgClean', DIRECT = 'sharik.dev.voiceDirect', NEXT = 'sharik.dev.voiceNext';
 export const CLEAN_LEVELS = ['off', 'std', 'strong'];
 export const voiceClean = () => { const v = localStorage.getItem(CLEAN); return CLEAN_LEVELS.includes(v) ? v : 'strong'; };      // on unless turned off
 export const setVoiceClean = v => { if (CLEAN_LEVELS.includes(v)) { localStorage.setItem(CLEAN, v); if (v !== 'off') localStorage.setItem(CLEAN + 'On', v); } };
@@ -11,6 +11,9 @@ export const setMsgClean = on => localStorage.setItem(MSG, on ? 'on' : 'off');
 /** Sent as soon as the recording ends (as always), or heard first, then sent or deleted (2.2). */
 export const sendDirect = () => localStorage.getItem(DIRECT) !== 'off';
 export const setSendDirect = on => localStorage.setItem(DIRECT, on ? 'on' : 'off');
+/** A voice message heard to its end: the next one of the chat plays by itself, unless turned off (2.3). */
+export const playNext = () => localStorage.getItem(NEXT) !== 'off';
+export const setPlayNext = on => localStorage.setItem(NEXT, on ? 'on' : 'off');
 /** The call screen's switch (2.1.1): off, or back to the level last chosen (strong at first). */
 export const toggleVoiceClean = () => { const on = voiceClean() === 'off'; const back = localStorage.getItem(CLEAN + 'On'); setVoiceClean(on ? (CLEAN_LEVELS.includes(back) && back !== 'off' ? back : 'strong') : 'off'); return on; };
 
