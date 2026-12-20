@@ -48,6 +48,7 @@ jobs:
   sheet:
     name: Contact sheet (${{ matrix.lang }})
     needs: capture
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy: { fail-fast: false, matrix: { lang: [ar, en] } }
     env: { PROMO_LANG: "${{ matrix.lang }}" }
@@ -70,6 +71,7 @@ jobs:
 
   render:
     needs: capture
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -95,6 +97,7 @@ jobs:
   clip:
     name: The clip (${{ matrix.lang }})
     needs: render
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy: { fail-fast: false, matrix: { lang: [ar, en] } }
     timeout-minutes: 30

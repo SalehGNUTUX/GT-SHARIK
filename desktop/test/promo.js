@@ -62,7 +62,13 @@ async function film(targets, fn, hold = 900) {
 const part = async (name, fn) => { try { await fn(); console.log('ok   ' + name); } catch (e) { failures++; console.log('FAIL ' + name + ' — ' + e.message.slice(0, 600)); for (const d of all) await d.page.screenshot({ path: path.join(OUT, `fail-${name}-${d.name}.png`) }).catch(() => {}); } };
 const all = [];
 const toList = async d => { for (let i = 0; i < 6; i++) if (!await d.ev(() => window.__sharikBack())) break; };
-const open = async (d, nm) => { await toList(d); await d.page.locator('#list .row', { hasText: nm }).first().click(); await d.page.waitForSelector('.composer, .head'); };
+const open = async (d, nm) => {                             // the list may change its order under the press: sure of the name, or again
+  for (let i = 0; i < 5; i++) {
+    await toList(d); await sleep(250); await d.page.locator('#list .row', { hasText: nm }).first().click({ timeout: 5000 }).catch(() => {});
+    if (await waitFor(() => d.page.locator('.head .mid b').first().textContent().then(t => t === nm), 2000).catch(() => false)) return;
+  }
+  throw new Error('chat not opened: ' + nm);
+};
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sharik-promo-'));
@@ -96,10 +102,10 @@ const open = async (d, nm) => { await toList(d); await d.page.locator('#list .ro
     return c.toDataURL('image/jpeg', .92).split(',')[1];
   });
   await part('chat', () => film([[A, 'chat-pc'], [B, 'chat-ph']], async k => {
-    await sleep(600); k.mark('type'); await A.page.focus('.composer textarea'); await A.page.locator('.composer textarea').pressSequentially(say('وصلت إلى البيت، خمس دقائق وأكون معكم', 'Almost there, five more minutes!'), { delay: 70 });
-    await k.tap(A, '.composer .sendbtn'); k.mark('sent'); await B.page.waitForSelector('.msg.in .text >> text=' + say('وصلت إلى البيت', 'Almost there')); await sleep(900);
+    await sleep(600); k.mark('type'); await A.page.focus('.composer textarea'); await A.page.locator('.composer textarea').pressSequentially(say('أنا في الطريق، خمس دقائق وأكون معكم', 'Almost there, five more minutes!'), { delay: 70 });
+    await k.tap(A, '.composer .sendbtn'); k.mark('sent'); await B.page.waitForSelector('.msg.in .text >> text=' + say('أنا في الطريق', 'Almost there')); await sleep(900);
     k.mark('react'); await B.ev(() => { const { S, core, ui } = window.__sharik; return S.messages.chat(ui.chat, 1).then(l => core.react(l[0].id, '❤️')); }); await A.page.waitForSelector('.rxs', { timeout: 8000 }); await sleep(1000);
-    await B.page.setInputFiles('.composer input[type=file]', { name: say('الغروب.jpg', 'sunset.jpg'), mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') }); await A.page.waitForSelector('.msg.in img.photo[src^="blob:"]', { timeout: 15000 }); k.mark('photo'); await sleep(1300);
+    await B.page.setInputFiles('.composer input[type=file]', { name: say('الغروب.jpg', 'sunset.jpg'), mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') }); await A.page.waitForSelector('.msg.in img.photo[src^="blob:"]', { timeout: 15000 }); k.mark('photo'); await sleep(250); await A.ev(b => window.__sharik.core.markRead(b), b); await sleep(1050);
     await A.page.focus('.composer textarea'); await A.page.locator('.composer textarea').pressSequentially(say('ما أجمل هذا الغروب! 😍', 'What a beautiful sunset! 😍'), { delay: 70 }); await k.tap(A, '.composer .sendbtn'); k.mark('sent2'); await B.page.waitForSelector('.msg.in .text >> text=' + say('ما أجمل', 'What a'));
   }, 1500));
 
