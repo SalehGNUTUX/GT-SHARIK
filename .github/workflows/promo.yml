@@ -1,0 +1,44 @@
+# المقطع الترويجي: تصوير البرنامج الحقيقي، ثم تركيب المشاهد والموسيقى. يعمل على فرع promo/ وحده، وبلا أي سر.
+name: Promo video
+
+on:
+  push:
+    branches: ['promo/**']
+
+concurrency:
+  group: promo-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    container:
+      image: debian:trixie@sha256:a6a49c76a9f57125e5351d1fabd20e68b6ee5a0d4a2346dc95e793f240f081c9
+      options: --privileged --shm-size=2g
+    steps:
+      - name: Tools
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates nodejs npm kwin-wayland dbus dbus-x11 dbus-daemon python3 python3-dbus python3-gi iproute2 util-linux \
+            libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libxtst6 libnotify4 libsecret-1-0 libatspi2.0-0t64 libdrm2 libegl1 libgl1-mesa-dri fonts-noto-core fonts-noto-color-emoji locales > /dev/null
+          sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          echo 'ar_DZ.UTF-8 UTF-8' > /etc/locale.gen && locale-gen > /dev/null
+          useradd -m tester
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Dependencies
+        run: |
+          chown -R tester: .
+          su tester -c 'cd desktop && npm ci --no-audit --no-fund && npx install-electron --no && node -p "require(\"electron\")" && npm run sync-app && mkdir -p ~/pw && cd ~/pw && npm init -y > /dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --ignore-scripts --no-audit --no-fund playwright@1.66.1'
+      - name: Film the app
+        run: |
+          R=$(cat promo/reuse 2>/dev/null || true); [ -z "$R" ] || { echo "the pictures of run $R are used"; exit 0; }
+          su tester -c 'cd desktop && NODE_PATH=$HOME/pw/node_modules OUT=$PWD/../ci-out bash test/ci/run.sh promo'
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: clips, path: ci-out, retention-days: 14, if-no-files-found: ignore }
