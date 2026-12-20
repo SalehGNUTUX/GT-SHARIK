@@ -77,9 +77,9 @@ const NAME = 'vnext';
 
     // ---- drawn again while it plays
     await reset(); await ev(A, id => { window.__sharik.ui.sounds.get(id).currentTime = 0; }, ids[1]); const idle = await icon(ids[1]); await A.page.click(btn(ids[1]));
-    await waitFor(async () => await playing() === ids[1]); const on = await icon(ids[1]);
+    await waitFor(async () => await playing() === ids[1] && await icon(ids[1]) !== idle, 3000); const on = await icon(ids[1]);        // the button follows the sound's own event, a moment after
     await ev(A, id => window.__sharik.S.messages.get(id).then(m => window.__sharik.core.emit('message', m)), ids[1]);
-    const after = await icon(ids[1]), still = await playing(); check('drawn again: still playing, with the pause button', on !== idle && after === on && still === ids[1]);
+    const after = await icon(ids[1]), still = await playing(); check('drawn again: still playing, with the pause button', on !== idle && after === on && still === ids[1], JSON.stringify({ changed: on !== idle, same: after === on, still: still === ids[1] }));
     check('and it goes on to the next', await waitFor(async () => (await heard()).startsWith('2,3'), 8000), await heard());
 
     // ---- what stops it
