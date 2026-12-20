@@ -11,7 +11,7 @@ let failures = 0;
 async function launch(name, home, size) {
   fs.mkdirSync(home, { recursive: true });
   const app = await _electron.launch({ executablePath: ELECTRON, args: [DESK], cwd: DESK,
-    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DOWNLOAD_DIR: path.join(home, 'Downloads'), SHARIK_PROFILE: name, SHARIK_DEBUG: '1', SHARIK_FAKE_MEDIA: '1', SHARIK_TEST_NET: '1' } });
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DOWNLOAD_DIR: path.join(home, 'Downloads'), SHARIK_PROFILE: name, SHARIK_DEBUG: '1', SHARIK_FAKE_MEDIA: '1', SHARIK_TEST_NET: '1', ...(size.phone ? { SHARIK_AS_PHONE: '1' } : {}) } });
   const page = await app.firstWindow();
   page.on('pageerror', e => console.log(`[${name} pageerror]`, e.message));
   await page.waitForLoadState('domcontentloaded');
@@ -19,7 +19,9 @@ async function launch(name, home, size) {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: size.w, height: size.h, deviceScaleFactor: size.k, mobile: !!size.phone });
   if (size.phone) await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await cdp.send('Emulation.setScrollbarsHidden', { hidden: true });
-  return { app, page, cdp, name, size, ev: (f, a) => page.evaluate(f, a) };
+  // taking a picture moves the page for an instant and a press then misses: one at a time
+  let turn = Promise.resolve(); const alone = fn => { const p = turn.then(fn); turn = p.catch(() => {}); return p; };
+  return { app, page, cdp, name, size, alone, ev: (f, a) => page.evaluate(f, a) };
 }
 async function onboard(d, nm, av, theme, wall) {
   await d.page.waitForSelector('.onboard input[type=text]');
@@ -37,12 +39,12 @@ async function film(targets, fn, hold = 900) {
     at: (d, x, y) => { if (d.taps) d.taps.push([now(), x / d.size.w, y / d.size.h]); },
     tap: async (d, sel, o = {}) => {
       const el = typeof sel === 'string' ? d.page.locator(sel).first() : sel; await el.waitFor({ timeout: 20000 }); await sleep(o.before ?? 350);
-      const b = await el.boundingBox(); c.at(d, b.x + b.width / 2, b.y + b.height / 2); await sleep(120); await el.click(); } };
+      const b = await el.boundingBox(); c.at(d, b.x + b.width / 2, b.y + b.height / 2); await sleep(120); await d.alone(() => el.click({ timeout: 8000 })); } };
   const loops = targets.map(async ([d, name]) => {
     const dir = path.join(OUT, name); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
     const frames = []; let last = '', n = 0;
     while (!stop) {
-      const t = now(), r = await d.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 92 }).catch(() => null); if (!r) { await sleep(50); continue; }
+      const t = now(), r = await d.alone(() => d.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 92 })).catch(() => null); if (!r) { await sleep(50); continue; }
       const h = crypto.createHash('md5').update(r.data).digest('hex');
       if (h !== last) { last = h; fs.writeFileSync(path.join(dir, String(++n).padStart(4, '0') + '.jpg'), Buffer.from(r.data, 'base64')); frames.push([t, n]); } else await sleep(15);
     }
@@ -74,6 +76,7 @@ const open = async (d, nm) => { await toList(d); await d.page.locator('#list .ro
     await Promise.all([x, y].map(d => d.page.waitForSelector('.head'))); k.mark('paired');
   };
   await part('pair', () => film([[A, 'pair-pc'], [B, 'pair-ph']], async k => { await sleep(700); await pairing(A, B, 'أمي', k); }, 1500));
+  if (failures) throw new Error('not paired');
   await onboard(C, 'جدّي', 5, 'dark', 'deep');
   await part('pair-c', async () => { await toList(A); await pairing(A, C, 'جدّي', { tap: (d, s) => (typeof s === 'string' ? d.page.locator(s).first() : s).click({ timeout: 20000 }), mark() {} }); });
 
@@ -90,11 +93,11 @@ const open = async (d, nm) => { await toList(d); await d.page.locator('#list .ro
     return c.toDataURL('image/jpeg', .92).split(',')[1];
   });
   await part('chat', () => film([[A, 'chat-pc'], [B, 'chat-ph']], async k => {
-    await sleep(600); k.mark('type'); await A.page.click('.composer textarea'); await A.page.locator('.composer textarea').pressSequentially('وصلت إلى البيت، خمس دقائق وأكون معكم', { delay: 70 });
+    await sleep(600); k.mark('type'); await A.page.focus('.composer textarea'); await A.page.locator('.composer textarea').pressSequentially('وصلت إلى البيت، خمس دقائق وأكون معكم', { delay: 70 });
     await k.tap(A, '.composer .sendbtn'); k.mark('sent'); await B.page.waitForSelector('.msg.in .text >> text=وصلت إلى البيت'); await sleep(900);
     k.mark('react'); await B.ev(() => { const { S, core, ui } = window.__sharik; return S.messages.chat(ui.chat, 1).then(l => core.react(l[0].id, '❤️')); }); await A.page.waitForSelector('.rxs', { timeout: 8000 }); await sleep(1000);
     await B.page.setInputFiles('.composer input[type=file]', { name: 'الغروب.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') }); await A.page.waitForSelector('.msg.in img.photo[src^="blob:"]', { timeout: 15000 }); k.mark('photo'); await sleep(1300);
-    await A.page.click('.composer textarea'); await A.page.locator('.composer textarea').pressSequentially('ما أجمل هذا الغروب! 😍', { delay: 70 }); await k.tap(A, '.composer .sendbtn'); k.mark('sent2'); await B.page.waitForSelector('.msg.in .text >> text=ما أجمل');
+    await A.page.focus('.composer textarea'); await A.page.locator('.composer textarea').pressSequentially('ما أجمل هذا الغروب! 😍', { delay: 70 }); await k.tap(A, '.composer .sendbtn'); k.mark('sent2'); await B.page.waitForSelector('.msg.in .text >> text=ما أجمل');
   }, 1500));
 
   const clip = (d, to, ms) => d.ev(async ([to, ms]) => {
@@ -108,7 +111,7 @@ const open = async (d, nm) => { await toList(d); await d.page.locator('#list .ro
     await film([[B, 'voice-ph']], async k => { await sleep(500); await k.tap(B, '.msg.in .voice .play'); k.mark('play'); await waitFor(() => B.ev(() => { const p = window.__sharik.ui.playing; return p && p.mid === [...document.querySelectorAll('.msg.in .voice')].at(-1).dataset.v; }), 12000); k.mark('third'); await sleep(3000); }, 500);
     await film([[B, 'sheet-ph']], async k => {
       await sleep(500); const r = await B.page.locator('.composer .sendbtn').boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2; k.at(B, x, y); k.mark('hold');
-      await B.page.mouse.move(x, y); await B.page.mouse.down(); await B.page.waitForSelector('#recsheet'); await B.page.mouse.up(); k.mark('sheet'); await sleep(1300); await k.tap(B, '#recdirect'); k.mark('off'); await sleep(1300); await k.tap(B, '#recsheet header button');
+      await B.alone(async () => { await B.page.mouse.move(x, y); await B.page.mouse.down(); await sleep(560); }); await B.page.waitForSelector('#recsheet'); await B.alone(() => B.page.mouse.up()); k.mark('sheet'); await sleep(1300); await k.tap(B, '#recdirect'); k.mark('off'); await sleep(1300); await k.tap(B, '#recsheet header button');
       await k.tap(B, '.composer .sendbtn'); await B.page.waitForSelector('#recend'); k.mark('rec'); await sleep(2600); await k.tap(B, '#recend'); await B.page.waitForSelector('.vdraft'); k.mark('draft'); await sleep(900); await k.tap(B, '.vdraft .vsend'); k.mark('sent');
     }, 1500);
     await B.ev(() => localStorage.setItem('sharik.dev.voiceDirect', 'on'));
@@ -159,8 +162,9 @@ const open = async (d, nm) => { await toList(d); await d.page.locator('#list .ro
     await toList(A); await A.page.click('#playalone'); await A.page.waitForSelector('#ailevel'); await A.page.locator('#ailevel button', { hasText: 'محترف' }).click(); await A.page.click('#gpick-pool .gmain'); await waitFor(() => A.ev(() => window.__sharik.games.s && window.__sharik.games.s.step === 'playing')); await A.page.waitForSelector('.poolcv'); await sleep(1200);
     await film([[A, 'pool-pc']], async k => {
       const cv = await (await A.page.$('.poolcv')).boundingBox(), z = cv.width / 2920, sx = w => cv.x + (w + 190) * z, sy = w => cv.y + (w + 190) * z, cx = 515, cy = 635;
-      await A.page.mouse.move(sx(cx + 900), sy(cy - 380)); await sleep(300); for (let i = 0; i <= 12; i++) { await A.page.mouse.move(sx(cx + 900), sy(cy - 380 + i * 31.6)); await sleep(60); }
-      await A.page.mouse.move(sx(cx + 600), sy(cy)); await A.page.mouse.click(sx(cx + 600), sy(cy)); await sleep(200); await A.page.mouse.move(sx(cx - 300), sy(cy)); await A.page.mouse.down(); k.mark('pull'); await A.page.mouse.move(sx(cx - 300) - 170, sy(cy), { steps: 14 }); await sleep(300); await A.page.mouse.up(); k.mark('shot'); await sleep(6000);
+      const M = (k, ...a) => A.alone(() => A.page.mouse[k](...a));
+      await M('move', sx(cx + 900), sy(cy - 380)); await sleep(300); for (let i = 0; i <= 12; i++) { await M('move', sx(cx + 900), sy(cy - 380 + i * 31.6)); await sleep(60); }
+      await M('move', sx(cx + 600), sy(cy)); await M('click', sx(cx + 600), sy(cy)); await sleep(200); await M('move', sx(cx - 300), sy(cy)); await M('down'); k.mark('pull'); for (let i = 1; i <= 14; i++) { await M('move', sx(cx - 300) - 170 * i / 14, sy(cy)); await sleep(40); } await sleep(300); await M('up'); k.mark('shot'); await sleep(6000);
     }, 200);
     await A.page.click('#gameclose'); if (await A.page.waitForSelector('#cfmok', { timeout: 2000 }).catch(() => null)) await A.page.click('#cfmok');
   });

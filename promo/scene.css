@@ -1,0 +1,26 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { width: 1920px; height: 1080px; overflow: hidden; background: #040d24; color: #fff; font-family: "Noto Kufi Arabic", "Noto Sans Arabic", "Noto Sans", sans-serif; }
+#bg, #stage, .scene { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+.scene { visibility: hidden; }
+.abs { position: absolute; }
+h1 { font-weight: 700; font-size: 74px; line-height: 1.45; letter-spacing: 0; }
+.center { left: 0; right: 0; text-align: center; }
+.ar { font-size: 34px; font-weight: 400; color: #cfe3ff; line-height: 1.7; }
+.en { font-family: "Noto Sans", sans-serif; direction: ltr; font-size: 27px; color: #fbbf24; line-height: 1.5; font-weight: 500; }
+.side { right: 110px; width: 700px; text-align: right; } .side .en { text-align: right; }
+.rule { height: 6px; width: 120px; border-radius: 3px; background: linear-gradient(90deg, #fbbf24, #38bdf8); margin: 18px 0 22px; transform-origin: right; }
+.center .rule { margin-inline: auto; transform-origin: center; }
+.pt { display: flex; align-items: center; gap: 22px; margin-top: 24px; font-size: 34px; font-weight: 500; }
+.pt i { flex: none; width: 58px; height: 58px; border-radius: 18px; display: grid; place-items: center; background: linear-gradient(135deg, #1d6fd8, #0ea5e9); box-shadow: 0 8px 24px #0ea5e955; } .pt svg { width: 30px; height: 30px; fill: #fff; }
+.chips { display: flex; gap: 20px; justify-content: center; margin-top: 18px; direction: ltr; } .chip { font-family: "Noto Sans", "Noto Kufi Arabic", sans-serif; padding: 10px 34px; border-radius: 99px; border: 2px solid #38bdf888; background: #0b2a63cc; font-size: 28px; font-weight: 600; }
+.dev { position: absolute; transform-origin: center; will-change: transform; }
+.pc .scr { border-radius: 10px; } .ph .scr { border-radius: 36px; }
+.pc .case { padding: 16px; border-radius: 24px; background: linear-gradient(160deg, #39465f, #0e1626 30%, #070c17); box-shadow: 0 40px 90px #000a, 0 0 0 2px #5b6c8c66 inset, 0 0 120px #1d6fd840; }
+.ph .case { padding: 13px; border-radius: 48px; background: linear-gradient(160deg, #55637e, #121b2d 30%, #090e1a); box-shadow: 0 36px 80px #000c, 0 0 0 2px #7d8fb166 inset, 0 0 90px #38bdf840; }
+.stand { width: 23%; height: 62px; margin: -2px auto 0; background: linear-gradient(#0a101d, #28344c); clip-path: polygon(12% 0, 88% 0, 100% 100%, 0 100%); } .foot { width: 36%; height: 12px; margin: 0 auto; border-radius: 8px; background: linear-gradient(90deg, #1a2438, #4a5a78, #1a2438); }
+.scr { position: relative; overflow: hidden; background: #061330; direction: ltr; } .scr img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.tap { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%; border: 4px solid #fbbf24; background: #fbbf2444; } .cur { position: absolute; width: 30px; height: 40px; filter: drop-shadow(0 3px 5px #000a); } .cur svg { width: 100%; height: 100%; }
+.logo { width: 470px; height: 470px; border-radius: 96px; box-shadow: 0 40px 120px #0ea5e966; }
+.card { width: 700px; padding: 46px 52px; border-radius: 40px; background: linear-gradient(150deg, #10295af0, #0b1f47f0); border: 2px solid #38bdf844; box-shadow: 0 30px 80px #0008; text-align: center; } .card.gold { border-color: #fbbf2477; } .card h2 { font-size: 50px; line-height: 1.6; } .card p { font-size: 31px; line-height: 1.75; color: #cfe3ff; } .card .en { font-size: 24px; margin-top: 8px; }
+.card svg { width: 130px; height: 130px; fill: #38bdf8; margin-bottom: 14px; } .card.gold svg { fill: #fbbf24; }
+.url { font-family: "Noto Sans", sans-serif; direction: ltr; display: inline-block; font-size: 42px; font-weight: 700; padding: 18px 56px; border-radius: 99px; background: linear-gradient(90deg, #fbbf24, #ffd76a); color: #3b2600; box-shadow: 0 16px 50px #fbbf2455; }

@@ -10,7 +10,7 @@ const ring = r => r && typeof r === 'object' ? { name: str(r.name, 60), avatar: 
 for (const ch of Object.keys(listeners)) ipcRenderer.on(ch, (_e, ...args) => listeners[ch].forEach(f => { try { f(...args); } catch (e) { console.error(e); } }));
 
 contextBridge.exposeInMainWorld('sharikNative', {
-  platform: 'desktop',
+  platform: process.env.SHARIK_AS_PHONE ? 'phone' : 'desktop',      // filming only (this branch): the phone is announced as one
   info: () => ipcRenderer.invoke('app:info'),
   net: {
     listen: port => ipcRenderer.invoke('net:listen', port),

@@ -1,0 +1,3 @@
+{ "fps": 30, "bar": 2.4,
+  "scenes": [["intro",2],["hero",3],["pair",4],["chat",4],["voice",4],["call",3],["group",3],["games",4],["anywhere",3],["privacy",3],["looks",2],["outro",4]],
+  "sfx": [["chat",3.8,"msg-drop"],["chat",6.4,"msg-ding"],["chat",8.8,"msg-drop"],["pair",3.2,"msg-chime"],["pair",8.2,"msg-ding"],["call",0.9,"ring-marimba"],["group",6.2,"msg-drop"],["privacy",5.0,"msg-chime"]] }
