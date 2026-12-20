@@ -52,11 +52,13 @@ const NAME = 'vnext';
     const stopped = () => waitFor(async () => !(await playing()), 15000);
     const btn = id => `#msgs .voice[data-v="${id}"] .play`;
     const icon = id => ev(A, id => { const p = document.querySelector(`#msgs .voice[data-v="${id}"] .play path`); return p && p.getAttribute('d'); }, id);
+    // a tone of a known length, written out: a recorder gives next to nothing on a machine without a sound card
     const clip = (d, to, ms) => ev(d, async ([to, ms]) => {
-      const ctx = new AudioContext(), o = ctx.createOscillator(), out = ctx.createMediaStreamDestination(); o.connect(out); o.start();
-      const r = new MediaRecorder(out.stream), parts = []; r.ondataavailable = e => parts.push(e.data); r.start();
-      await new Promise(x => setTimeout(x, ms)); await new Promise(x => { r.onstop = x; r.stop(); }); ctx.close();
-      return (await window.__sharik.core.sendFile(to, new Blob(parts, { type: 'audio/webm' }), 'voice', 'v.webm', { dur: Math.round(ms / 1000) })).id;
+      const n = 8 * ms, v = new DataView(new ArrayBuffer(44 + n)), str = (at, x) => [...x].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+      str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); str(36, 'data'); v.setUint32(40, n, true);
+      for (let i = 0; i < n; i++) v.setUint8(44 + i, 128 + Math.round(20 * Math.sin(i / 3)));
+      return (await window.__sharik.core.sendFile(to, new Blob([v.buffer], { type: 'audio/webm' }), 'voice', 'v.webm', { dur: Math.round(ms / 1000) })).id;
     }, [to, ms]);
     const arrived = id => waitFor(() => ev(A, id => !!document.querySelector(`#msgs .voice[data-v="${id}"]`), id), 20000);
     const ids = [];
@@ -66,8 +68,9 @@ const NAME = 'vnext';
     }
 
     // ---- on from the start
-    await A.page.click(btn(ids[0]));
+    const t0 = Date.now(); await A.page.click(btn(ids[0]));
     check('one after the other, over a text, mine too, to the last', await waitFor(async () => await heard() === '1,2,3,4', 25000), await heard());
+    check('each in its own time', Date.now() - t0 > 4000, String(Date.now() - t0));
     check('then silence', await stopped() && await heard() === '1,2,3,4');
     await reset(); await A.page.click(btn(ids[1])); await sleep(500); await A.page.click(btn(ids[1])); await sleep(2500);
     check('paused by hand: nothing goes on', await heard() === '2' && !(await playing()), await heard());
