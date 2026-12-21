@@ -43,7 +43,7 @@ const player = (page, name) => page.evaluate(name => {
 const fakeEar = page => page.evaluate(() => {
   window.__earLog = [];
   window.__earApi = window.__sharik.earTest({ ear: { watch: async on => { window.__earLog.push(['watch', on]); return true; }, play: async (src, at) => { window.__earLog.push(['play', String(src).slice(0, 12), at]); return true; },
-    stop: async () => { window.__earLog.push(['stop']); return 2.25; }, on: fn => { window.__earFire = fn; } } });
+    stop: async () => { window.__earLog.push(['stop']); return 1.0; }, on: fn => { window.__earFire = fn; } } });
 });
 (async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sharik-media-'));
@@ -183,13 +183,13 @@ const fakeEar = page => page.evaluate(() => {
       const s = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'song.wav').querySelector('audio');
       s.currentTime = 0; await s.play().catch(() => {}); await new Promise(r => setTimeout(r, 300));       // still near: handed over at once
       const handed = L.some(x => x[0] === 'play');
-      window.__earFire('ear', { ev: 'ear', near: false }); window.__earFire('earpaused', { ev: 'earpaused', t: 2.0 });
+      window.__earFire('ear', { ev: 'ear', near: false }); window.__earFire('earpaused', { ev: 'earpaused', t: 0.8 });
       await s.play().catch(() => {}); await new Promise(r => setTimeout(r, 400));                          // a tap on Play: back to the speaker
       const r = { handed, stopped: L.some(x => x[0] === 'stop'), playing: !s.paused, t: s.currentTime };
       s.pause(); return r;
     });
     check('…playing again while at the ear: handed over at once', back.handed, JSON.stringify(back));
-    check('…away, then Play: back on the speaker from where the phone was', back.stopped && back.playing && back.t >= 2.2, JSON.stringify(back));
+    check('…away, then Play: back on the speaker from where the phone was', back.stopped && back.playing && back.t >= 0.95, JSON.stringify(back));
     const mineEar = await P.evaluate(async () => {
       const L = window.__earLog; L.length = 0;
       const s = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'song.wav')?.querySelector('audio');

@@ -1167,7 +1167,7 @@ function mediaBox(m, mine) {
   if (box0) return box0;
   const f = m.file, kind = mediaKind(m);
   const el = h(kind, { class: 'mplay', preload: 'metadata', ...(kind === 'video' ? { playsinline: '', poster: BLANK } : { controls: '' }) });
-  if (kind === 'audio') ear.hook(el);
+  if (kind === 'audio') ear.hook(el, mine && !f.path ? () => core.outFiles.get(m.id) : null);
   const acts = h('div', { class: 'macts' });
   const outside = () => h('button', { class: 'btn fopen', onclick: () => openReceived(f) }, icon('play'), t('openOutside'));
   if (f.path) acts.append(outside(), h('button', { class: 'btn', title: t('showFolder'), onclick: () => native.files.show(f.path) }, icon('folder'), t('showFolder')));
@@ -1296,7 +1296,7 @@ function dropMedia() { if (!ui.media) return; for (const b of ui.media.values())
  *  the chat opened again, the chat of a game) neither stops it nor leaves it playing without a button. */
 function voiceSound(m) {
   let a = ui.sounds.get(m.id);
-  if (!a) { a = new Audio(); ear.hook(a); a.mid = m.id; a.chat = m.chat; a.addEventListener('ended', () => voiceAfter(a)); a.addEventListener('error', () => voiceAfter(a)); ui.sounds.set(m.id, a); }
+  if (!a) { a = new Audio(); ear.hook(a, () => S.blobs.get(m.id)); a.mid = m.id; a.chat = m.chat; a.addEventListener('ended', () => voiceAfter(a)); a.addEventListener('error', () => voiceAfter(a)); ui.sounds.set(m.id, a); }
   return a;
 }
 /** auto: after the one before it. */

@@ -26,8 +26,10 @@ export function initEar({ native, inCall }) {
     const u = el.currentSrc || el.src || '';
     if (!u) return null;
     try { const p = new URL(u, location.href); if (p.origin === location.origin && /^\/__media\/[0-9a-f]{24}$/.test(p.pathname)) return p.pathname; } catch (e) { return null; }
-    if (!u.startsWith('blob:')) return null;
-    const b = await fetch(u).then(r => r.blob()).catch(() => null);
+    // a sound kept in the app (a voice message, or one this device sent): its bytes, from where the app keeps them (the
+    // page's rules allow no fetch of a blob: address)
+    if (!u.startsWith('blob:') || !el.earBlob) return null;
+    const b = await Promise.resolve().then(el.earBlob).catch(() => null);
     if (!b || b.size > MAX) return null;
     const buf = new Uint8Array(await b.arrayBuffer());
     let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
@@ -71,8 +73,10 @@ export function initEar({ native, inCall }) {
   });
 
   /** A sound of the chats: watched while it plays. */
-  api.hook = el => {
-    if (!el || el.earHooked) return;
+  api.hook = (el, blob) => {
+    if (!el) return;
+    if (blob) el.earBlob = blob;
+    if (el.earHooked) return;
     el.earHooked = true;
     el.addEventListener('play', () => {
       if (st.taking) return;
