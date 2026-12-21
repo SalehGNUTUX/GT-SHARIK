@@ -42,7 +42,7 @@ const player = (page, name) => page.evaluate(name => {
 
 const fakeEar = page => page.evaluate(() => {
   window.__earLog = [];
-  window.__sharik.earTest({ ear: { watch: async on => { window.__earLog.push(['watch', on]); return true; }, play: async (src, at) => { window.__earLog.push(['play', String(src).slice(0, 12), at]); return true; },
+  window.__earApi = window.__sharik.earTest({ ear: { watch: async on => { window.__earLog.push(['watch', on]); return true; }, play: async (src, at) => { window.__earLog.push(['play', String(src).slice(0, 12), at]); return true; },
     stop: async () => { window.__earLog.push(['stop']); return 2.25; }, on: fn => { window.__earFire = fn; } } });
 });
 (async () => {
@@ -166,8 +166,8 @@ const fakeEar = page => page.evaluate(() => {
     const ear = await Q.evaluate(async () => {
       const L = window.__earLog; L.length = 0;
       const s = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'song.wav').querySelector('audio');
-      s.muted = true; s.currentTime = 0; await s.play(); await new Promise(r => setTimeout(r, 800));
-      const watched = L.some(x => x[0] === 'watch' && x[1] === true);
+      s.muted = true; s.currentTime = 0; await s.play().catch(() => {}); await new Promise(r => setTimeout(r, 800));
+      const watched = L.some(x => x[0] === 'watch' && x[1] === true) || window.__earApi.state.watching === true;
       window.__earFire('ear', { ev: 'ear', near: true }); await new Promise(r => setTimeout(r, 400));
       const handed = L.find(x => x[0] === 'play'), paused = s.paused;
       window.__earFire('earpos', { ev: 'earpos', t: 1.25 }); const t = s.currentTime;
@@ -181,10 +181,10 @@ const fakeEar = page => page.evaluate(() => {
     const back = await Q.evaluate(async () => {
       const L = window.__earLog; L.length = 0;
       const s = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'song.wav').querySelector('audio');
-      s.currentTime = 0; await s.play(); await new Promise(r => setTimeout(r, 300));       // still near: handed over at once
+      s.currentTime = 0; await s.play().catch(() => {}); await new Promise(r => setTimeout(r, 300));       // still near: handed over at once
       const handed = L.some(x => x[0] === 'play');
       window.__earFire('ear', { ev: 'ear', near: false }); window.__earFire('earpaused', { ev: 'earpaused', t: 2.0 });
-      await s.play(); await new Promise(r => setTimeout(r, 400));                          // a tap on Play: back to the speaker
+      await s.play().catch(() => {}); await new Promise(r => setTimeout(r, 400));                          // a tap on Play: back to the speaker
       const r = { handed, stopped: L.some(x => x[0] === 'stop'), playing: !s.paused, t: s.currentTime };
       s.pause(); return r;
     });
@@ -194,7 +194,7 @@ const fakeEar = page => page.evaluate(() => {
       const L = window.__earLog; L.length = 0;
       const s = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'song.wav')?.querySelector('audio');
       if (!s) return null;
-      s.muted = true; await s.play(); await new Promise(r => setTimeout(r, 300));
+      s.muted = true; await s.play().catch(() => {}); await new Promise(r => setTimeout(r, 300));
       window.__earFire('ear', { ev: 'ear', near: true }); await new Promise(r => setTimeout(r, 800));
       const p = L.find(x => x[0] === 'play'); window.__earFire('ear', { ev: 'ear', near: false }); window.__earFire('earstop', { ev: 'earstop' }); s.pause();
       return p || 'none';

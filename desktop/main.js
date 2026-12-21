@@ -484,10 +484,10 @@ app.whenReady().then(() => {
   // camera, microphone and notifications for our page only; nothing else
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((wc, perm, cb, details) => {
-    const ok = (details.requestingUrl || '').startsWith('app://sharik/') && ['media', 'notifications', 'clipboard-sanitized-write'].includes(perm);
+    const ok = (details.requestingUrl || '').startsWith('app://sharik/') && ['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen'].includes(perm);
     cb(ok);
   });
-  ses.setPermissionCheckHandler((wc, perm, origin) => origin === 'app://sharik' && ['media', 'notifications', 'clipboard-sanitized-write'].includes(perm));
+  ses.setPermissionCheckHandler((wc, perm, origin) => origin === 'app://sharik' && ['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen'].includes(perm));
   // block every request that is not our own files (no internet at all from the interface)
   ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(app:|data:|blob:|devtools:)/.test(d.url) }));
 

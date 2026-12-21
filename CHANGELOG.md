@@ -1,5 +1,21 @@
 # سجل التغييرات / Changelog
 
+## 2026-12-21 — 2.4.1: مشغّل فيديو أوضح، وسماعة الأذن للرسائل الصوتية
+
+- **الفيديو في المحادثة:**
+  - تظهر صورة من المقطع قبل تشغيله، بدل الصورة الرمادية.
+  - أزرار خاصة بالبرنامج، واحدة على الحاسوب والهاتف: تشغيل وإيقاف، والوقت، والتقديم.
+  - زر الصوت يُظهر شريطاً لمستوى الصوت، وتحته زر الكتم.
+  - زر «تكبير» يملأ الشاشة، ويمكن تدوير الهاتف. والرجوع أو زر «تصغير» يعيدك.
+- **العنوان الطويل** لملف الفيديو أو الصوت أو أي ملف يتحرك ببطء ليظهر كاملاً. ويبقى ثابتاً لمن طلب في نظامه تقليل الحركة.
+- **سماعة الأذن (الهاتف):** عند رفع الهاتف إلى الأذن أثناء رسالة صوتية أو ملف صوتي، ينتقل الصوت إلى سماعة الأذن وتنطفئ الشاشة، ويعيد ثانية ونصفاً كي لا تفوتك كلمات.
+  - إبعاده عن الأذن يوقفه مؤقتاً، وإعادته تكمل التشغيل وحدها.
+  - الضغط على «تشغيل» يعيده إلى المكبّر من حيث وصل.
+  - الرسالة الصوتية التالية تتوالى عند الأذن أيضاً.
+  - لا يحدث ذلك مع سماعة رأس أو بلوتوث، ولا أثناء مكالمة، ولا على جهاز بلا سماعة أذن أو بلا حساس قرب.
+
+**English:** Videos show a picture of themselves before they play, and have the app's own buttons: play, time, position, a sound level that slides up from its button with mute below it, and Enlarge to the whole screen (the phone may turn). Long file names move slowly to show the whole name (still for those who ask their system for less motion). On a phone, raising it to the ear during a voice message or a sound file moves the sound to the earpiece and turns the screen off; away from the ear it pauses, back to the ear it goes on; Play takes it back to the speaker. Not with a headset, during a call, or without an earpiece or proximity sensor.
+
 ## 2026-12-21 — 2.4.0: المكالمة الجماعية كما ينبغي، ومشاهدة الألعاب وحجز الدور، وصورة المجموعة، ومشغّل للفيديو والصوت
 
 - **المكالمة الجماعية:**
