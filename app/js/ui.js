@@ -1167,7 +1167,7 @@ function mediaBox(m, mine) {
   if (box0) return box0;
   const f = m.file, kind = mediaKind(m);
   const el = h(kind, { class: 'mplay', preload: 'metadata', ...(kind === 'video' ? { playsinline: '', poster: BLANK } : { controls: '' }) });
-  if (kind === 'audio') ear.hook(el, mine && !f.path ? () => core.outFiles.get(m.id) : null);
+  if (kind === 'audio') ear.hook(el);
   const acts = h('div', { class: 'macts' });
   const outside = () => h('button', { class: 'btn fopen', onclick: () => openReceived(f) }, icon('play'), t('openOutside'));
   if (f.path) acts.append(outside(), h('button', { class: 'btn', title: t('showFolder'), onclick: () => native.files.show(f.path) }, icon('folder'), t('showFolder')));
@@ -1186,7 +1186,7 @@ function mediaBox(m, mine) {
     if (f.path && native.files && native.files.media) { const r = await native.files.media(f.path).catch(() => null); if (r && /^\/__media\/[0-9a-f]{24}$/.test(r.url)) src = r.url; }
     else if (mine) {
       const b = core.outFiles.get(m.id);
-      if (b) { src = ui.urls.get(m.id) || URL.createObjectURL(b); ui.urls.set(m.id, src); }
+      if (b) { src = ui.urls.get(m.id) || URL.createObjectURL(b); ui.urls.set(m.id, src); if (kind === 'audio') ear.hook(el, () => b); }   // kept: the list of files being sent forgets it
     }
     if (src) { el.src = src; if (kind === 'video') posterFor(el, m.id, src); } else cannot();
   })();
