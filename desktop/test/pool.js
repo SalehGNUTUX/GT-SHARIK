@@ -158,7 +158,7 @@ async function shoot(p, frac = 0.55) {
     const st = (await G(A.page)).st;
     // a game can end early (the 8 potted too soon is a real loss): then it must say why
     check('shots played against the computer', shots >= 6 || (st.over && !!st.why), `shots ${shots}, mine ${myShots}, over ${st.over} ${st.why || ''} ${JSON.stringify(st.last && { p: st.last.p, pocketed: st.last.pocketed, foul: st.last.foul })}`);
-    check('no "null" text', !(await A.page.textContent('#game')).includes('null'));
+    { const tx = await A.page.textContent('#game'), at = tx.indexOf('null'); check('no "null" text', at < 0, at < 0 ? '' : JSON.stringify(tx.slice(Math.max(0, at - 120), at + 40)) + ' ' + (await A.page.evaluate(() => { const w = document.createTreeWalker(document.querySelector('#game'), NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.nodeValue.includes('null')) return n.parentElement.outerHTML.slice(0, 300); return ''; }))); }
     // phone size
     const cdp = await A.page.context().newCDPSession(A.page);
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 820, deviceScaleFactor: 2, mobile: true });
