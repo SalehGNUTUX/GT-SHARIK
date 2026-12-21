@@ -81,6 +81,29 @@ async function onboard(d, nm) {
     check('and the new one twice the same', await ev(A, () => window.__sharik.lock.check('سرّي-2468')) === 'ok');
     await A.page.fill('#lockagain', 'جديدة-1357'); await A.page.click('#locksave'); await waitFor(async () => !(await A.page.$('#locknew')));
     check('changed: the new one works, the old one does not', await ev(A, async () => [await window.__sharik.lock.check('سرّي-2468'), await window.__sharik.lock.check('جديدة-1357')].join()) === 'wrong,ok');
+    // what the lock guards (2.4.0): opening the app, the settings, deleting — each on its own
+    await waitFor(() => A.page.isVisible('#lockdels'), 5000);
+    check('three switches: opening and the settings on, deleting off at first', await A.page.isChecked('#lockopen') && await A.page.isChecked('#locksettings') && !(await A.page.isChecked('#lockdels')));
+    await A.page.screenshot({ path: path.join(OUT, 'lock-guards.png') });
+    await A.page.click('#lockdels'); await A.page.click('#locksettings');
+    check('switched: kept', await waitFor(() => ev(A, () => { const r = window.__sharik.lock.rec; return r.dels === true && r.settings === false; })));
+    await ev(A, () => window.__sharikBack()); await ev(A, () => window.__sharikBack()); await sleep(300);
+    await A.page.click('.bar .chip:last-of-type');
+    check('the settings no longer ask', await waitFor(async () => !!(await A.page.$('[data-sec=privacy]')), 4000) && !(await A.page.$('#lock')));
+    await ev(A, () => window.__sharikBack()); await sleep(300);
+    let gd = ev(A, () => window.__sharik.ask('?', { guard: true }));
+    await A.page.click('#cfmok');
+    check('deleting: the lock asks after the yes', await waitFor(() => A.page.isVisible('#lock[data-kind=gate]'), 4000));
+    await A.page.click('#lockcancel');
+    check('…given up: nothing deleted', (await gd) === false);
+    gd = ev(A, () => window.__sharik.ask('?', { guard: true }));
+    await A.page.click('#cfmok'); await A.page.waitForSelector('#lock[data-kind=gate]'); await open('جديدة-1357');
+    check('…shown: deleted', (await gd) === true);
+    await ev(A, () => window.__sharik.lock.option('open', false)); await ev(A, () => window.__sharik.lockNow()); await sleep(300);
+    check('opening not guarded: "lock now" does nothing', !(await L()).locked && !(await A.page.$('#lock')));
+    await ev(A, async () => { const l = window.__sharik.lock; await l.option('open', true); await l.option('settings', true); await l.option('dels', false); });
+    await A.page.click('.bar .chip:last-of-type'); await open('جديدة-1357'); await waitFor(async () => !!(await A.page.$('[data-sec=privacy]')));
+    await A.page.click('[data-sec=privacy]'); await A.page.waitForSelector('#lockset');
     // a fingerprint (the phone's part imitated)
     await ev(A, async () => { const n = window.__sharik.native; window.__bio = 'cancel'; window.__asked = 0; n.bio = { state: async () => 'ok', enable: async () => 'ok', ask: async () => { window.__asked++; return window.__bio; }, forget() { window.__forgot = true; } }; });
     await A.page.click('#lockchange'); await A.page.click('#lockback'); await A.page.waitForSelector('#lockbioon');

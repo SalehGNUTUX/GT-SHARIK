@@ -102,7 +102,7 @@ async function boot() {
   gcalls = new GroupCalls(core);
   games = new Games(core);
   gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall, holdMic: btn => holdMic(btn, () => true), recorded, dropRecording, draftBox, quiet: () => quiet(), mayPlayNext: () => mayPlayNext() });
-  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams };
+  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams, ask };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
   wire();
@@ -325,7 +325,7 @@ function topBar() {
     h('img', { class: 'logo', src: 'mark.png', alt: '' }),
     h('div', { class: 'title' }, t('brand'), h('small', { text: 'GT-SHARIK' })),
     h('div', { class: 'grow' }),
-    lock.on ? h('button', { class: 'chip', id: 'locknow', title: t('lockNow'), 'aria-label': t('lockNow'), onclick: () => lockNow() }, icon('lock')) : null,
+    lock.opens ? h('button', { class: 'chip', id: 'locknow', title: t('lockNow'), 'aria-label': t('lockNow'), onclick: () => lockNow() }, icon('lock')) : null,
     h('button', { class: 'chip', title: t('tipLang'), onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); } }, icon('translate'), h('span', { class: 'txt', text: t('lang') })),
     h('button', { class: 'chip', title: t('tipTheme'), onclick: () => { setTheme(dark ? 'light' : 'dark'); render(); } }, icon(dark ? 'sun' : 'moon'), h('span', { class: 'txt', text: dark ? t('themeLight') : t('themeDark') })),
     h('button', { class: 'chip', title: t('tipSettings'), onclick: () => settingsDialog() }, icon('gear')));
@@ -419,10 +419,19 @@ function tour(at = 0, fromSettings = false) {
       const rest = native.background ? SECTION_BODY.background()[0] : null;
       return [h('p', { text: t(phone ? 'tourPermsPhone' : 'tourPermsPc') }), media, ...[rest].flat(3).filter(Boolean)];
     } },
-    { k: 'add', title: t('tourAddT'), body: () => [h('p', { text: te('tourAdd') }),
-      h('ol', { class: 'tourlist' }, ['tourAdd1', 'tourAdd2', 'tourAdd3'].map(x => h('li', { text: t(x) }))),
-      h('p', { class: 'hint' }, icon('shield'), t('tourAddSafe')),
-      h('button', { class: 'btn primary wide', id: 'touradd', type: 'button', onclick: () => { localStorage.setItem(TOUR, 'done'); closeDialog(); addDialog(); } }, icon('personAdd'), t('tourAddNow'))] },
+    // three ways, each under its own heading (2.4.0): someone near (the home network or Bluetooth), someone far (by key,
+    // the GLOBAL edition), and this same account on another device of yours
+    { k: 'add', title: t('tourAddT'), body: () => {
+      const go = (id, ic, label, fn) => h('button', { class: 'btn wide', id, type: 'button', onclick: () => { localStorage.setItem(TOUR, 'done'); closeDialog(); fn(); } }, icon(ic), label);
+      const way = (id, ic, title, text, items, btn) => h('section', { class: 'tourway', id }, h('h3', {}, icon(ic), h('span', { text: title })), h('p', { text }),
+        items ? h('ol', { class: 'tourlist' }, items.map(x => h('li', { text: t(x) }))) : null, btn);
+      return [h('p', { class: 'muted', text: t('tourWays') }),
+        way('tourwaylocal', 'house', t('tourWayLocalT'), t('tourWayLocal'), ['tourAdd1', 'tourAdd2', 'tourAdd3'], go('touradd', 'personAdd', t('tourAddNow'), addDialog)),
+        way('tourwayfar', 'globe', t('tourWayFarT'), t(global ? 'tourWayFar' : 'tourWayFarLocal'), global ? ['tourNetStep1', 'tourNetStep2', 'tourNetStep3'] : null,
+          global ? go('tourfar', 'globe', t('tourWayFarGo'), () => settingsDialog('remote')) : null),
+        way('tourwaylink', 'link', t('tourWayLinkT'), t('tourWayLink'), ['tourWayLink1', 'tourWayLink2', 'tourWayLink3'], go('tourlink', 'link', t('tourWayLinkGo'), () => settingsDialog('devices'))),
+        h('p', { class: 'hint' }, icon('shield'), t('tourAddSafe'))];
+    } },
     { k: 'lock', title: t('tourLockT'), body: () => [h('p', { text: t('tourLock') }),
       h('button', { class: 'btn wide', id: 'tourlock', type: 'button', onclick: () => { localStorage.setItem(TOUR, 'done'); closeDialog(); settingsDialog('privacy'); } }, icon('lock'), t(lock.on ? 'tourLockChange' : 'tourLockNow'))] },
     { k: 'more', title: t('tourMoreT'), body: () => [h('ul', { class: 'tourlist' }, ['tourMore1', 'tourMore2', 'tourMore3', 'tourMore4'].map(x => h('li', { text: t(x) }))),
@@ -480,7 +489,9 @@ function unlocked(fn, call) {
 /** fn once the person has shown again who they are: the settings are not for whoever finds the app open. */
 function confirmMe(fn) { if (!lock.on) { fn(); return; } ui.gate = fn; drawLock(); }
 function resetEnd() { ui.reset = 0; drawLock(true); }
-function lockCancel() { if (ui.reset) { resetEnd(); return; } ui.lockAsk = null; ui.gate = null; drawLock(); }
+function lockCancel() { if (ui.reset) { resetEnd(); return; } const no = ui.gateNo; ui.lockAsk = null; ui.gate = null; ui.gateNo = null; drawLock(); if (no) no(); }
+/** Deleting (and what cannot be undone, 2.4.0): asks the lock first when the person chose so. True once shown. */
+function guardDel() { if (!lock.dels) return Promise.resolve(true); return new Promise(res => { ui.gateNo = () => res(false); ui.gate = () => res(true); drawLock(); }); }
 /** A password field that can be looked at before it is used. */
 function pwField(id, label, auto = 'new-password') {
   const inp = h('input', { type: 'password', id, maxlength: 200, autocomplete: auto, placeholder: label, 'aria-label': label });
@@ -491,7 +502,7 @@ function pwField(id, label, auto = 'new-password') {
   return { inp, hide: () => { if (inp.type !== 'password') eye.click(); }, box: h('div', { class: 'pwf' }, inp, eye) };
 }
 function lockNow() {
-  if (!lock.on || lock.locked) return;
+  if (!lock.opens || lock.locked) return;
   lock.locked = true; ui.leftAt = 0; ui.lockAsk = null; ui.gate = null; ui.reset = 0; ui.setPass = false;
   // a call made small would be out of reach behind the lock: it takes the screen again, to be heard and ended
   if (ui.callMin) { ui.callMin = false; if (calls.call) calls._state(); else if (gcalls.call) renderGroupCall(gcalls._last); }
@@ -603,7 +614,7 @@ function resetOpen() { if (ui.reset && Math.abs(Date.now() - ui.reset) < 120000)
 /** byHand: the password or the pattern was given, so a phone with a fingerprint may be told of the easier way. */
 function lockOpened(byHand) {
   const fn = lock.locked ? ui.lockAsk : ui.gate, tip = byHand && lock.locked && !fn;
-  lock.locked = false; ui.used = Date.now(); ui.leftAt = 0; ui.lockAsk = null; ui.gate = null;
+  lock.locked = false; ui.used = Date.now(); ui.leftAt = 0; ui.lockAsk = null; ui.gate = null; ui.gateNo = null;
   if (ui.bioListen && native.bio && native.bio.stop) native.bio.stop();
   drawLock();
   if (fn) fn();
@@ -665,10 +676,10 @@ async function bioAsk(forgot) {
 function initLock() {
   const secret = () => { if (native.secret) native.secret(lock.on); };       // the picture of the app among the recent ones
   secret(); ui.lockSecret = secret; ui.used = Date.now();
-  const out = () => { if (ui.reset) resetEnd(); if (!lock.on || lock.locked) return; if (lock.rec.after === 0) lockNow(); else if (!ui.leftAt) ui.leftAt = Date.now(); };
+  const out = () => { if (ui.reset) resetEnd(); if (!lock.opens || lock.locked) return; if (lock.rec.after === 0) lockNow(); else if (!ui.leftAt) ui.leftAt = Date.now(); };
   const due = () => {
     if (ui.reset) resetOpen();
-    if (!lock.on || lock.locked) return;
+    if (!lock.opens || lock.locked) return;
     const now = Date.now(), after = lock.rec.after * 60000;
     if (ui.leftAt && (now - ui.leftAt >= after || now < ui.leftAt)) { lockNow(); return; }
     if (!(calls.call || gcalls.call) && now - ui.used >= Math.max(after, 5 * 60000)) lockNow();
@@ -678,7 +689,7 @@ function initLock() {
   // a computer's window: put away to the taskbar (said by the shell), or another window in front of it (from a minute on)
   if (native.onAway) native.onAway(away => away ? out() : back());
   if (native.platform === 'desktop') {
-    window.addEventListener('blur', () => { if (lock.on && !lock.locked && !ui.leftAt) ui.leftAt = Date.now() + (lock.rec.after === 0 ? 60000 : 0); });
+    window.addEventListener('blur', () => { if (lock.opens && !lock.locked && !ui.leftAt) ui.leftAt = Date.now() + (lock.rec.after === 0 ? 60000 : 0); });
     window.addEventListener('focus', back);
   }
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) document.addEventListener(ev, e => {
@@ -750,6 +761,10 @@ function lockSection() {
     });
     if (!lock.on) { box.append(h('button', { class: 'btn primary wide', id: 'lockset-on', onclick: () => draw('set') }, icon('lock'), t('lockOn')), bio); return; }
     box.append(bio, h('div', { class: 'field' }, h('span', { text: t('lockAfter') }), h('div', { class: 'seg', id: 'lockafter' }, LOCK_AFTER.map(n => h('button', { class: 'btn' + (lock.rec.after === n ? ' primary' : ''), type: 'button', 'data-after': String(n), 'aria-pressed': String(lock.rec.after === n), onclick: async () => { await lock.option('after', n); draw(); } }, t('lockAfterN', n))))),
+      h('div', { class: 'field' }, h('span', { text: t('lockGuards') }),
+        ...[['open', 'lockopen', lock.opens], ['settings', 'locksettings', lock.guards], ['dels', 'lockdels', lock.dels]].map(([k, id, on]) =>
+          h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', id, checked: on, onchange: async e => { await lock.option(k, e.target.checked); if (k === 'open') { refreshBar(); draw(); } } }),
+            h('span', {}, h('b', { text: t('lockG_' + k) }), h('small', { text: t('lockG_' + k + 'Hint') }))))),
       h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', id: 'lockcalls', checked: lock.rec.calls, onchange: e => lock.option('calls', e.target.checked) }), h('span', {}, h('b', { text: t('lockCalls') }), h('small', { text: t('lockCallsHint') }))),
       h('div', { class: 'seg' }, h('button', { class: 'btn', id: 'lockchange', onclick: () => draw('change') }, t('lockChange')), h('button', { class: 'btn danger', id: 'lockset-off', onclick: () => draw('off') }, t('lockOff'))));
   };
@@ -1689,7 +1704,7 @@ function msgMenu(e, m) {
   if (m.file && m.file.path) items.push(['folder', t('showFolder'), () => native.files.show(m.file.path)]);
   if (m.from === core.myId && (m.state === 'failed' || (m.state === 'cancelled' && m.file))) items.push(['refresh', t(m.state === 'cancelled' ? 'resend' : 'retry'), () => resend(m)]);
   if (m.state === 'sending' || m.state === 'receiving') items.push(['close', t('cancel'), () => core.cancelTransfer(m.id)]);
-  items.push(['trash', t('delete'), async () => { if (await ask(t('confirmDelete1'), { ok: t('delete'), danger: true })) core.deleteForMe(m.id); }, 'danger']);
+  items.push(['trash', t('delete'), async () => { if (await ask(t('confirmDelete1'), { ok: t('delete'), danger: true , guard: true })) core.deleteForMe(m.id); }, 'danger']);
   // chosen: the message is no longer picked (deleting asks first, and ends it by itself)
   if (ui.sel) for (const it of items) if (it[3] !== 'danger') { const fn = it[2]; it[2] = () => { exitSelect(); fn(); }; }
   popMenu(e ? e.clientX : 0, e ? e.clientY : 0, items, m.chat === ui.chat && core.reactable(m) ? rxRow(m) : null);
@@ -1725,7 +1740,8 @@ function layer(el, onClose) { el.classList.add('layer'); el.__close = onClose ||
 function closeTopLayer() { const all = document.querySelectorAll('.layer'); const top = all[all.length - 1]; if (!top) return false; closeMenu(); top.__close(); return true; }
 
 /** A yes / no question in the app's own design (never the browser's box). */
-function ask(text, { ok = t('ok'), danger = false } = {}) {
+function ask(text, { ok = t('ok'), danger = false, guard = false } = {}) {
+  if (guard) return ask(text, { ok, danger }).then(y => y && guardDel());
   return new Promise(res => {
     closeMenu();
     let lay = null;
@@ -1927,7 +1943,7 @@ function copyMsgs(list) {
 }
 async function deleteMsgs(list) {
   if (!list.length) return;
-  if (!await ask(list.length === 1 ? t('confirmDelete1') : t('confirmDeleteN', list.length), { ok: t('delete'), danger: true })) return;
+  if (!await ask(list.length === 1 ? t('confirmDelete1') : t('confirmDeleteN', list.length), { ok: t('delete'), danger: true , guard: true })) return;
   exitSelect();
   for (const m of list) await core.deleteForMe(m.id);
 }
@@ -2044,7 +2060,7 @@ function viewer(m, src) {
       native.platform === 'phone' && native.share && native.share.outSend ? ['share', t('shareOutApp'), () => shareOut([m])] : null,
       native.platform !== 'phone' && native.share && native.share.image ? ['copy', t('copyImage'), () => copyImage(m)] : null,
       m.file && m.file.path ? ['folder', t('showFolder'), () => native.files.show(m.file.path)] : ['save', t('saveCopy'), () => saveCopy(m)],
-      ['trash', t('delete'), async () => { if (await ask(t('confirmDelete1'), { ok: t('delete'), danger: true })) { close(); core.deleteForMe(m.id); } }, 'danger'],
+      ['trash', t('delete'), async () => { if (await ask(t('confirmDelete1'), { ok: t('delete'), danger: true , guard: true })) { close(); core.deleteForMe(m.id); } }, 'danger'],
     ].filter(Boolean));
   } }, icon('dots'));
   lay = layer(h('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true', 'data-mid': m.id },
@@ -2420,13 +2436,13 @@ function infoDialog(id) {
       h('button', { class: 'btn', onclick: () => { closeDialog(); startCall(id, true); } }, icon('video'), t('videoCall'))),
     pinButton(id), wallButton(id),
     h('div', { class: 'section' },
-      h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true })) { deleted(await core.clearChat(id), 'chatCleared'); closeDialog(); } } }, icon('trash'), t('clearChat'))),
+      h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true , guard: true })) { deleted(await core.clearChat(id), 'chatCleared'); closeDialog(); } } }, icon('trash'), t('clearChat'))),
     h('div', { class: 'section' },
       h('button', { class: 'btn wide danger', id: 'cremove', onclick: async () => {
         const who = c.nick || c.name, busy = () => (calls.call && calls.call.peer === id) || (games.s && games.s.peer === id) || gcalls.call;
         if (busy()) { toast(t('removeBusy'), 5000); return; }
         const shared = core.sharedWith(id).length;
-        if (!await ask(t('confirmRemove', who) + (shared ? '\n\n' + t('removeShared', shared) : ''), { ok: t('removeContact'), danger: true })) return;
+        if (!await ask(t('confirmRemove', who) + (shared ? '\n\n' + t('removeShared', shared) : ''), { ok: t('removeContact'), danger: true , guard: true })) return;
         if (busy()) { toast(t('removeBusy'), 5000); return; }
         deleted(await core.removeContact(id).catch(e => { console.error(e); return false; }), 'contactRemoved', who);
         closeDialog(); closeChat(); render();
@@ -2454,8 +2470,8 @@ function groupInfo(g) {
       if (lim) items.push(['check', t('limitFree'), () => act({ limit: { [id]: '' } })]);
     }
     if (plainTarget) {
-      items.push(['leave', t('removeMember'), async () => { if (await ask(t('confirmRemoveMember', core.displayName(id)), { ok: t('removeMember'), danger: true })) act({ remove: [id] }); }, 'danger']);
-      items.push(['ban', t('banMember'), async () => { if (await ask(t('confirmBan', core.displayName(id)), { ok: t('banMember'), danger: true })) act({ ban: [id] }); }, 'danger']);
+      items.push(['leave', t('removeMember'), async () => { if (await ask(t('confirmRemoveMember', core.displayName(id)), { ok: t('removeMember'), danger: true , guard: true })) act({ remove: [id] }); }, 'danger']);
+      items.push(['ban', t('banMember'), async () => { if (await ask(t('confirmBan', core.displayName(id)), { ok: t('banMember'), danger: true , guard: true })) act({ ban: [id] }); }, 'danger']);
     }
     if (!items.length) return;
     const menu = h('div', { class: 'menu', id: 'menu' }, items.map(([ic, label, fn, cls]) => h('button', { class: cls || '', onclick: ev => { ev.stopPropagation(); closeMenu(); fn(); } }, icon(ic), label)));
@@ -2512,9 +2528,9 @@ function groupInfo(g) {
     boxes.length ? h('div', { class: 'section' }, h('b', { text: t(chan ? 'channelInvite' : 'addMembers') }), h('p', { class: 'hint', text: t('inviteHint') }), boxes) : null,
     bannedBox,
     quietButton(g.id), pinButton(g.id), wallButton(g.id),
-    h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true })) { deleted(await core.clearChat(g.id), 'chatCleared'); closeDialog(); } } }, icon('trash'), t('clearChat'))),
+    h('div', { class: 'section' }, h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true , guard: true })) { deleted(await core.clearChat(g.id), 'chatCleared'); closeDialog(); } } }, icon('trash'), t('clearChat'))),
     owner && !g.closed
-      ? h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'gdelete', onclick: async () => { if (await ask(t('confirmDeleteGroup'), { ok: t('deleteGroup'), danger: true })) { deleted(await core.deleteGroup(g.id), 'groupDeleted'); closeDialog(); closeChat(); render(); } } }, icon('trash'), t('deleteGroup')))
+      ? h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'gdelete', onclick: async () => { if (await ask(t('confirmDeleteGroup'), { ok: t('deleteGroup'), danger: true , guard: true })) { deleted(await core.deleteGroup(g.id), 'groupDeleted'); closeDialog(); closeChat(); render(); } } }, icon('trash'), t('deleteGroup')))
       : h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'gleave', onclick: async () => {
         const gone = g.closed || g.removed, follow = chan && !admin;
         if (await ask(gone ? t('confirmRemoveGroup') : follow ? t('confirmUnfollow', g.name) : t('confirmLeave'), { ok: gone ? t('removeGroup') : follow ? t('unfollow') : t('leaveGroup'), danger: true })) { deleted(await core.leaveGroup(g.id), gone ? 'groupDeleted' : follow ? 'unfollowed' : 'leftGroup'); closeDialog(); closeChat(); render(); }
@@ -2621,7 +2637,7 @@ const SECTIONS = [
 
 /** With the lock on, the password (or fingerprint) is asked at every entry; moving between the sections is not an entry. */
 function settingsDialog(key = null) {
-  if (lock.on && ui.dialog !== 'settings' && !ui.setPass) { confirmMe(() => { ui.setPass = true; openSettings(key); }); return; }
+  if (lock.guards && ui.dialog !== 'settings' && !ui.setPass) { confirmMe(() => { ui.setPass = true; openSettings(key); }); return; }
   openSettings(key);
 }
 function openSettings(key) {
@@ -2653,7 +2669,7 @@ const SECTION_BODY = {
     out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide', id: 'acctmove', onclick: () => settingsDialog('devices') }, icon('link'), t('acctMove')), h('p', { class: 'hint', text: t('acctMoveHint') })));
     if (l.length > 1) out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'acctdel', onclick: async () => {
       if (calls.call || gcalls.call || games.s) { toast(t('acctBusy'), 5000); return; }
-      if (!(await ask(t('acctDelAsk', core.profile.name), { ok: t('acctDel'), danger: true }))) return;
+      if (!(await ask(t('acctDelAsk', core.profile.name), { ok: t('acctDel'), danger: true , guard: true }))) return;
       // a device of a person's account says goodbye to the others first; the account's other devices keep it
       if (core.link.linked && !core.link.central) { await core.link.leave(); return; }
       await core.wipe('account');
@@ -2670,7 +2686,7 @@ const SECTION_BODY = {
       out.push(h('div', { class: 'section', id: 'linklist' }, h('b', { text: t('linkMine', L.devices().length) }), L.devices().map(d => h('div', { class: 'dev', 'data-dev': d.id },
         h('div', { class: 'di' }, icon(d.type === 'phone' ? 'smartphone' : 'computer')),
         h('div', { class: 'mid' }, h('b', { text: d.name || '?' }), h('span', { text: [d.me ? t('linkThisDev') : '', d.central ? t('linkCentral') : '', d.me ? '' : d.online ? t('online') : t('offline')].filter(Boolean).join(' · ') })),
-        L.central && !d.me ? h('button', { class: 'btn danger', 'data-rm': d.id, onclick: async () => { if (await ask(t('linkRemoveAsk', d.name || '?'), { ok: t('linkRemove'), danger: true })) { await L.removeDevice(d.id); settingsDialog('devices'); } } }, icon('close'), t('linkRemove')) : null))));
+        L.central && !d.me ? h('button', { class: 'btn danger', 'data-rm': d.id, onclick: async () => { if (await ask(t('linkRemoveAsk', d.name || '?'), { ok: t('linkRemove'), danger: true , guard: true })) { await L.removeDevice(d.id); settingsDialog('devices'); } } }, icon('close'), t('linkRemove')) : null))));
     }
     const until = L.openUntil();
     if (until) {
@@ -2692,7 +2708,7 @@ const SECTION_BODY = {
       if (!fresh && A.list().length < A.MAX_ACCOUNTS) out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide primary', id: 'linkjoinacct', onclick: () => addAccount(true) }, icon('plus'), t('linkJoinNewAcct')), h('p', { class: 'hint', text: t('linkJoinNewAcctHint') })));
     } else if (!L.central) {
       out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide', id: 'linktake', onclick: () => takeOverDialog() }, icon('shield'), t('linkTake')), h('p', { class: 'hint', text: t('linkTakeHint') })));
-      out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'linkleave', onclick: async () => { if (await ask(t('linkLeaveAsk'), { ok: t('linkLeave'), danger: true })) await L.leave(); } }, icon('leave'), t('linkLeave'))));
+      out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide danger', id: 'linkleave', onclick: async () => { if (await ask(t('linkLeaveAsk'), { ok: t('linkLeave'), danger: true , guard: true })) await L.leave(); } }, icon('leave'), t('linkLeave'))));
     } else if (L.devices().length === 1 && !until) {
       out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide ghost', id: 'linkstop', onclick: async () => { if (!await ask(t('confirmLinkStop'), { ok: t('linkStop'), danger: true })) return; await L.leave(); settingsDialog('devices'); } }, icon('close'), t('linkStop'))));
     }
@@ -2890,7 +2906,7 @@ const SECTION_BODY = {
         const names = core.waitingForKey().map(id => id === core.myId ? t('irMyDevices') : core.displayName(id)), who = names.slice(0, 6).join(t('irComma')) + (names.length > 6 ? '…' : '');
         ibox.append(h('div', { class: 'section notice', id: 'irprev' }, h('b', { text: t('irPrev') }), h('p', { class: 'hint', text: names.length ? t('irPrevText', who) : t('irPrevDone') }),
           names.length ? h('button', { class: 'btn ghost', id: 'irdrop', onclick: async () => {
-            if (!(await ask(t('irDropAsk', who), { ok: t('irDrop'), danger: true }))) return;
+            if (!(await ask(t('irDropAsk', who), { ok: t('irDrop'), danger: true , guard: true }))) return;
             await core.dropOldKey(); drawIr();
           } }, t('irDrop')) : null));
       }

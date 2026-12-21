@@ -16,7 +16,11 @@ async function hash(password, salt, iter) {
 
 export class AppLock {
   constructor() { this.rec = null; this.locked = false; this.busy = null; }
-  async load() { this.rec = (await S.kv.get('lock')) || null; this.locked = !!this.rec; }
+  async load() { this.rec = (await S.kv.get('lock')) || null; this.locked = this.opens; }
+  // what the lock guards (2.4.0), each on its own: opening the app (and after leaving it), the settings, deleting
+  get opens() { return !!this.rec && this.rec.open !== false; }
+  get guards() { return !!this.rec && this.rec.settings !== false; }
+  get dels() { return !!this.rec && this.rec.dels === true; }
   get on() { return !!this.rec; }
   async _save() { await S.kv.set('lock', this.rec); }
 
@@ -28,7 +32,7 @@ export class AppLock {
     this.rec = { after: 1, calls: false, bio: false, ...(this.rec || {}), kind: kind === 'pattern' ? 'pattern' : 'pw', salt: C.b64(salt), hash: C.b64(h), iter: C.PBKDF2_ITER, n: 0, until: 0, at: 0 };
     await this._save();
   }
-  async option(k, v) { if (!this.rec || !(k === 'calls' || k === 'bio' || k === 'tip' ? typeof v === 'boolean' : k === 'after' && AFTER.includes(v))) return; this.rec[k] = v; await this._save(); }
+  async option(k, v) { if (!this.rec || !(k === 'calls' || k === 'bio' || k === 'tip' || k === 'open' || k === 'settings' || k === 'dels' ? typeof v === 'boolean' : k === 'after' && AFTER.includes(v))) return; this.rec[k] = v; await this._save(); }
   async off() { this.rec = null; this.locked = false; await S.kv.del('lock'); }
 
   /** Opened by the fingerprint: the wrong passwords before it no longer count. */

@@ -51,6 +51,8 @@ async function onboard(d, nm) {
     await P.screenshot({ path: path.join(OUT, 'tour-3.png') });
     await P.click('#tourprev'); check('back goes one step back', await step() === 'net'); await next();
     await next(); check('adding a contact, with a button to do it now', await step() === 'add' && !!(await P.$('#touradd')));
+    check('three ways, each with its heading: near, far, this account on another device', !!(await P.$('#tourwaylocal h3')) && !!(await P.$('#tourwayfar h3')) && !!(await P.$('#tourwaylink h3')) && !!(await P.$('#tourlink')));
+    await P.screenshot({ path: require('path').join(process.argv[3], 'tour-ways.png') }).catch(() => {});
     await next(); check('the lock', await step() === 'lock' && !!(await P.$('#tourlock')));
     await next(); check('the last step says where to find the guide again', await step() === 'more' && /الإعدادات/.test(await P.textContent('.tour')));
     await P.click('#tournext2'); await sleep(300);
