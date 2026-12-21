@@ -7,7 +7,7 @@ export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"; export HERE D
 export PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=nonexistent ALSA_CONFIG_PATH=$XDG_RUNTIME_DIR/asound.conf
 printf 'pcm.!default { type null }\nctl.!default { type null }\n' > "$ALSA_CONFIG_PATH"
 # that output swallows a sound at once (1.5 s in 10 ms); with none at all Chromium keeps the time itself, as this test needs
-[ "$T" != vnext ] || : > "$ALSA_CONFIG_PATH"
+case $T in vnext|media) : > "$ALSA_CONFIG_PATH";; esac
 # the wide picture photo.js sends (made here, not kept in the repository)
 [ "$T" != photo ] || python3 - "$OUT/../big.png" <<'PY'
 import struct, sys, zlib

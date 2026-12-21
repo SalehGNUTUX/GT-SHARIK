@@ -90,6 +90,15 @@ input, textarea { font: inherit; color: inherit; }
 .av.group img { border-radius: 30%; }
 .gav { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 30%; background: linear-gradient(135deg, var(--accent2), #0b3b7a); color: #fff; }
 .gav .ic { width: 50%; height: 50%; }
+.av.group { position: relative; }
+.av .gmark { position: absolute; inset-inline-end: -3px; bottom: -3px; width: 44%; height: 44%; min-width: 14px; min-height: 14px; border-radius: 50%; display: grid; place-items: center; background: var(--accent2, #1d6fd8); color: #fff; border: 2px solid var(--panel, #0b1f47); box-sizing: border-box; }
+.av .gmark .ic { width: 58%; height: 58%; }
+.gpicrow { display: flex; align-items: center; gap: .8rem; margin: .4rem 0; }
+.gpicgrid { display: flex; flex-wrap: wrap; gap: .45rem; }
+.gpicth { border: 2px solid transparent; background: none; border-radius: 30%; padding: 3px; cursor: pointer; display: grid; place-items: center; }
+.gpicth.on { border-color: var(--accent); }
+.gpicth.up, .gpicth.none { width: 52px; height: 52px; background: var(--panel2); color: var(--text); }
+.gpicth .ic { width: 20px; height: 20px; }
 
 /* ---------------------------------------------------------------- chat */
 .main { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--chatbg); }
@@ -1290,3 +1299,13 @@ html[dir=rtl] .composer textarea:placeholder-shown { direction: rtl; }
 .qrview .qrframe { position: absolute; inset: 14%; border: 3px solid rgba(255,255,255,.9); border-radius: 12px; box-shadow: 0 0 0 999px rgba(0,0,0,.35); pointer-events: none; }
 .qrask { font-size: 2.6em; color: var(--accent, #1e88e5); margin: 4px 0; }
 .keyshare { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; margin: .4rem 0; }
+
+/* a group call going on (2.4.0): the bar of the group's chat, and those asking to join on the call screen */
+.gcbar { flex-basis: 100%; display: flex; align-items: center; gap: .5rem; margin-top: .35rem; padding: .35rem .6rem; border-radius: 12px; background: rgba(34,197,94,.14); border: 1px solid rgba(34,197,94,.45); font-size: .85rem; }
+.gcbar > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gcbar .btn { font-size: .8rem; padding: .25rem .7rem; }
+.gcasks { position: absolute; top: 4.2rem; inset-inline: 0; margin: auto; width: min(460px, 94vw); display: flex; flex-direction: column; gap: .4rem; z-index: 3; }
+.gcask { display: flex; align-items: center; gap: .5rem; padding: .5rem .7rem; border-radius: 14px; background: rgba(4,16,42,.88); color: #fff; box-shadow: 0 10px 30px #0008; }
+.gcask > span { flex: 1; min-width: 0; }
+.pick.off { opacity: .5; }
+.head:has(.gcbar) { flex-wrap: wrap; }

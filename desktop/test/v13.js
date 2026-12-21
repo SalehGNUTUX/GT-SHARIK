@@ -256,6 +256,7 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     await waitFor(async () => !(await G(A.page)));
     // a group call: A starts it from the chat header, B joins from the ringing screen
     await A.page.click('#gcallbtn');
+    await A.page.click('#gcallall'); await A.page.click('#gcallgo');      // 2.4.0: whom to ring is picked first
     await B.page.waitForSelector('#gcalljoin', { timeout: 10000 });
     await shot(B, 'gcall-ring');
     await B.page.click('#gcalljoin');

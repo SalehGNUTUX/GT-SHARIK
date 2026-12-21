@@ -72,13 +72,19 @@ export function avatarUrl(v, fallbackSeed = '') {
 export const isPhoto = v => typeof v === 'string' && v.length < 200000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v);
 export const isAvatar = v => (typeof v === 'string' && /^av:\d{1,2}$/.test(v)) || isPhoto(v);
 
-/** Square-crops and shrinks a picked photo to a small JPEG. */
-export async function photoFromFile(file) {
+/** A group's or channel's picture (2.4.0): one of the group emblems ("gl:<n>"), or a small photo; always drawn with a group mark. */
+export const GROUP_EMBLEMS = [['users', '#1d6fd8', '#38bdf8'], ['house', '#0f766e', '#2dd4bf'], ['smile', '#be123c', '#fb7185'], ['bolt', '#b45309', '#fbbf24'],
+  ['gamepad', '#6d28d9', '#a78bfa'], ['music', '#9d174d', '#f472b6'], ['palette', '#1e40af', '#60a5fa'], ['trophy', '#a16207', '#facc15'],
+  ['globe', '#155e75', '#22d3ee'], ['sun', '#c2410c', '#fb923c'], ['moon', '#312e81', '#818cf8'], ['comments', '#166534', '#4ade80']];
+export const groupPic = v => typeof v === 'string' && ((/^gl:(\d{1,2})$/.test(v) && Number(v.slice(3)) < GROUP_EMBLEMS.length) || (isPhoto(v) && v.length < 60000));
+
+/** Square-crops and shrinks a picked photo to a small JPEG (a group's: smaller, it travels with the group). */
+export async function photoFromFile(file, size = 256, most = 120000) {
   const bmp = await createImageBitmap(file);
-  const s = Math.min(bmp.width, bmp.height), size = 256;
+  const s = Math.min(bmp.width, bmp.height);
   const c = document.createElement('canvas'); c.width = c.height = size;
   c.getContext('2d').drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, size, size);
   bmp.close();
-  for (const q of [0.82, 0.7, 0.55]) { const u = c.toDataURL('image/jpeg', q); if (u.length < 120000) return u; }
-  return c.toDataURL('image/jpeg', 0.4);
+  for (const q of [0.82, 0.7, 0.55, 0.4, 0.3]) { const u = c.toDataURL('image/jpeg', q); if (u.length < most) return u; }
+  return c.toDataURL('image/jpeg', 0.2);
 }

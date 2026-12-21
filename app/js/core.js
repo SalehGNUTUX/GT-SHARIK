@@ -4,7 +4,7 @@ import * as C from './crypto.js';
 import { Socket, initiate, respond } from './channel.js';
 import * as S from './store.js';
 import * as A from './accounts.js';
-import { isAvatar } from './avatars.js';
+import { isAvatar, groupPic } from './avatars.js';
 import { Link } from './link.js';
 import { isEmoji } from './emoji.js';
 
@@ -73,7 +73,7 @@ function setAddr(c, remote) {
 const rank = conn => conn.bt ? 0 : conn.ir ? 1 : conn.vpn ? 2 : 3;
 const far = conn => !!(conn.bt || conn.vpn || conn.ir);
 /** Messages that stay with one device of a person once begun: a call, a group call, a game. */
-const pinKind = t => typeof t !== 'string' ? null : t.startsWith('gcall-') ? 'gcall' : t.startsWith('call') ? 'call' : t.startsWith('game-') ? 'game' : null;
+const pinKind = t => typeof t !== 'string' ? null : t === 'gcall-on' || t === 'gcall-off' ? null : t.startsWith('gcall-') ? 'gcall' : t.startsWith('call') ? 'call' : t.startsWith('game-') ? 'game' : null;
 
 export class Core {
   constructor(native) {
@@ -1151,11 +1151,16 @@ export class Core {
       if (!chan && Array.isArray(ch.posters)) g.posters = ch.posters.filter(id => g.members.includes(id));
     }
     for (const [id, v] of Object.entries(ch.limit || {})) if (g.members.includes(id) && plain(id)) { if (v === 'slow' || v === 'mute') g.limits[id] = v; else delete g.limits[id]; }
+    // its picture (2.4.0): one of the group emblems or a photo, by the owner or an admin; who lets someone into its call
+    const picNow = g.pic || null;
+    if (ch.pic !== undefined) g.pic = groupPic(ch.pic) ? ch.pic : null;
+    if (!chan && ['any', 'staff'].includes(ch.callJoin)) g.callJoin = ch.callJoin;
     g.v++;
     await this._putGroup(g);
     const gone = before.filter(id => !g.members.includes(id));
     for (const id of gone) await this.addSystem(g.id, (ch.ban || []).includes(id) ? 'member-banned' : 'member-removed', { who: id });
     for (const id of asked) await this.addSystem(g.id, 'member-invited', { who: id });
+    if ((g.pic || null) !== picNow) await this.addSystem(g.id, 'group-pic', { who: this.myId });
     // everyone, and those just removed (so they know)
     for (const id of new Set([...g.members, ...gone])) if (id !== this.myId) this._sendGroup(id, g);
     for (const id of asked) this._invite(g, id);
@@ -1204,6 +1209,8 @@ export class Core {
       ? { id, name: this.profile.name, spki: this.link.acct ? this.link.acct.pk : C.b64(this.me.spki) }
       : { id, name: this.displayName(id), spki: (this.contacts.get(id) || {}).spki }).filter(m => m.spki);
     const out = { id: g.id, name: g.name, v: g.v, owner: g.owner, members, admins: g.admins || [], banned: follower ? [] : g.banned || [], mode: g.mode || 'all', posters: g.posters || [], limits: follower ? {} : g.limits || {}, closed: !!g.closed };
+    if (g.pic) out.pic = g.pic;
+    if (g.callJoin) out.callJoin = g.callJoin;
     if (g.kind === 'channel') { out.kind = 'channel'; out.count = this.followers(g); }
     if (staff) out.invited = g.invited || [];                // who is asked and has not answered: for those who run it
     return { t: 'group', g: out };
@@ -1238,7 +1245,11 @@ export class Core {
       admins: list(gm.admins).filter(id => ids.includes(id)), banned: list(gm.banned), posters: list(gm.posters).filter(id => ids.includes(id)),
       mode: ['all', 'admins', 'owner', 'list'].includes(gm.mode) ? gm.mode : 'all', closed: !!gm.closed, limits: {},
       invited: list(gm.invited).filter(id => !ids.includes(id)),
+      // 2.4.0: a device before it sends neither, and keeps what was there
+      pic: gm.pic === undefined ? (prev ? prev.pic || null : null) : groupPic(gm.pic) ? gm.pic : null,
+      callJoin: ['any', 'staff'].includes(gm.callJoin) ? gm.callJoin : prev ? prev.callJoin : undefined,
     };
+    if (!nu.callJoin) delete nu.callJoin;
     const chan = prev ? prev.kind === 'channel' : gm.kind === 'channel';
     if (chan) { nu.kind = 'channel'; nu.mode = 'admins'; nu.count = Math.max(0, Math.min(100000, Math.floor(Number(gm.count)) || 0)); }
     if (gm.limits && typeof gm.limits === 'object') for (const [id, x] of Object.entries(gm.limits)) if (ids.includes(id) && (x === 'slow' || x === 'mute')) nu.limits[id] = x;
@@ -1281,6 +1292,7 @@ export class Core {
         for (const id of ids.filter(id => !prev.members.includes(id))) await this.addSystem(g.id, 'member-added', { who: id });
         for (const id of prev.members.filter(id => !ids.includes(id) && id !== this.myId)) await this.addSystem(g.id, nu.banned.includes(id) ? 'member-banned' : 'member-removed', { who: id });
         if (nu.mode !== (prev.mode || 'all')) await this.addSystem(g.id, 'mode-' + nu.mode);
+        if ((nu.pic || null) !== (prev.pic || null)) await this.addSystem(g.id, 'group-pic', { who: from });
         if (nu.admins.includes(this.myId) && !(prev.admins || []).includes(this.myId)) await this.addSystem(g.id, 'you-admin');
         const lim = nu.limits[this.myId], was = (prev.limits || {})[this.myId];
         if (lim !== was) await this.addSystem(g.id, lim === 'mute' ? 'you-muted' : lim === 'slow' ? 'you-slow' : 'you-free');

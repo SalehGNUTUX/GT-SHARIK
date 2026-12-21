@@ -17,7 +17,7 @@ import { patternPad, isPattern, DOTS } from './pattern.js';
 import * as sounds from './sounds.js';
 import { Recording, drafts, voiceName } from './voice-rec.js';
 import { micStream, msgClean, setMsgClean, sendDirect, setSendDirect, playNext, setPlayNext, mics, micId, setMic, voiceClean, setVoiceClean, meter } from './voice.js';
-import { avatarUrl, builtin, AVATAR_COUNT, photoFromFile } from './avatars.js';
+import { avatarUrl, builtin, AVATAR_COUNT, photoFromFile, GROUP_EMBLEMS, groupPic, isPhoto } from './avatars.js';
 
 // ------------------------------------------------------------------ tiny DOM helper
 // Event handlers go through one listener per type that calls el.__on[type], so morph() below can hand an element
@@ -210,6 +210,14 @@ function wire() {
     native.focus && native.focus();
   });
   gcalls.on('activity', gid => { if (ui.chat === gid) renderHead(); });
+  // someone asks to join the call this device is in (and this device may let them in)
+  gcalls.on('ask', ({ who }) => { sounds.play('msg'); toast(t('gcallWantsIn', core.displayName(who)), 6000); if (ui.callMin) { ui.callMin = false; renderGroupCall(gcalls._last); } });
+  gcalls.on('asked', ({ grp, ok, why }) => {
+    if (ui.chat === grp) renderHead();
+    if (ok === false && why !== 'cancelled') toast(t(why === 'refused' ? 'gcallRefused' : 'gcallNoAnswer'), 5000);
+  });
+  // rung, then the caller hung up before anyone answered: the ringing and its card go at once
+  gcalls.on('missed', () => { if (native.popupClose) native.popupClose('gcall'); });
   calls.on('local', s => { const v = $('#call video.local'); if (v) { v.muted = true; v.srcObject = s; } });
   calls.on('remote', s => attachRemote(s));
   calls.on('incoming', c => {
@@ -325,10 +333,36 @@ function setTheme(th) { document.documentElement.dataset.theme = th; localStorag
 function avatar(id, cls = '') {
   const isGroup = id && id.startsWith('g:');
   const wrap = h('div', { class: 'av ' + cls + (isGroup ? ' group' : '') });
-  if (isGroup) wrap.append(h('div', { class: 'gav' }, icon('users')));
+  if (isGroup) { const g = core.groups.get(id); wrap.append(...groupFace(g && g.pic, !!g && core.isChannel(g))); }
   else if (id === core.myId) wrap.append(h('img', { src: avatarUrl(core.profile.avatar, id), alt: '' }));
   else { const c = core.contacts.get(id); wrap.append(h('img', { src: avatarUrl(c && c.avatar, id), alt: '' })); if (core.isOnline(id)) wrap.append(h('i', { class: 'dot' })); }
   return wrap;
+}
+
+/** A group's or channel's face (2.4.0): its photo or emblem, always with a small mark that says "a group", or the plain one. */
+function groupFace(pic, chan) {
+  const mark = () => h('i', { class: 'gmark', 'aria-hidden': 'true' }, icon(chan ? 'bell' : 'users'));
+  if (groupPic(pic) && isPhoto(pic)) return [h('img', { src: pic, alt: '' }), mark()];
+  if (groupPic(pic)) { const [ic, a, b] = GROUP_EMBLEMS[Number(pic.slice(3))]; const e = h('div', { class: 'gav' }, icon(ic)); e.style.background = `linear-gradient(135deg, ${a}, ${b})`; return [e, mark()]; }
+  return [h('div', { class: 'gav' }, icon('users'))];
+}
+/** The owner or an admin picks the group's picture: an emblem, a photo of their own (small: it travels with the group), or none. */
+function groupPicPicker(g, get, set) {
+  const chan = core.isChannel(g), box = h('div', { class: 'section', id: 'gpicbox' });
+  const file = h('input', { type: 'file', accept: 'image/*', class: 'hidden', onchange: async () => {
+    const f = file.files[0]; file.value = ''; if (!f) return;
+    try { set(await photoFromFile(f, 160, 50000)); draw(); } catch (e) { toast(t('picBad')); }
+  } });
+  const draw = () => {
+    const cur = get();
+    clear(box).append(h('b', { text: t(chan ? 'channelPic' : 'groupPic') }),
+      h('div', { class: 'gpicrow' }, h('div', { class: 'av lg group' }, ...groupFace(cur, chan)), h('p', { class: 'hint', text: t('groupPicHint') })),
+      h('div', { class: 'gpicgrid' }, GROUP_EMBLEMS.map((_, i) => h('button', { type: 'button', class: 'gpicth' + (cur === 'gl:' + i ? ' on' : ''), 'data-emblem': i, 'aria-pressed': String(cur === 'gl:' + i), onclick: () => { set('gl:' + i); draw(); } }, h('div', { class: 'av md group' }, ...groupFace('gl:' + i, chan)))),
+        h('button', { type: 'button', class: 'gpicth up', id: 'gpicup', title: t('uploadPhoto'), 'aria-label': t('uploadPhoto'), onclick: () => file.click() }, icon('camera')),
+        cur ? h('button', { type: 'button', class: 'gpicth none', id: 'gpicnone', title: t('picNone'), 'aria-label': t('picNone'), onclick: () => { set(null); draw(); } }, icon('close')) : null), file);
+  };
+  draw();
+  return box;
 }
 
 function renderMe() {
@@ -962,10 +996,12 @@ function renderHead() {
       h('div', { class: 'mid', onclick: () => infoDialog(id) }, h('b', { dir: 'auto', text: g ? g.name : core.displayName(id) }), status)),
     h('div', { class: 'hacts' },
       g && !g.closed && !core.isChannel(g) ? h('button', { class: 'iconbtn', id: 'gcallbtn', title: t('groupCall'), 'aria-label': t('groupCall'), onclick: () => startGroupCall(id) }, icon('phone')) : null,
+      g && !g.closed && !core.isChannel(g) ? h('button', { class: 'iconbtn', id: 'gvcallbtn', title: t('groupVideoCall'), 'aria-label': t('groupVideoCall'), onclick: () => startGroupCall(id, true) }, icon('video')) : null,
       !direct ? null : h('button', { class: 'iconbtn', title: t('voiceCall'), 'aria-label': t('voiceCall'), onclick: () => startCall(id, false) }, icon('phone')),
       !direct ? null : h('button', { class: 'iconbtn', title: t('videoCall'), 'aria-label': t('videoCall'), onclick: () => startCall(id, true) }, icon('video')),
       (g && (g.closed || core.isChannel(g))) || (!g && !direct) ? null : h('button', { class: 'iconbtn', id: 'gamebtn', title: gui.title(), 'aria-label': gui.title(), onclick: () => gui.pick(id, dialog, closeDialog) }, icon('gamepad')),
-      h('button', { class: 'iconbtn', title: t('contactInfo'), 'aria-label': t('contactInfo'), onclick: () => infoDialog(id) }, icon('info'))));
+      h('button', { class: 'iconbtn', title: t('contactInfo'), 'aria-label': t('contactInfo'), onclick: () => infoDialog(id) }, icon('info'))),
+    g && !g.closed && !g.removed && !core.isChannel(g) ? gcallBar(id) : null);
   renderTyping();
 }
 
@@ -1100,7 +1136,7 @@ function mediaBox(m, mine) {
     el.removeAttribute('src'); el.replaceWith(h('div', { class: 'mnote' }, icon('warn'), t(f.path ? 'cantPlay' : 'cantPlayHere')));
   };
   el.addEventListener('error', cannot);
-  el.addEventListener('play', () => { quiet(); for (const x of document.querySelectorAll('.mplay')) if (x !== el) x.pause(); });
+  el.addEventListener('play', () => quiet(el));
   (async () => {
     let src = null;
     if (f.path && native.files && native.files.media) { const r = await native.files.media(f.path).catch(() => null); if (r && /^\/__media\/[0-9a-f]{24}$/.test(r.url)) src = r.url; }
@@ -1114,7 +1150,7 @@ function mediaBox(m, mine) {
   return box;
 }
 /** Sounds and videos of the chats stop: a voice message, a call or the microphone takes over. */
-function hushMedia() { for (const x of document.querySelectorAll('.mplay')) x.pause(); }
+function hushMedia(keep) { for (const x of document.querySelectorAll('.mplay')) if (x !== keep) x.pause(); }
 /** Another chat: the players of this one go (a video left playing would go on unseen). */
 function dropMedia() { if (!ui.media) return; for (const b of ui.media.values()) { const x = b.querySelector('.mplay'); if (x) { x.pause(); x.removeAttribute('src'); x.load(); } } ui.media.clear(); }
 
@@ -1153,7 +1189,7 @@ function voiceAfter(audio) {
 }
 const mayPlayNext = () => playNext() && !lock.locked && !inCall() && !ui.rec && !ui.recOpening;
 /** Voice messages being heard are paused: something else is to be heard, or the microphone opens. */
-function quiet() { const a = ui.playing; ui.playing = null; if (a) a.pause(); gui.hush(); hushMedia(); }
+function quiet(keep) { const a = ui.playing; ui.playing = null; if (a) a.pause(); gui.hush(); hushMedia(keep); }
 
 /** d: one not sent yet (its sound is in d.url). */
 function voicePlayer(m, d) {
@@ -1214,6 +1250,7 @@ function sysText(m) {
     case 'you-muted': return t('youMuted');
     case 'you-slow': return t('youSlow');
     case 'you-free': return t('youFree');
+    case 'group-pic': return t('groupPicNote', m.who === core.myId ? t('you') : core.displayName(m.who));
     case 'mode-all': case 'mode-admins': case 'mode-owner': case 'mode-list': return t('modeNote', t('modes')[m.text.slice(5)]);
     default: return '';
   }
@@ -2430,12 +2467,19 @@ function groupInfo(g) {
     posterBox, h('p', { class: 'hint', text: t('rulesHint') })) : h('p', { class: 'hint', text: t('modeNow', t('modes')[mode]) });
   const banned = (g.banned || []).filter(id => !g.members.includes(id));
   const bannedBox = manage && banned.length ? h('div', { class: 'section' }, h('b', { text: t('bannedList') }), banned.map(id => h('div', { class: 'pick' }, avatar(id, 'sm'), h('span', { text: core.displayName(id) }), h('button', { class: 'btn', onclick: () => act({ unban: [id] }) }, t('unban'))))) : null;
+  let pic = g.pic || null, callJoin = g.callJoin || 'any';
+  const picBox = manage && !g.closed ? groupPicPicker(g, () => pic, v => { pic = v; }) : null;
+  const joinBox = manage && !g.closed && !chan ? h('div', { class: 'section' }, h('b', { text: t('callJoinWho') }),
+    h('div', { class: 'seg wrap', id: 'gcalljoinwho' }, ['any', 'staff'].map(m => h('button', { class: 'btn' + (callJoin === m ? ' on' : ''), 'data-join': m, onclick: e => { callJoin = m; e.currentTarget.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, t('callJoin')[m]))),
+    h('p', { class: 'hint', text: t('callJoinHint') })) : null;
   const closedNote = g.closed ? h('p', { class: 'notice', text: t('groupClosed') }) : g.removed ? h('p', { class: 'notice', text: t('youRemoved') }) : null;
   dialog('info', t('contactInfo'), [
     h('div', { class: 'profilehead' }, avatar(g.id, 'lg'), h('b', { dir: 'auto', text: g.name }), h('span', { text: (chan ? t('channel') + ' · ' + t('followersN', core.followers(g)) : t('members', g.members.length)) + (myRole === 'owner' || myRole === 'admin' ? ' · ' + rolesOf(core.myId) : '') })),
     closedNote,
     h('label', { class: 'field' }, h('span', { text: t(chan ? 'channelName' : 'groupName') }), name),
+    picBox,
     modes,
+    joinBox,
     h('div', { class: 'section' }, chan ? null : h('b', { text: t('groupMembers') }), members),
     invitedBox,
     boxes.length ? h('div', { class: 'section' }, h('b', { text: t(chan ? 'channelInvite' : 'addMembers') }), h('p', { class: 'hint', text: t('inviteHint') }), boxes) : null,
@@ -2451,6 +2495,8 @@ function groupInfo(g) {
   ], manage ? [h('button', { class: 'btn primary', id: 'gsave', onclick: async () => {
     const add = boxes.map(b => b.querySelector('input')).filter(i => i.checked).map(i => i.value);
     const ch = { add };
+    if ((pic || null) !== (g.pic || null)) ch.pic = pic;
+    if (!chan && callJoin !== (g.callJoin || 'any')) ch.callJoin = callJoin;
     if (owner) { ch.name = name.value; if (!chan) { ch.mode = mode; ch.posters = [...posters]; } }
     await core.updateGroup(g.id, ch); closeDialog(); renderHead(); renderComposer(); toast(t('saved'));
   } }, t('save'))] : null);
@@ -3272,12 +3318,50 @@ function callPill(el, name, c, hang, open) {
 }
 
 // ------------------------------------------------------------------ group calls
-async function startGroupCall(gid) {
-  if (calls.call) { toast(t('gameBusy')); return; }
+/**
+ * A group call (2.4.0): the caller picks whom to ring; a call already going on in the group is asked to join instead.
+ * Only members on the same network can be in it (a group call does not cross the internet or Bluetooth): the others
+ * are listed, greyed, with why.
+ */
+async function startGroupCall(gid, video = false) {
+  if (calls.call || gcalls.call) { toast(t('gameBusy')); return; }
   const g = core.groups.get(gid);
   if (!g || g.closed || g.removed) return;
-  const r = await gcalls.start(gid, false);
-  if (r === 'offline') toast(t('noneOnlineCall')); else if (r === 'busy') toast(t('gameBusy'));
+  if (gcalls.running(gid)) { askGroupCall(gid); return; }
+  const reach = gcalls.reach(gid), far = gcalls._members(gid).filter(id => core.isOnline(id) && !reach.includes(id));
+  if (!reach.length) { toast(t(far.length ? 'gcallFarAll' : 'noneOnlineCall'), 5000); return; }
+  const picked = new Set();
+  const go = h('button', { class: 'btn primary', id: 'gcallgo', disabled: true, onclick: async () => {
+    closeDialog();
+    const r = await gcalls.start(gid, video, [...picked]);
+    if (r === 'offline') toast(t('noneOnlineCall')); else if (r === 'busy') toast(t('gameBusy')); else if (r === 'running') askGroupCall(gid);
+  } }, icon(video ? 'video' : 'phone'), t('gcallRing'));
+  const boxes = reach.map(id => h('label', { class: 'pick' }, h('input', { type: 'checkbox', value: id, onchange: e => { if (e.target.checked) picked.add(id); else picked.delete(id); sync(); } }), avatar(id, 'sm'), h('span', { dir: 'auto', text: core.displayName(id) })));
+  const all = h('button', { class: 'btn', id: 'gcallall', onclick: () => { const on = picked.size < reach.length; for (const b of boxes) { const i = b.querySelector('input'); i.checked = on; if (on) picked.add(i.value); else picked.delete(i.value); } sync(); } }, t('pickAll'));
+  const sync = () => { go.disabled = !picked.size; all.textContent = picked.size < reach.length ? t('pickAll') : t('pickNone'); go.lastChild.textContent = picked.size ? t('gcallRingN', picked.size) : t('gcallRing'); };
+  dialog('gcallpick', t(video ? 'groupVideoCall' : 'groupCall'), [
+    h('p', { class: 'muted', text: t('gcallPickHint') }), all, h('div', { class: 'section', id: 'gcallpicks' }, boxes),
+    far.length ? h('div', { class: 'section' }, h('p', { class: 'hint', text: t('gcallFar') }), far.map(id => h('div', { class: 'pick off' }, avatar(id, 'sm'), h('span', { dir: 'auto', text: core.displayName(id) })))) : null,
+  ], [go]);
+}
+/** Ask to join the call going on in a group. */
+function askGroupCall(gid) {
+  const a = gcalls.running(gid); if (!a) return;
+  const names = a.who.map(id => core.displayName(id)).join('، ');
+  ask(t('gcallJoinAsk', names), { ok: t('gcallAsk') }).then(yes => {
+    if (!yes) return;
+    const r = gcalls.askJoin(gid);
+    if (r !== 'ok') toast(t({ busy: 'gameBusy', offline: 'gcallOver', noone: 'gcallNoOne', far: 'gcallFarAll' }[r] || 'gcallOver'), 5000);
+  });
+}
+/** The bar of a group's chat: a call going on, who is in it, and a button to ask to join (or the asking going on). */
+function gcallBar(gid) {
+  const a = gcalls.running(gid);
+  if (!a) return null;
+  const asking = gcalls.asking && gcalls.asking.grp === gid;
+  return h('div', { class: 'gcbar', id: 'gcbar' }, icon('phone'), h('span', { dir: 'auto', text: t('gcallOn', a.who.map(id => core.displayName(id)).join('، ')) }),
+    asking ? h('button', { class: 'btn', id: 'gcbarcancel', onclick: () => gcalls.cancelAsk() }, h('i', { class: 'spinner' }), t('gcallAsking'))
+      : h('button', { class: 'btn primary', id: 'gcbarjoin', onclick: () => askGroupCall(gid) }, t('gcallAsk')));
 }
 
 function renderGroupCall(c) {
@@ -3295,7 +3379,7 @@ function renderGroupCall(c) {
   const btn = (cls, ic, label, onclick, id) => h('div', { class: 'cb' }, h('button', { class: cls, title: label, 'aria-label': label, id, onclick }, icon(ic)), h('span', { class: 'lbl', text: label }));
   const ctl = h('div', { class: 'callctl' });
   if (c.step === 'ringing') {
-    screen.append(h('div', { class: 'who' }, h('div', { class: 'ring' }, avatar(c.grp, 'xl')), h('b', { dir: 'auto', text: gname }), h('span', { text: t('groupCallFrom', core.displayName(c.from)) })));
+    screen.append(h('div', { class: 'who' }, h('div', { class: 'ring' }, avatar(c.grp, 'xl')), h('b', { dir: 'auto', text: gname }), h('span', { text: t(gcalls.call && gcalls.call.video ? 'groupVideoFrom' : 'groupCallFrom', core.displayName(c.from)) })));
     ctl.append(btn('end', 'hangup', t('decline'), () => gcalls.decline(), 'gcalldecline'), btn('ok', 'phone', t('join'), () => unlocked(() => gcalls.join(c.grp, c.cid), true), 'gcalljoin'));
   } else {
     // one tile per person: their camera when it is on, their picture otherwise; mine is the first
@@ -3303,6 +3387,11 @@ function renderGroupCall(c) {
     for (const p of c.peers) tiles.push(h('div', { class: 'tile' + (p.cam ? '' : ' novid') + (p.state === 'connected' ? '' : ' wait'), 'data-peer': p.id }, h('video', { autoplay: true, playsinline: true }), h('div', { class: 'novid-av' }, avatar(p.id, 'md')), h('span', { class: 'tn', dir: 'auto', text: core.displayName(p.id) })));
     const grid = h('div', { class: 'gcgrid n' + Math.min(tiles.length, 9) }, tiles);
     screen.append(h('div', { class: 'who small' }, h('b', { dir: 'auto', text: gname }), h('span', { id: 'callstatus', text: c.peers.length ? '' : t('gcallWaiting') })), grid);
+    // those asking to join, for whoever may let them in
+    if ((c.asks || []).length) screen.append(h('div', { class: 'gcasks', id: 'gcasks' }, c.asks.map(id => h('div', { class: 'gcask', 'data-ask': id }, avatar(id, 'sm'),
+      h('span', { dir: 'auto', text: t('gcallWantsIn', core.displayName(id)) }),
+      h('button', { class: 'btn', 'data-refuse': id, onclick: () => gcalls.answerAsk(id, false) }, t('gcallRefuse')),
+      h('button', { class: 'btn primary', 'data-let': id, onclick: () => gcalls.answerAsk(id, true) }, t('gcallLet'))))));
     ctl.append(btn(c.muted ? 'off' : '', c.muted ? 'micOff' : 'mic', c.muted ? t('unmute') : t('mute'), () => gcalls.toggleMute(), 'gcallmute'),
       btn(c.cam ? '' : 'off', c.cam ? 'video' : 'camOff', c.cam ? t('camOff') : t('camOn'), () => gcalls.toggleCam(), 'gcallcam'),
       cleanBtn(btn, () => gcalls.toggleClean(), 'gcallclean', c.busyClean));
