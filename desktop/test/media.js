@@ -42,8 +42,8 @@ const player = (page, name) => page.evaluate(name => {
 
 const fakeEar = page => page.evaluate(() => {
   window.__earLog = [];
-  window.__sharik.earTest({ watch: async on => { window.__earLog.push(['watch', on]); return true; }, play: async (src, at) => { window.__earLog.push(['play', String(src).slice(0, 12), at]); return true; },
-    stop: async () => { window.__earLog.push(['stop']); return 2.25; }, on: fn => { window.__earFire = fn; } });
+  window.__sharik.earTest({ ear: { watch: async on => { window.__earLog.push(['watch', on]); return true; }, play: async (src, at) => { window.__earLog.push(['play', String(src).slice(0, 12), at]); return true; },
+    stop: async () => { window.__earLog.push(['stop']); return 2.25; }, on: fn => { window.__earFire = fn; } } });
 });
 (async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sharik-media-'));
@@ -100,11 +100,11 @@ const fakeEar = page => page.evaluate(() => {
     const mute = await vb("(() => { w.querySelector('.vmute').click(); return new Promise(r => setTimeout(() => r([w.querySelector('video').muted, w.querySelector('.vvolr').value]), 100)); })()");
     check('…mute silences it, and the level shows nothing', mute[0] === true && mute[1] === '0', JSON.stringify(mute));
     await vb("w.querySelector('.vmute').click()");
-    await vb("w.querySelector('.vfull').click()");
+    await Q.locator('.mbox', { hasText: 'clip.webm' }).locator('.vfull').click();       // a real press: a page may not enlarge by itself
     const full = await Q.waitForFunction(() => document.fullscreenElement && document.fullscreenElement.classList.contains('vwrap') && document.fullscreenElement.classList.contains('full'), null, { timeout: 5000 }).then(() => true, () => false);
     await Q.screenshot({ path: path.join(OUT, 'media-full.png') });
     check('enlarged to the whole screen, with its buttons', full);
-    await Q.evaluate(() => document.querySelector('.vwrap.full .vfull')?.click());
+    await Q.locator('.vwrap.full .vfull').click({ force: true }).catch(() => {});
     check('…and back', await Q.waitForFunction(() => !document.fullscreenElement, null, { timeout: 5000 }).then(() => true, () => false));
     const a = await player(Q, 'song.wav');
     check('received sound file: an audio player, not a voice message', a && a.el === 'audio' && a.dur > 1.5 && !(await Q.$('.voice[data-v]')), JSON.stringify(a));

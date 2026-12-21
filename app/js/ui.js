@@ -1278,7 +1278,7 @@ function rollTitle(name) {
   let tries = 0;
   const look = () => {
     if (!b.isConnected) { if (tries++ < 120) requestAnimationFrame(look); return; }
-    const d = sp.scrollWidth - b.clientWidth;
+    const d = Math.max(b.scrollWidth, sp.scrollWidth) - b.clientWidth;
     b.classList.toggle('roll', d > 4);
     if (d > 4) { const rtl = getComputedStyle(b).direction === 'rtl'; b.style.setProperty('--roll', (rtl ? d : -d) + 'px'); b.style.setProperty('--rt', Math.max(6, d / 25 + 4) + 's'); }
   };
