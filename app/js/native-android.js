@@ -5,7 +5,7 @@
   if (!A || window.sharikNative) return;
 
   var seq = 1, pending = new Map();
-  var L = { data: [], conn: [], closed: [], peer: [], upd: [], share: [], net: [] };
+  var L = { data: [], conn: [], closed: [], peer: [], upd: [], share: [], net: [], ear: [] };
 
   function b64(u8) { var s = ''; for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
   function unb64(s) { var bin = atob(s), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
@@ -26,6 +26,7 @@
     else if (m.ev === 'updProgress') fire(L.upd, [m.p]);
     else if (m.ev === 'share') fire(L.share, []);
     else if (m.ev === 'net') fire(L.net, []);
+    else if (/^ear/.test(m.ev)) fire(L.ear, [m.ev, m]);
   };
 
   function call(c) {
@@ -82,6 +83,7 @@
       show: function (p) { return call('fshow', p || ''); },
       openFile: function (p, sure) { return call('fopenfile', p, !!sure); },
       media: function (p) { return call('fmedia', p); },
+      thumb: function (url) { return call('fthumb', url); },
     },
     updates: {
       check: function (to) { return call('updCheck', to === 'global' ? 'global' : ''); },
@@ -98,6 +100,13 @@
     incomingCall: function (o) { Promise.resolve(window.__sharikLook ? window.__sharikLook(o) : o).catch(function () { return o; }).then(function (x) { send('incomingCall', x); }); },
     focus: function () { send('focus'); },
     callAudio: function (active, speaker) { send('callAudio', !!active, !!speaker); },
+    // a sound at the ear (2.4.1): the sensor while one plays on the speaker; handed over at the ear; taken back
+    ear: {
+      watch: function (on) { return call('earWatch', !!on); },
+      play: function (src, at) { return call('earPlay', String(src), +at || 0); },
+      stop: function () { return call('earStop'); },
+      on: function (fn) { L.ear.push(fn); }
+    },
     // the app's lock is on: no picture of the app among the recent ones
     secret: function (on) { send('secret', !!on); },
     // the lock opened by a fingerprint: state() is 'ok', 'none' (no finger set up) or 'no'; the others answer 'ok', 'cancel', 'changed' or 'no'

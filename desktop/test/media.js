@@ -40,6 +40,11 @@ const player = (page, name) => page.evaluate(name => {
     note: !!box.querySelector('.mnote'), outside: box.querySelectorAll('.macts .btn').length };
 }, name);
 
+const fakeEar = page => page.evaluate(() => {
+  window.__earLog = [];
+  window.__sharik.earTest({ watch: async on => { window.__earLog.push(['watch', on]); return true; }, play: async (src, at) => { window.__earLog.push(['play', String(src).slice(0, 12), at]); return true; },
+    stop: async () => { window.__earLog.push(['stop']); return 2.25; }, on: fn => { window.__earFire = fn; } });
+});
 (async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sharik-media-'));
   const A = await launch('a', path.join(base, 'a')), B = await launch('b', path.join(base, 'b'));
@@ -52,6 +57,7 @@ const player = (page, name) => page.evaluate(name => {
     await P.click('#pairok'); await Q.click('#pairok'); await P.waitForSelector('.composer');
     await Q.waitForSelector('#list .row'); await Q.click('#list .row'); await Q.waitForSelector('.composer');
     const n0 = await Q.evaluate(() => document.querySelectorAll('#msgs .msg').length);
+    await fakeEar(Q); await fakeEar(P);                // a phone's sensor and player, stood in for (2.4.1)
 
     // a short video made here (a canvas recorded as WebM), a WAV sound, and a "video" the player cannot read
     const webm = Buffer.from(await P.evaluate(async () => {
@@ -83,6 +89,23 @@ const player = (page, name) => page.evaluate(name => {
       return { t1, seek: el.currentTime, ready: el.readyState };
     });
     check('…it plays, and can be moved to another moment', played.t1 > 0.3 && Math.abs(played.seek - 0.4) < 0.3, JSON.stringify(played));
+    // 2.4.1: a picture before it plays, its own buttons, the sound level with mute, enlarged and back
+    check('the video shows a picture of itself before it plays', await Q.waitForFunction(() => { const v = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'clip.webm').querySelector('video'); return /^data:image\/jpeg;base64,/.test(v.poster); }, null, { timeout: 15000 }).then(() => true, () => false));
+    const vb = async q => Q.evaluate(q => { const w = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'clip.webm').querySelector('.vwrap'); return w ? eval(q) : null; }, q);
+    check('…with its own buttons: play, time, position, sound, enlarge', await vb("['.vplay', '.vtime', '.vseek', '.vvol', '.vfull'].every(s => w.querySelector(s)) && !w.querySelector('video').controls"));
+    await vb("w.querySelector('.vvol').click()");
+    check('the sound button shows a level that slides, with mute below it', await vb("!w.querySelector('.vpop').hidden && !!w.querySelector('.vpop .vvolr') && !!w.querySelector('.vpop .vmute')"));
+    const lvl = await vb("(() => { const r = w.querySelector('.vvolr'); r.value = '30'; r.dispatchEvent(new Event('input')); return w.querySelector('video').volume; })()");
+    check('…sliding it sets the level', Math.abs(lvl - 0.3) < 0.02, String(lvl));
+    const mute = await vb("(() => { w.querySelector('.vmute').click(); return new Promise(r => setTimeout(() => r([w.querySelector('video').muted, w.querySelector('.vvolr').value]), 100)); })()");
+    check('…mute silences it, and the level shows nothing', mute[0] === true && mute[1] === '0', JSON.stringify(mute));
+    await vb("w.querySelector('.vmute').click()");
+    await vb("w.querySelector('.vfull').click()");
+    const full = await Q.waitForFunction(() => document.fullscreenElement && document.fullscreenElement.classList.contains('vwrap') && document.fullscreenElement.classList.contains('full'), null, { timeout: 5000 }).then(() => true, () => false);
+    await Q.screenshot({ path: path.join(OUT, 'media-full.png') });
+    check('enlarged to the whole screen, with its buttons', full);
+    await Q.evaluate(() => document.querySelector('.vwrap.full .vfull')?.click());
+    check('…and back', await Q.waitForFunction(() => !document.fullscreenElement, null, { timeout: 5000 }).then(() => true, () => false));
     const a = await player(Q, 'song.wav');
     check('received sound file: an audio player, not a voice message', a && a.el === 'audio' && a.dur > 1.5 && !(await Q.$('.voice[data-v]')), JSON.stringify(a));
     const avi = await player(Q, 'old.avi');
@@ -137,6 +160,46 @@ const player = (page, name) => page.evaluate(name => {
     const kept = await Q.evaluate(() => { const s = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'song.wav').querySelector('audio'); return { playing: !s.paused, t: s.currentTime }; });
     check('…and the message drawn again keeps it playing where it was', kept.playing && kept.t > one.t, JSON.stringify({ one, kept }));
     await Q.evaluate(() => document.querySelectorAll('.mplay').forEach(x => x.pause()));
+
+    // 2.4.1: at the ear (the phone's parts stood in for): the sensor is asked while it plays; near: handed over a little
+    // before where it was, the page's player paused; its time follows; at the end the page's player ends too
+    const ear = await Q.evaluate(async () => {
+      const L = window.__earLog; L.length = 0;
+      const s = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'song.wav').querySelector('audio');
+      s.muted = true; s.currentTime = 0; await s.play(); await new Promise(r => setTimeout(r, 800));
+      const watched = L.some(x => x[0] === 'watch' && x[1] === true);
+      window.__earFire('ear', { ev: 'ear', near: true }); await new Promise(r => setTimeout(r, 400));
+      const handed = L.find(x => x[0] === 'play'), paused = s.paused;
+      window.__earFire('earpos', { ev: 'earpos', t: 1.25 }); const t = s.currentTime;
+      let ended = false; s.addEventListener('ended', () => { ended = true; }, { once: true });
+      window.__earFire('earend', { ev: 'earend' }); await new Promise(r => setTimeout(r, 100));
+      return { watched, handed, paused, t, ended };
+    });
+    check('a sound file: the sensor is watched while it plays', ear.watched, JSON.stringify(ear));
+    check('…at the ear: handed over by its address, from a little before, the page\'s player paused', ear.handed && ear.handed[1].startsWith('/__media/') && ear.handed[2] >= 0 && ear.paused, JSON.stringify(ear));
+    check('…its time follows the phone\'s, and it ends with it', Math.abs(ear.t - 1.25) < 0.05 && ear.ended, JSON.stringify(ear));
+    const back = await Q.evaluate(async () => {
+      const L = window.__earLog; L.length = 0;
+      const s = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'song.wav').querySelector('audio');
+      s.currentTime = 0; await s.play(); await new Promise(r => setTimeout(r, 300));       // still near: handed over at once
+      const handed = L.some(x => x[0] === 'play');
+      window.__earFire('ear', { ev: 'ear', near: false }); window.__earFire('earpaused', { ev: 'earpaused', t: 2.0 });
+      await s.play(); await new Promise(r => setTimeout(r, 400));                          // a tap on Play: back to the speaker
+      const r = { handed, stopped: L.some(x => x[0] === 'stop'), playing: !s.paused, t: s.currentTime };
+      s.pause(); return r;
+    });
+    check('…playing again while at the ear: handed over at once', back.handed, JSON.stringify(back));
+    check('…away, then Play: back on the speaker from where the phone was', back.stopped && back.playing && back.t >= 2.2, JSON.stringify(back));
+    const mineEar = await P.evaluate(async () => {
+      const L = window.__earLog; L.length = 0;
+      const s = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'song.wav')?.querySelector('audio');
+      if (!s) return null;
+      s.muted = true; await s.play(); await new Promise(r => setTimeout(r, 300));
+      window.__earFire('ear', { ev: 'ear', near: true }); await new Promise(r => setTimeout(r, 800));
+      const p = L.find(x => x[0] === 'play'); window.__earFire('ear', { ev: 'ear', near: false }); window.__earFire('earstop', { ev: 'earstop' }); s.pause();
+      return p || 'none';
+    });
+    check('the sender\'s own sound (in memory) is handed over as its bytes', Array.isArray(mineEar) && mineEar[1].startsWith('b64:'), JSON.stringify(mineEar));
 
     // a photo arriving in the open chat: read at once (2.3.0 kept it unread)
     const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' + '1f15c4890000000d49444154789c6360f8cfc0f01f0005000201' + 'e2219bc30000000049454e44ae426082', 'hex');

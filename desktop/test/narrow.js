@@ -45,6 +45,7 @@ const overflow = page => page.evaluate(() => {
     await B.page.setInputFiles('.composer input[type=file]', { name: long, mimeType: 'video/mp4', buffer: Buffer.alloc(200000, 7) });
     await A.page.waitForSelector('.filecard, .mbox', { timeout: 30000 });
     await A.page.waitForTimeout(1500);
+    { const rolled = await A.page.evaluate(() => { const b = document.querySelector('.mbox .rollt, .filecard .rollt'); return b ? [b.classList.contains('roll'), getComputedStyle(b.firstElementChild).animationName] : null; }); console.log((rolled && rolled[0] && rolled[1] === 'rollt' ? 'OK  ' : 'FAIL') + ' a long name moves to show the whole of it — ' + JSON.stringify(rolled)); if (!(rolled && rolled[0])) process.exitCode = 1; }
     // a real phone screen: mobile viewport, so a too-wide element widens the whole layout as on Android
     const cdp = await A.page.context().newCDPSession(A.page);
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 2, mobile: true });

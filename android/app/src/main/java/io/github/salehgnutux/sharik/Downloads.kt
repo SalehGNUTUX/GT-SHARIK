@@ -160,6 +160,24 @@ class Downloads(private val ctx: Context) {
         return org.json.JSONObject().put("url", "/__media/$token").put("type", type)
     }
 
+    /** The file behind a player's address (only one this app handed out). */
+    fun uriOf(url: String): Uri? = Regex("^/__media/([0-9a-f]{24})$").find(url)?.let { media[it.groupValues[1]]?.uri }
+
+    /** A video's picture (2.4.1): one frame from near its start, small, as a JPEG data: address; null when it has none. */
+    fun thumb(url: String): String? {
+        val e = Regex("^/__media/([0-9a-f]{24})$").find(url)?.let { media[it.groupValues[1]] } ?: return null
+        if (!e.type.startsWith("video/")) return null
+        val r = android.media.MediaMetadataRetriever()
+        return try {
+            r.setDataSource(ctx, e.uri)
+            val f = r.getFrameAtTime(500_000, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: r.frameAtTime ?: return null
+            val k = minOf(1.0, 480.0 / maxOf(f.width, f.height))
+            val b = if (k < 1) android.graphics.Bitmap.createScaledBitmap(f, (f.width * k).toInt().coerceAtLeast(1), (f.height * k).toInt().coerceAtLeast(1), true) else f
+            val out = java.io.ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 72, out)
+            "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+        } catch (x: Exception) { null } finally { runCatching { r.release() } }
+    }
+
     /** What a file really is, from its first bytes (never its name), as in desktop/main.js. */
     private fun mediaType(b: ByteArray, n: Int): String? {
         fun at(o: Int, s: String) = n >= o + s.length && String(b, o, s.length, Charsets.ISO_8859_1) == s

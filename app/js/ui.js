@@ -14,6 +14,7 @@ import { icon, netIcon } from './icons.js';
 import { NetState, describe } from './net-state.js';
 import { AppLock, MIN as LOCK_MIN, AFTER as LOCK_AFTER } from './lock.js';
 import { patternPad, isPattern, DOTS } from './pattern.js';
+import { initEar } from './ear.js';
 import * as sounds from './sounds.js';
 import { Recording, drafts, voiceName } from './voice-rec.js';
 import { micStream, msgClean, setMsgClean, sendDirect, setSendDirect, playNext, setPlayNext, mics, micId, setMic, voiceClean, setVoiceClean, meter } from './voice.js';
@@ -79,7 +80,7 @@ const put = (el, ...kids) => { for (const k of kids.flat()) if (k != null && k !
 
 // a copy: the desktop's bridge is frozen, and the tests stand in for a phone's parts on this one
 const native = window.sharikNative ? Object.assign({}, window.sharikNative) : null;
-let core, calls, gcalls, games, gui;
+let core, calls, gcalls, games, gui, ear = { hook() {}, takeBack: async () => {}, state: {} };
 const lock = new AppLock(), walls = new Walls();
 const ui = { chat: null, filter: '', typing: new Map(), urls: new Map(), sounds: new Map(), rec: null, dialog: null };
 
@@ -101,8 +102,9 @@ async function boot() {
   calls = new Calls(core);
   gcalls = new GroupCalls(core);
   games = new Games(core);
+  ear = initEar({ native, inCall: () => !!(calls.call || gcalls.call) });
   gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall, holdMic: btn => holdMic(btn, () => true), recorded, dropRecording, draftBox, quiet: () => quiet(), mayPlayNext: () => mayPlayNext() });
-  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams, ask };
+  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams, ask, earTest: n => { ear = initEar({ native: n, inCall: () => !!(calls.call || gcalls.call) }); return ear; } };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
   wire();
@@ -1143,7 +1145,7 @@ function fileCard(m, mine) {
   }
   const card = h('div', { class: 'filecard' },
     h('div', { class: 'fi' }, icon(m.kind === 'voice' ? 'mic' : m.kind === 'image' ? 'image' : 'file')),
-    h('div', { class: 'fn' }, h('b', { text: f.name, title: f.name, dir: 'auto' }), h('span', { text: size(f.size || 0) + (status ? ' · ' + status : '') })),
+    h('div', { class: 'fn' }, rollTitle(f.name), h('span', { text: size(f.size || 0) + (status ? ' · ' + status : '') })),
     acts);
   const wrap = h('div', {}, card);
   if (m.state === 'sending' || m.state === 'receiving') { const p = h('div', { class: 'prog' }, h('i')); p.firstChild.style.width = Math.round((m.progress || 0) * 100) + '%'; wrap.append(p); }
@@ -1164,17 +1166,18 @@ function mediaBox(m, mine) {
   const box0 = (ui.media ||= new Map()).get(m.id);
   if (box0) return box0;
   const f = m.file, kind = mediaKind(m);
-  const el = h(kind, { class: 'mplay', controls: '', preload: 'metadata', ...(kind === 'video' ? { playsinline: '' } : {}) });
+  const el = h(kind, { class: 'mplay', preload: 'metadata', ...(kind === 'video' ? { playsinline: '', poster: BLANK } : { controls: '' }) });
+  if (kind === 'audio') ear.hook(el);
   const acts = h('div', { class: 'macts' });
   const outside = () => h('button', { class: 'btn fopen', onclick: () => openReceived(f) }, icon('play'), t('openOutside'));
   if (f.path) acts.append(outside(), h('button', { class: 'btn', title: t('showFolder'), onclick: () => native.files.show(f.path) }, icon('folder'), t('showFolder')));
   const head = h('div', { class: 'mhead' }, h('div', { class: 'fi' }, icon(kind === 'video' ? 'video' : 'music')),
-    h('div', { class: 'fn' }, h('b', { text: f.name, title: f.name, dir: 'auto' }), h('span', { text: size(f.size || 0) })));
-  const box = h('div', { class: 'mbox' }, head, el, acts);
+    h('div', { class: 'fn' }, rollTitle(f.name), h('span', { text: size(f.size || 0) })));
+  const box = h('div', { class: 'mbox' }, head, kind === 'video' ? videoUi(el) : el, acts);
   // the format cannot be played here (or the file is gone from its folder): only the other ways stay
   const cannot = () => {
     if (!el.isConnected && !box.contains(el)) return;
-    el.removeAttribute('src'); el.replaceWith(h('div', { class: 'mnote' }, icon('warn'), t(f.path ? 'cantPlay' : 'cantPlayHere')));
+    el.removeAttribute('src'); (el.closest('.vwrap') || el).replaceWith(h('div', { class: 'mnote' }, icon('warn'), t(f.path ? 'cantPlay' : 'cantPlayHere')));
   };
   el.addEventListener('error', cannot);
   el.addEventListener('play', () => quiet(el));
@@ -1185,11 +1188,105 @@ function mediaBox(m, mine) {
       const b = core.outFiles.get(m.id);
       if (b) { src = ui.urls.get(m.id) || URL.createObjectURL(b); ui.urls.set(m.id, src); }
     }
-    if (src) el.src = src; else cannot();
+    if (src) { el.src = src; if (kind === 'video') posterFor(el, m.id, src); } else cannot();
   })();
   ui.media.set(m.id, box);
   return box;
 }
+// ------------------------------------------------------------------ the video player (2.4.1)
+// Its own buttons, the same on a computer and a phone: play, the time, moving in it, the sound (a level that slides up
+// from its button, with mute below it), and enlarging it to the whole screen (the phone may turn on its side).
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';   // no grey picture of the engine's own
+const clock = s => { s = Math.max(0, Math.floor(Number.isFinite(s) ? s : 0)); const h_ = Math.floor(s / 3600), m_ = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0'); return h_ ? `${h_}:${String(m_).padStart(2, '0')}:${x}` : `${m_}:${x}`; };
+function videoUi(el) {
+  const btn = (cls, ic, label, fn) => h('button', { class: 'vb ' + cls, type: 'button', title: label, 'aria-label': label, onclick: e => { e.stopPropagation(); fn(); } }, icon(ic));
+  const toggle = () => { if (el.paused || el.ended) el.play().catch(() => {}); else el.pause(); };
+  const big = h('button', { class: 'vbig', type: 'button', 'aria-label': t('vPlay'), onclick: e => { e.stopPropagation(); toggle(); } }, icon('play'));
+  const playB = btn('vplay', 'play', t('vPlay'), toggle);
+  const tm = h('span', { class: 'vtime', dir: 'ltr', text: '0:00 / 0:00' });
+  const seek = h('input', { type: 'range', class: 'vseek', min: '0', max: '1000', value: '0', step: '1', 'aria-label': t('vSeek'), dir: 'ltr' });
+  const volR = h('input', { type: 'range', class: 'vvolr', min: '0', max: '100', value: String(Math.round((ui.vol ?? 1) * 100)), step: '1', 'aria-label': t('vVolume') });
+  const muteB = btn('vmute', 'volumeOff', t('vMute'), () => { el.muted = !el.muted; if (!el.muted && el.volume === 0) el.volume = 0.5; });
+  const pop = h('div', { class: 'vpop', hidden: true, onclick: e => e.stopPropagation() }, h('div', { class: 'vvolbox' }, volR), muteB);
+  const volB = btn('vvol', 'volume', t('vVolume'), () => { pop.hidden = !pop.hidden; awake(); });
+  const fullB = btn('vfull', 'expand', t('vFull'), () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else (wrap.requestFullscreen ? wrap.requestFullscreen() : Promise.reject()).catch(() => { if (el.webkitEnterFullscreen) el.webkitEnterFullscreen(); });
+  });
+  const bar = h('div', { class: 'vbar', dir: 'ltr', onclick: e => e.stopPropagation() }, playB, tm, seek, h('div', { class: 'vvolw' }, volB, pop), fullB);
+  const wrap = h('div', { class: 'vwrap', onclick: () => { if (wrap.classList.contains('hide')) awake(); else toggle(); } }, el, big, bar);
+  el.volume = ui.vol ?? 1;
+  let dragging = false, hideT = 0;
+  const awake = () => { wrap.classList.remove('hide'); clearTimeout(hideT); if (!el.paused && pop.hidden) hideT = setTimeout(() => wrap.classList.add('hide'), 2800); };
+  const paint = () => {
+    const d = el.duration;
+    tm.textContent = clock(el.currentTime) + ' / ' + clock(d);
+    if (!dragging && Number.isFinite(d) && d > 0) seek.value = String(Math.round(el.currentTime / d * 1000));
+  };
+  const sound = () => {
+    const off = el.muted || el.volume === 0;
+    volB.replaceChildren(icon(off ? 'volumeOff' : 'volume')); muteB.replaceChildren(icon(off ? 'volume' : 'volumeOff'));
+    muteB.title = t(off ? 'vUnmute' : 'vMute'); muteB.setAttribute('aria-label', muteB.title); muteB.classList.toggle('on', off);
+    volR.value = String(el.muted ? 0 : Math.round(el.volume * 100));
+  };
+  const state = () => {
+    const on = !el.paused && !el.ended;
+    playB.replaceChildren(icon(on ? 'pause' : 'play')); playB.title = t(on ? 'vPause' : 'vPlay'); playB.setAttribute('aria-label', playB.title);
+    wrap.classList.toggle('on', on); awake();
+  };
+  el.addEventListener('timeupdate', paint); el.addEventListener('loadedmetadata', paint); el.addEventListener('durationchange', paint);
+  for (const e of ['play', 'pause', 'ended']) el.addEventListener(e, state);
+  el.addEventListener('volumechange', sound);
+  seek.addEventListener('input', () => { dragging = true; const d = el.duration; if (Number.isFinite(d)) { el.currentTime = seek.value / 1000 * d; tm.textContent = clock(el.currentTime) + ' / ' + clock(d); } awake(); });
+  seek.addEventListener('change', () => { dragging = false; });
+  volR.addEventListener('input', () => { const v = volR.value / 100; el.volume = v; el.muted = v === 0; ui.vol = v || ui.vol || 1; awake(); });
+  wrap.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') awake(); });
+  document.addEventListener('fullscreenchange', () => {
+    const full = document.fullscreenElement === wrap;
+    wrap.classList.toggle('full', full); fullB.replaceChildren(icon(full ? 'compress' : 'expand'));
+    fullB.title = t(full ? 'vFullExit' : 'vFull'); fullB.setAttribute('aria-label', fullB.title);
+  });
+  sound(); state();
+  return wrap;
+}
+/** A picture of the video before it plays: the phone draws one from the file; elsewhere a frame near its start. */
+async function posterFor(el, id, src) {
+  ui.thumbs ||= new Map();
+  const put = u => { if (u && /^data:image\/(jpeg|png);base64,/.test(u)) { ui.thumbs.set(id, u); el.poster = u; } };
+  if (ui.thumbs.has(id)) { el.poster = ui.thumbs.get(id); return; }
+  if (native.files && native.files.thumb && src.startsWith('/__media/')) { const u = await native.files.thumb(src).catch(() => null); if (u) return put(u); }
+  const g = document.createElement('video');
+  g.muted = true; g.preload = 'auto'; g.playsInline = true;
+  const done = () => { g.removeAttribute('src'); g.load(); };
+  const tm = setTimeout(done, 10000);
+  g.addEventListener('loadedmetadata', () => { try { g.currentTime = Math.min(0.5, (g.duration || 1) / 10); } catch (e) { done(); } }, { once: true });
+  g.addEventListener('seeked', () => {
+    clearTimeout(tm);
+    try {
+      const k = Math.min(1, 480 / Math.max(g.videoWidth, g.videoHeight, 1)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(g.videoWidth * k)); c.height = Math.max(1, Math.round(g.videoHeight * k));
+      if (g.videoWidth) { c.getContext('2d').drawImage(g, 0, 0, c.width, c.height); put(c.toDataURL('image/jpeg', 0.72)); }
+    } catch (e) {}
+    done();
+  }, { once: true });
+  g.addEventListener('error', () => { clearTimeout(tm); done(); }, { once: true });
+  g.src = src;
+}
+/** A name too long for its place moves slowly back and forth to show the whole of it (still, for those who asked for less motion). */
+function rollTitle(name) {
+  const sp = h('span', { text: name }), b = h('b', { class: 'rollt', title: name, dir: 'auto' }, sp);
+  let tries = 0;
+  const look = () => {
+    if (!b.isConnected) { if (tries++ < 120) requestAnimationFrame(look); return; }
+    const d = sp.scrollWidth - b.clientWidth;
+    b.classList.toggle('roll', d > 4);
+    if (d > 4) { const rtl = getComputedStyle(b).direction === 'rtl'; b.style.setProperty('--roll', (rtl ? d : -d) + 'px'); b.style.setProperty('--rt', Math.max(6, d / 25 + 4) + 's'); }
+  };
+  requestAnimationFrame(look);
+  if (window.ResizeObserver) new ResizeObserver(() => { tries = 0; look(); }).observe(b);
+  return b;
+}
+
 /** Sounds and videos of the chats stop: a voice message, a call or the microphone takes over. */
 function hushMedia(keep) { for (const x of document.querySelectorAll('.mplay')) if (x !== keep) x.pause(); }
 /** Another chat: the players of this one go (a video left playing would go on unseen). */
@@ -1199,7 +1296,7 @@ function dropMedia() { if (!ui.media) return; for (const b of ui.media.values())
  *  the chat opened again, the chat of a game) neither stops it nor leaves it playing without a button. */
 function voiceSound(m) {
   let a = ui.sounds.get(m.id);
-  if (!a) { a = new Audio(); a.mid = m.id; a.chat = m.chat; a.addEventListener('ended', () => voiceAfter(a)); a.addEventListener('error', () => voiceAfter(a)); ui.sounds.set(m.id, a); }
+  if (!a) { a = new Audio(); ear.hook(a); a.mid = m.id; a.chat = m.chat; a.addEventListener('ended', () => voiceAfter(a)); a.addEventListener('error', () => voiceAfter(a)); ui.sounds.set(m.id, a); }
   return a;
 }
 /** auto: after the one before it. */
@@ -1230,7 +1327,7 @@ function voiceAfter(audio) {
 }
 const mayPlayNext = () => playNext() && !lock.locked && !inCall() && !ui.rec && !ui.recOpening;
 /** Voice messages being heard are paused: something else is to be heard, or the microphone opens. */
-function quiet(keep) { const a = ui.playing; ui.playing = null; if (a) a.pause(); gui.hush(); hushMedia(keep); }
+function quiet(keep) { const a = ui.playing; ui.playing = null; if (a) a.pause(); if (ear.state.handed && ear.state.handed !== keep) ear.takeBack(); gui.hush(); hushMedia(keep); }
 
 /** d: one not sent yet (its sound is in d.url). */
 function voicePlayer(m, d) {

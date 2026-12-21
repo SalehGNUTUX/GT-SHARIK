@@ -243,6 +243,8 @@ object Engine {
                 act.chooseFiles(cb, p)
                 return true
             }
+            override fun onShowCustomView(v: android.view.View, cb: CustomViewCallback) { activity?.showFull(v, cb) ?: cb.onCustomViewHidden() }
+            override fun onHideCustomView() { activity?.hideFull() }
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
                 if (BuildConfig.DEBUG) Log.d(TAG, "${m.messageLevel()}: ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
                 return true
@@ -430,6 +432,16 @@ object Engine {
                 "fshow" -> { activity?.showDownloads(); answer(id, null) }
                 "fopenfile" -> answer(id, openReceived(a.optString(0), a.optBoolean(1)))
                 "fmedia" -> fileIo.execute { call(id) { downloads.media(a.optString(0)) } }
+                "fthumb" -> fileIo.execute { call(id) { downloads.thumb(a.optString(0)) } }
+                // a sound at the ear (2.4.1): the sensor while one plays; the sound handed over; taken back
+                "earWatch" -> main.post { answer(id, !Stay.inCall && ear().watch(a.optBoolean(0))) }
+                "earPlay" -> fileIo.execute {
+                    val src = a.optString(0); val at = a.optDouble(1, 0.0).coerceAtLeast(0.0)
+                    val uri = if (src.startsWith("/__media/")) downloads.uriOf(src) else null
+                    val bytes = if (uri == null && src.startsWith("b64:") && src.length < 48_000_000) runCatching { android.util.Base64.decode(src.substring(4), android.util.Base64.DEFAULT) }.getOrNull() else null
+                    main.post { answer(id, !Stay.inCall && (uri != null || bytes != null) && ear().play(uri, bytes, at)) }
+                }
+                "earStop" -> main.post { answer(id, earPlayer?.stop() ?: -1.0) }
                 "attention" -> if (!foreground) Notifier.show(app, a.optString(0), a.optString(1))
                 "popup" -> {
                     val o = a.optJSONObject(0) ?: JSONObject()
@@ -583,6 +595,7 @@ object Engine {
     private fun callAudio(active: Boolean, speaker: Boolean) {
         // the service's types follow: with a call on, it also uses the microphone (set while the app is in front)
         if (Stay.inCall != active) { Stay.inCall = active; KeepAliveService.start(app) }
+        if (active) main.post { earPlayer?.let { if (it.stop() >= 0) proxy?.postMessage(JSONObject().put("ev", "earstop").toString()) } }
         main.post { (route ?: CallRoute(app).also { route = it }).set(active, speaker) }
         val pm = app.getSystemService(PowerManager::class.java)
         if (active) {
@@ -597,6 +610,8 @@ object Engine {
     /** The page that held a call is gone (restarted, or opened again): the microphone's service type, the call mode and the locks go too. */
     private fun endCallAudio() { if (Stay.inCall) callAudio(false, false) }
     private var route: CallRoute? = null
+    private var earPlayer: EarPlayer? = null
+    private fun ear() = earPlayer ?: EarPlayer(app, { route ?: CallRoute(app).also { route = it } }) { o -> proxy?.postMessage(o.toString()) }.also { earPlayer = it }
     private var netWatch: NetWatch? = null
     private var netWaits = false
     private var netTurn = 0

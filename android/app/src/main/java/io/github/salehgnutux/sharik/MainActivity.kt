@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
             // on the main page: the first press says so, a second one soon after leaves (messages keep arriving)
             private var askedAt = 0L
             private var hint: Toast? = null
-            override fun handleOnBackPressed() = Engine.back { say ->
+            override fun handleOnBackPressed() { if (!hideFull()) Engine.back { say ->
                 val now = SystemClock.elapsedRealtime()
                 hint?.cancel(); hint = null
                 when {
@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
                     say.isEmpty() || (askedAt != 0L && now - askedAt < 2500) -> { askedAt = 0L; moveTaskToBack(true) }
                     else -> { askedAt = now; hint = Toast.makeText(this@MainActivity, say, Toast.LENGTH_SHORT).also { it.show() } }
                 }
-            }
+            } }
         })
         callFrom(intent)
         if (savedInstanceState == null && ShareIn.take(this, intent)) Engine.shareArrived()
@@ -281,6 +281,29 @@ class MainActivity : ComponentActivity() {
             else -> null
         } ?: return done()
         launch(i) { done() }
+    }
+
+    // a video enlarged (2.4.1): the WebView hands its full-screen view over; it covers everything, the bars step aside,
+    // and the phone may turn on its side; Back, or the video's own button, brings the app back as it was
+    private var full: android.view.View? = null
+    private var fullDone: WebChromeClient.CustomViewCallback? = null
+    private var fullOrient = 0
+    fun showFull(v: android.view.View, cb: WebChromeClient.CustomViewCallback) {
+        if (full != null) { cb.onCustomViewHidden(); return }
+        full = v; fullDone = cb; fullOrient = requestedOrientation
+        (window.decorView as android.view.ViewGroup).addView(v, android.view.ViewGroup.LayoutParams(-1, -1))
+        v.setBackgroundColor(Color.BLACK)
+        fullScreen(true)
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+    }
+    fun hideFull(): Boolean {
+        val v = full ?: return false
+        full = null
+        (window.decorView as android.view.ViewGroup).removeView(v)
+        fullScreen(false)
+        requestedOrientation = fullOrient
+        fullDone?.let { fullDone = null; runCatching { it.onCustomViewHidden() } }
+        return true
     }
 
     /** A game with the phone on its side: the status and navigation bars step aside, and the edge by the camera is used too. */

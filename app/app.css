@@ -147,7 +147,7 @@ input, textarea { font: inherit; color: inherit; }
 .mbox .mhead { display: flex; align-items: center; gap: .6rem; min-width: 0; }
 .mbox .fi { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, #f59e0b, #fbbf24); color: #3b2600; flex: none; }
 .mbox .fi .ic { width: 18px; height: 18px; }
-.mbox .fn { flex: 1; min-width: 0; } .mbox .fn b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; } .mbox .fn span { font-size: .75rem; opacity: .8; }
+.mbox .fn { flex: 1; min-width: 0; } .mbox .fn b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; } .mbox .fn > span { font-size: .75rem; opacity: .8; }
 .mbox video.mplay { width: 100%; max-height: 60vh; border-radius: 12px; background: #000; display: block; }
 .mbox audio.mplay { width: 100%; height: 40px; display: block; }
 .mbox .macts { display: flex; flex-wrap: wrap; gap: .35rem; } .mbox .macts .btn { font-size: .78rem; padding: .25rem .6rem; }
@@ -158,7 +158,7 @@ input, textarea { font: inherit; color: inherit; }
 .filecard .fi .ic { width: 20px; height: 20px; }
 .filecard .fn { flex: 1; min-width: 0; }
 .filecard .fn b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
-.filecard .fn span { font-size: .75rem; opacity: .8; }
+.filecard .fn > span { font-size: .75rem; opacity: .8; }
 .filecard .acts { display: flex; gap: .2rem; }
 .filecard .acts button { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.15); }
 .in .filecard .acts button { background: var(--panel2); color: var(--accent); }
@@ -1316,3 +1316,32 @@ html[dir=rtl] .composer textarea:placeholder-shown { direction: rtl; }
 .tourway { border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 12px; padding: .7rem .8rem; margin: .6rem 0; }
 .tourway h3 { display: flex; align-items: center; gap: .5rem; margin: 0 0 .3rem; font-size: 1rem; } .tourway h3 .ic { color: var(--accent, #2a7); }
 .tourway p { margin: .2rem 0 .4rem; } .tourway .tourlist { margin: .3rem 0 .5rem; }
+
+/* 2.4.1: a long name moves back and forth to show the whole of it */
+b.rollt { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+b.rollt.roll { text-overflow: clip; }
+b.rollt.roll > span { display: inline-block; animation: rollt var(--rt, 8s) ease-in-out infinite alternate; will-change: transform; }
+@keyframes rollt { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(var(--roll, 0)); } }
+@media (prefers-reduced-motion: reduce) { b.rollt.roll { text-overflow: ellipsis; } b.rollt.roll > span { animation: none; } }
+
+/* 2.4.1: the video player's own buttons */
+.vwrap { position: relative; border-radius: 12px; overflow: hidden; background: #000; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.vwrap video.mplay { width: 100%; max-height: 60vh; display: block; border-radius: 0; background: #000; object-fit: contain; }
+.vwrap.full { border-radius: 0; display: flex; flex-direction: column; justify-content: center; }
+.vwrap.full video.mplay { max-height: none; height: 100%; }
+.vwrap .vbig { position: absolute; inset: 0; margin: auto; width: 64px; height: 64px; border-radius: 50%; border: 0; background: rgba(255,255,255,.88); color: #111; display: grid; place-items: center; box-shadow: 0 4px 18px rgba(0,0,0,.35); cursor: pointer; }
+.vwrap .vbig .ic { width: 24px; height: 24px; margin-inline-start: 4px; }
+.vwrap.on .vbig { display: none; }
+.vwrap .vbar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: .35rem; padding: .9rem .5rem .4rem; background: linear-gradient(transparent, rgba(0,0,0,.72)); color: #fff; transition: opacity .25s; }
+.vwrap.hide .vbar { opacity: 0; pointer-events: none; } .vwrap.hide { cursor: none; }
+.vwrap .vb { flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; background: transparent; color: #fff; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.vwrap .vb:hover, .vwrap .vb:focus-visible { background: rgba(255,255,255,.16); }
+.vwrap .vb .ic { width: 17px; height: 17px; }
+.vwrap .vtime { font-size: .74rem; font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
+.vwrap .vseek { flex: 1; min-width: 40px; accent-color: #fbbf24; height: 4px; cursor: pointer; }
+.vwrap .vvolw { position: relative; flex: none; }
+.vwrap .vpop { position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%); background: rgba(20,20,24,.92); border-radius: 18px; padding: .5rem .2rem .3rem; display: flex; flex-direction: column; align-items: center; gap: .3rem; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+.vwrap .vpop[hidden] { display: none; }
+.vwrap .vvolbox { width: 34px; height: 110px; position: relative; }
+.vwrap .vvolr { position: absolute; width: 100px; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-90deg); accent-color: #fbbf24; cursor: pointer; margin: 0; }
+.vwrap .vmute.on { background: rgba(251,191,36,.25); color: #fbbf24; }
