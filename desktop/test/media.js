@@ -197,7 +197,7 @@ const fakeEar = page => page.evaluate(() => {
       s.muted = true; await s.play().catch(() => {}); await new Promise(r => setTimeout(r, 300));
       window.__earFire('ear', { ev: 'ear', near: true }); await new Promise(r => setTimeout(r, 800));
       const p = L.find(x => x[0] === 'play'); window.__earFire('ear', { ev: 'ear', near: false }); window.__earFire('earstop', { ev: 'earstop' }); s.pause();
-      return p || 'none';
+      return p || { none: L, src: (s.currentSrc || '').slice(0, 8), hooked: !!s.earHooked, blob: !!s.earBlob, err: window.__earErr || null, st: { near: window.__earApi.state.near, handed: !!window.__earApi.state.handed, el: window.__earApi.state.el === s } };
     });
     check('the sender\'s own sound (in memory) is handed over as its bytes', Array.isArray(mineEar) && mineEar[1].startsWith('b64:'), JSON.stringify(mineEar));
 
