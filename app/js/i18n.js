@@ -33,6 +33,7 @@ export const STR = {
     btPairTitle: 'لستما على شبكة واحدة؟ اقترنا بالبلوتوث', btPairHint: 'على الهاتف الآخر: «اجعل هاتفي مرئياً»، وعلى هذا: «ابحث عن هاتف»، ثم أكّدا رقم الاقتران على الهاتفين.',
     btVisible: 'اجعل هاتفي مرئياً', btFind: 'ابحث عن هاتف', btFinding: 'اختر الهاتف من القائمة، ثم أكّد الرقم على الهاتفين…', btPaired: n => `تم الاقتران بـ«${n}». سيظهر في القائمة أعلاه بعد لحظات إن كان «شارك» يعمل عليه.`,
     btVisibleOn: 'هاتفك مرئي دقيقتين: ابحث عنه الآن من الهاتف الآخر.', btCancelled: 'أُلغي الاقتران.', btDenied: 'يحتاج إذن البلوتوث.', btOff: 'شغّل البلوتوث أولاً.', btFailed: 'لم يتم الاقتران، حاول مرة أخرى وأبقِ الهاتفين متقاربين.',
+    openOutside: 'افتحه في مشغّل آخر', cantPlay: 'لا يمكن تشغيل هذه الصيغة هنا: افتحه في مشغّل آخر', cantPlayHere: 'لا يمكن تشغيله هنا',
     retry: 'أعد المحاولة', resend: 'أعد الإرسال', resendPick: 'الملف لم يعد عند التطبيق: أرسله من جديد من مكانه', peerSpace: 'لا مساحة كافية على الجهاز الآخر', peerDisk: 'تعذّر الحفظ على الجهاز الآخر', peerUser: 'أوقفه الطرف الآخر', copy: 'نسخ', delete: 'حذف عندي', open: 'فتح', showFolder: 'في المجلد', voiceMsg: 'رسالة صوتية', photo: 'صورة', file: 'ملف',
     today: 'اليوم', yesterday: 'أمس', copied: 'نُسخ',
     // calls
@@ -287,6 +288,7 @@ export const STR = {
     btPairTitle: 'Not on the same network? Pair over Bluetooth', btPairHint: 'On the other phone: "Make my phone visible"; on this one: "Find a phone"; then confirm the pairing number on both.',
     btVisible: 'Make my phone visible', btFind: 'Find a phone', btFinding: 'Pick the phone in the list, then confirm the number on both…', btPaired: n => `Paired with ${n}. It shows in the list above in a moment if Sharik runs on it.`,
     btVisibleOn: 'Your phone is visible for two minutes: find it now from the other phone.', btCancelled: 'Pairing cancelled.', btDenied: 'Bluetooth permission is needed.', btOff: 'Turn Bluetooth on first.', btFailed: 'Not paired; try again with the phones close together.',
+    openOutside: 'Open in another player', cantPlay: 'This format cannot be played here: open it in another player', cantPlayHere: 'It cannot be played here',
     retry: 'Retry', resend: 'Send again', resendPick: 'The app no longer has this file: send it again from where it is', peerSpace: 'Not enough space on the other device', peerDisk: 'The other device could not save it', peerUser: 'Stopped by the other side', copy: 'Copy', delete: 'Delete for me', open: 'Open', showFolder: 'Show in folder', voiceMsg: 'Voice message', photo: 'Photo', file: 'File',
     today: 'Today', yesterday: 'Yesterday', copied: 'Copied',
     voiceCall: 'Voice call', videoCall: 'Video call', calling: 'Calling…', ringing: 'Ringing…', connecting: 'Connecting…',

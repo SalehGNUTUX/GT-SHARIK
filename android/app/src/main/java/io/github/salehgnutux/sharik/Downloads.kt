@@ -139,6 +139,69 @@ class Downloads(private val ctx: Context) {
         }.getOrNull()
     }
 
+    // ------------------------------------------------------------------ the app's own player (2.4.0)
+    private class M(val uri: Uri, val type: String)
+    private val media = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, M>() {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, M>?) = size > 500
+    })
+    private val rnd = java.security.SecureRandom()
+
+    /** A received sound or video for the page's player: only one of our files, and only when its first bytes say it is one. */
+    fun media(uriString: String): org.json.JSONObject? {
+        nameOf(uriString) ?: return null
+        val uri = Uri.parse(uriString)
+        val head = ByteArray(16)
+        val n = runCatching { ctx.contentResolver.openInputStream(uri)?.use { s -> var got = 0; while (got < 16) { val r = s.read(head, got, 16 - got); if (r < 0) break; got += r }; got } ?: 0 }.getOrDefault(0)
+        val type = mediaType(head, n) ?: return null
+        synchronized(media) { for ((k, v) in media) if (v.uri == uri) return org.json.JSONObject().put("url", "/__media/$k").put("type", v.type) }
+        val b = ByteArray(12); rnd.nextBytes(b)
+        val token = b.joinToString("") { "%02x".format(it) }
+        media[token] = M(uri, type)
+        return org.json.JSONObject().put("url", "/__media/$token").put("type", type)
+    }
+
+    /** What a file really is, from its first bytes (never its name), as in desktop/main.js. */
+    private fun mediaType(b: ByteArray, n: Int): String? {
+        fun at(o: Int, s: String) = n >= o + s.length && String(b, o, s.length, Charsets.ISO_8859_1) == s
+        fun u(i: Int) = b[i].toInt() and 0xff
+        if (at(4, "ftyp")) return if (n >= 12 && String(b, 8, 4, Charsets.ISO_8859_1) in setOf("M4A ", "M4B ", "F4A ")) "audio/mp4" else "video/mp4"
+        if (n >= 4 && u(0) == 0x1a && u(1) == 0x45 && u(2) == 0xdf && u(3) == 0xa3) return "video/webm"
+        if (at(0, "OggS")) return "audio/ogg"
+        if (at(0, "fLaC")) return "audio/flac"
+        if (at(0, "RIFF") && at(8, "WAVE")) return "audio/wav"
+        if (at(0, "ID3") || (n >= 2 && u(0) == 0xff && (u(1) and 0xe0) == 0xe0 && (u(1) and 0x06) != 0)) return "audio/mpeg"
+        if (n >= 2 && u(0) == 0xff && (u(1) and 0xf6) == 0xf0) return "audio/aac"
+        return null
+    }
+
+    /** /__media/<token>: the file in pieces, as the player asks for them (Range). */
+    fun serveMedia(u: Uri, range: String?): android.webkit.WebResourceResponse {
+        fun err(c: Int) = android.webkit.WebResourceResponse("text/plain", "utf-8", c, "No", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+        val e = media[u.lastPathSegment ?: ""] ?: return err(404)
+        return try {
+            val pfd = ctx.contentResolver.openFileDescriptor(e.uri, "r") ?: return err(404)
+            val size = pfd.statSize
+            val m = range?.let { Regex("^bytes=(\\d*)-(\\d*)$").find(it) }
+            var a = 0L; var z = size - 1
+            if (m != null) {
+                val (x, y) = m.destructured
+                if (x.isEmpty()) a = maxOf(0L, size - (y.toLongOrNull() ?: 0L)) else { a = x.toLong(); y.toLongOrNull()?.let { z = minOf(z, it) } }
+                if (a > z || a >= size) { pfd.close(); return android.webkit.WebResourceResponse(e.type, null, 416, "Range", mapOf("Content-Range" to "bytes */$size"), java.io.ByteArrayInputStream(ByteArray(0))) }
+            }
+            val ins = android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd)
+            runCatching { ins.channel.position(a) }.onFailure { var left = a; while (left > 0) { val k = ins.skip(left); if (k <= 0) break; left -= k } }
+            val len = if (size > 0) z - a + 1 else 0L
+            val body = object : java.io.FilterInputStream(ins) {
+                var left = len
+                override fun read(): Int { if (left <= 0) return -1; val r = super.read(); if (r >= 0) left--; return r }
+                override fun read(buf: ByteArray, off: Int, n: Int): Int { if (left <= 0) return -1; val r = super.read(buf, off, minOf(n.toLong(), left).toInt()); if (r > 0) left -= r; return r }
+            }
+            val h = mutableMapOf("Accept-Ranges" to "bytes", "Content-Length" to len.toString(), "Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff")
+            if (m != null) h["Content-Range"] = "bytes $a-$z/$size"
+            android.webkit.WebResourceResponse(e.type, null, if (m != null) 206 else 200, if (m != null) "Partial Content" else "OK", h, body)
+        } catch (x: Exception) { err(500) }
+    }
+
     private fun legacyDirOf(root: String) = if (root == "received")
         File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER)
         else File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), FOLDER)

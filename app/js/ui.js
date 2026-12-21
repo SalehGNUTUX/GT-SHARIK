@@ -906,7 +906,7 @@ function renderWelcome() {
 
 function openChat(id) {
   if (!core.contacts.has(id) && !core.groups.has(id)) { ui.chat = null; renderWelcome(); $('#app').classList.remove('chatting'); return; }
-  if (ui.chat !== id) { quietDrafts(); ui.sel = null; ui.reply = null; ui.edit = null; }
+  if (ui.chat !== id) { quietDrafts(); dropMedia(); ui.sel = null; ui.reply = null; ui.edit = null; }
   ui.chat = id;
   ui.msgMap = new Map();
   for (const [k, u] of ui.urls) if (!ui.playing || ui.playing.mid !== k) { URL.revokeObjectURL(u); ui.urls.delete(k); }      // the one being heard goes on
@@ -941,7 +941,7 @@ window.__sharikBack = () => {
 };
 window.__sharikExitText = () => t('backAgain');
 
-function closeChat() { quietDrafts(); ui.sel = null; ui.reply = null; ui.edit = null; ui.chat = null; $('#app').classList.remove('chatting'); renderWelcome(); renderList(); }
+function closeChat() { quietDrafts(); dropMedia(); ui.sel = null; ui.reply = null; ui.edit = null; ui.chat = null; $('#app').classList.remove('chatting'); renderWelcome(); renderList(); }
 
 function renderHead() {
   const id = ui.chat, el = $('#head'); if (!el) return;
@@ -1036,6 +1036,7 @@ function bubble(m, mine) {
   } else if (m.kind === 'voice' && m.state !== 'receiving') b.append(voicePlayer(m));
   else if (m.kind === 'call') { b.classList.add('tap'); b.append(callRow(m)); b.addEventListener('click', () => callBack(m)); }
   else if (m.kind === 'game') { b.classList.add('tap'); b.append(gui.logRow(m)); b.addEventListener('click', () => playAgain(m)); }
+  else if (mediaKind(m) && m.state !== 'receiving' && m.state !== 'sending' && m.state !== 'failed' && m.state !== 'cancelled' && !(mine && m.state === 'pending' && !core.outFiles.get(m.id))) { b.classList.add('mfile', mediaKind(m)); b.append(mediaBox(m, mine)); }
   else b.append(fileCard(m, mine));
   b.append(meta(m, mine));
   if (mine && (m.state === 'failed' || (m.state === 'cancelled' && m.file))) b.append(h('button', { class: 'btn', onclick: () => resend(m) }, icon('refresh'), t(m.state === 'cancelled' ? 'resend' : 'retry')));
@@ -1072,6 +1073,51 @@ function fileCard(m, mine) {
   return wrap;
 }
 
+// ------------------------------------------------------------------ sounds and videos sent as files (2.4.0)
+// Played in the chat by the app's own player, whatever the chat (private, group, channel). The file stays where it was
+// saved: the player reads it through the app (only a file of the app's Downloads folder, whose first bytes say it is a
+// sound or a video), and the buttons to open it in another app and to show it in its folder stay.
+const VIDEO_EXT = /\.(mp4|m4v|webm|mkv|mov|ogv|3gp|3g2|avi|wmv|flv|mpe?g|ts)$/i, AUDIO_EXT = /\.(mp3|m4a|m4b|aac|ogg|oga|opus|wav|flac|wma|amr|aiff?|mka)$/i;
+function mediaKind(m) {
+  if (m.kind !== 'file' || !m.file || typeof m.file.name !== 'string') return null;
+  return VIDEO_EXT.test(m.file.name) ? 'video' : AUDIO_EXT.test(m.file.name) ? 'audio' : null;
+}
+/** One player for a message, kept: drawing the message again (a reaction, a read mark) neither stops it nor starts it over. */
+function mediaBox(m, mine) {
+  const box0 = (ui.media ||= new Map()).get(m.id);
+  if (box0) return box0;
+  const f = m.file, kind = mediaKind(m);
+  const el = h(kind, { class: 'mplay', controls: '', preload: 'metadata', ...(kind === 'video' ? { playsinline: '' } : {}) });
+  const acts = h('div', { class: 'macts' });
+  const outside = () => h('button', { class: 'btn', onclick: () => native.files.openFile(f.path) }, icon('play'), t('openOutside'));
+  if (f.path) acts.append(outside(), h('button', { class: 'btn', title: t('showFolder'), onclick: () => native.files.show(f.path) }, icon('folder'), t('showFolder')));
+  const head = h('div', { class: 'mhead' }, h('div', { class: 'fi' }, icon(kind === 'video' ? 'video' : 'music')),
+    h('div', { class: 'fn' }, h('b', { text: f.name, title: f.name, dir: 'auto' }), h('span', { text: size(f.size || 0) })));
+  const box = h('div', { class: 'mbox' }, head, el, acts);
+  // the format cannot be played here (or the file is gone from its folder): only the other ways stay
+  const cannot = () => {
+    if (!el.isConnected && !box.contains(el)) return;
+    el.removeAttribute('src'); el.replaceWith(h('div', { class: 'mnote' }, icon('warn'), t(f.path ? 'cantPlay' : 'cantPlayHere')));
+  };
+  el.addEventListener('error', cannot);
+  el.addEventListener('play', () => { quiet(); for (const x of document.querySelectorAll('.mplay')) if (x !== el) x.pause(); });
+  (async () => {
+    let src = null;
+    if (f.path && native.files && native.files.media) { const r = await native.files.media(f.path).catch(() => null); if (r && /^\/__media\/[0-9a-f]{24}$/.test(r.url)) src = r.url; }
+    else if (mine) {
+      const b = core.outFiles.get(m.id);
+      if (b) { src = ui.urls.get(m.id) || URL.createObjectURL(b); ui.urls.set(m.id, src); }
+    }
+    if (src) el.src = src; else cannot();
+  })();
+  ui.media.set(m.id, box);
+  return box;
+}
+/** Sounds and videos of the chats stop: a voice message, a call or the microphone takes over. */
+function hushMedia() { for (const x of document.querySelectorAll('.mplay')) x.pause(); }
+/** Another chat: the players of this one go (a video left playing would go on unseen). */
+function dropMedia() { if (!ui.media) return; for (const b of ui.media.values()) { const x = b.querySelector('.mplay'); if (x) { x.pause(); x.removeAttribute('src'); x.load(); } } ui.media.clear(); }
+
 /** The sound of a voice message: one for all the places it is drawn in, so that drawing it again (a reaction, a read mark,
  *  the chat opened again, the chat of a game) neither stops it nor leaves it playing without a button. */
 function voiceSound(m) {
@@ -1107,7 +1153,7 @@ function voiceAfter(audio) {
 }
 const mayPlayNext = () => playNext() && !lock.locked && !inCall() && !ui.rec && !ui.recOpening;
 /** Voice messages being heard are paused: something else is to be heard, or the microphone opens. */
-function quiet() { const a = ui.playing; ui.playing = null; if (a) a.pause(); gui.hush(); }
+function quiet() { const a = ui.playing; ui.playing = null; if (a) a.pause(); gui.hush(); hushMedia(); }
 
 /** d: one not sent yet (its sound is in d.url). */
 function voicePlayer(m, d) {
@@ -1186,6 +1232,8 @@ function onMessage(m, notify) {
       if (ob) ob.replaceWith(bubble(m, m.from === core.myId));
       if (end && !!or !== !!nr) el.scrollTop = el.scrollHeight;
       else old.replaceWith(...msgNodes(m, m).filter(n => !n.classList.contains('daysep')));
+      // a photo, voice message or file that has finished arriving in the open chat is read now (2.4.0: it stayed unread)
+      if (m.from !== core.myId && m.state === 'unread' && document.hasFocus() && !document.hidden) markRead(m.chat);
     } else if (el) {
       const near = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
       el.append(...msgNodes(m, ui.lastMsg));

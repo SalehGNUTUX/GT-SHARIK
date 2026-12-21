@@ -6,6 +6,15 @@ on:
   push:
     branches: ['dev/**']
   workflow_dispatch:
+    inputs:
+      tests:
+        description: 'Only these interface tests, as JSON (["media","msgs"]); empty: all of them'
+        required: false
+        default: ''
+      builds:
+        description: 'Also the Android and desktop builds'
+        type: boolean
+        default: true
 
 concurrency:
   group: tests-${{ github.ref }}
@@ -37,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [deletes, vdraft, vnext, newkey, irlink, iroh, qrlink, overlay, voice, e2e, msgs, narrow, wake, games, v13, pool, linked, groupauth, features, status, lock, side, bt, photo, edit, accounts, ring, tour, react, win, channel]
+        test: ${{ fromJSON(inputs.tests != '' && inputs.tests || '["deletes","vdraft","vnext","newkey","irlink","iroh","qrlink","overlay","voice","e2e","msgs","narrow","wake","games","v13","pool","linked","groupauth","features","status","lock","side","bt","photo","edit","accounts","ring","tour","react","win","channel","media"]') }}
     container:
       image: debian:trixie@sha256:a6a49c76a9f57125e5351d1fabd20e68b6ee5a0d4a2346dc95e793f240f081c9
       options: --privileged --shm-size=2g
@@ -64,6 +73,7 @@ jobs:
 
   android:
     name: Android build
+    if: github.event_name != 'workflow_dispatch' || inputs.builds
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -122,6 +132,7 @@ jobs:
 
   packages:
     name: Desktop packages
+    if: github.event_name != 'workflow_dispatch' || inputs.builds
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:

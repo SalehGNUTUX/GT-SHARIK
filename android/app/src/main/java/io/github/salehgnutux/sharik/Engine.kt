@@ -209,6 +209,7 @@ object Engine {
             override fun onPageStarted(view: WebView, url: String?, icon: android.graphics.Bitmap?) { endCallAudio() }
             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
                 if (req.url.scheme == "https" && req.url.host == DOMAIN && req.url.path?.startsWith("/share/") == true) return ShareIn.serve(app, req.url)
+                if (req.url.scheme == "https" && req.url.host == DOMAIN && Regex("^/__media/[0-9a-f]{24}$").matches(req.url.path ?: "")) return downloads.serveMedia(req.url, req.requestHeaders.entries.firstOrNull { it.key.equals("Range", true) }?.value)
                 if (req.url.scheme == "https" && req.url.host == DOMAIN) return loader.shouldInterceptRequest(req.url)
                 return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
             }
@@ -428,6 +429,7 @@ object Engine {
                 "fabort" -> fileIo.execute { call(id) { downloads.abort(a.getInt(0)); null } }
                 "fshow" -> { activity?.showDownloads(); answer(id, null) }
                 "fopenfile" -> answer(id, openReceived(a.optString(0)))
+                "fmedia" -> fileIo.execute { call(id) { downloads.media(a.optString(0)) } }
                 "attention" -> if (!foreground) Notifier.show(app, a.optString(0), a.optString(1))
                 "popup" -> {
                     val o = a.optJSONObject(0) ?: JSONObject()

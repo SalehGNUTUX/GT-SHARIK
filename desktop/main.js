@@ -9,6 +9,8 @@ const os = require('os');
 const { Net } = require('./net');
 const { Updater } = require('./updater');
 const { execFile } = require('child_process');
+const { Readable } = require('stream');
+const crypto = require('crypto');
 
 // several copies on one computer (for testing): SHARIK_PROFILE=name keeps separate data
 const profile = (process.env.SHARIK_PROFILE || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -212,6 +214,39 @@ function inDownloads(p) {
   return r.startsWith(d + path.sep) && fs.existsSync(r);
 }
 
+/**
+ * What a received file really is, from its first bytes (never from its name): a sound or a video the app's own player
+ * can be given, or null. Only these kinds are ever served to the page (2.4.0).
+ */
+function mediaType(b) {
+  const at = (o, s) => b.length >= o + s.length && b.toString('latin1', o, o + s.length) === s;
+  if (at(4, 'ftyp')) return /^(M4A |M4B |F4A )/.test(b.toString('latin1', 8, 12)) ? 'audio/mp4' : 'video/mp4';
+  if (b.length >= 4 && b.readUInt32BE(0) === 0x1a45dfa3) return 'video/webm';
+  if (at(0, 'OggS')) return 'audio/ogg';
+  if (at(0, 'fLaC')) return 'audio/flac';
+  if (at(0, 'RIFF') && at(8, 'WAVE')) return 'audio/wav';
+  if (at(0, 'ID3') || (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0 && (b[1] & 0x06) !== 0)) return 'audio/mpeg';
+  if (b.length >= 2 && b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return 'audio/aac';
+  return null;
+}
+const media = new Map();      // token → { p, type }: received sounds and videos the page may play, for this run only
+
+/** A sound or video of Downloads/GT-SHARIK, played in the app: read in pieces (the player asks for ranges), never whole. */
+function serveMedia(req, e) {
+  let st;
+  try { st = fs.statSync(e.p); } catch (x) { return new Response('gone', { status: 404 }); }
+  const size = st.size, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
+  let a = 0, z = size - 1;
+  if (m) {
+    if (m[1] === '') { a = Math.max(0, size - Number(m[2] || 0)); } else { a = Number(m[1]); if (m[2] !== '') z = Math.min(z, Number(m[2])); }
+    if (!(a <= z) || a >= size) return new Response('', { status: 416, headers: { 'content-range': `bytes */${size}` } });
+  }
+  const body = size ? Readable.toWeb(fs.createReadStream(e.p, { start: a, end: z })) : null;
+  const headers = { 'content-type': e.type, 'accept-ranges': 'bytes', 'content-length': String(size ? z - a + 1 : 0), 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' };
+  if (m) headers['content-range'] = `bytes ${a}-${z}/${size}`;
+  return new Response(body, { status: m ? 206 : 200, headers });
+}
+
 function uniquePath(dir, name) {
   let p = path.join(dir, name);
   if (!fs.existsSync(p)) return p;
@@ -274,6 +309,22 @@ function setupIpc() {
     return dest;
   });
   handle('fs:abort', h => { const f = files.get(h); if (!f) return; try { fs.closeSync(f.fd); fs.unlinkSync(f.tmp); } catch (e) {} files.delete(h); });
+  // a received sound or video for the app's own player: only a file of Downloads/GT-SHARIK (its real place, after any
+  // link), and only when its first bytes say it is one; a page address made for it alone, valid for this run
+  handle('fs:media', p => {
+    if (!inDownloads(p)) return null;
+    let real, head = Buffer.alloc(16), fd;
+    try { real = fs.realpathSync(p); } catch (e) { return null; }
+    if (!real.startsWith(fs.realpathSync(downloadsDir()) + path.sep) || !fs.statSync(real).isFile()) return null;
+    try { fd = fs.openSync(real, 'r'); head = head.subarray(0, fs.readSync(fd, head, 0, 16, 0)); } catch (e) { return null; } finally { if (fd !== undefined) fs.closeSync(fd); }
+    const type = mediaType(head);
+    if (!type) return null;
+    for (const [k, v] of media) if (v.p === real) return { url: '/__media/' + k, type };
+    const token = crypto.randomBytes(12).toString('hex');
+    media.set(token, { p: real, type });
+    if (media.size > 500) media.delete(media.keys().next().value);
+    return { url: '/__media/' + token, type };
+  });
   handle('fs:show', p => { if (inDownloads(p)) shell.showItemInFolder(p); else shell.openPath(downloadsDir()); });
   // a received file that could run something (script, launcher, program) is only shown in its folder, never opened
   handle('fs:open-file', p => {
@@ -373,6 +424,7 @@ app.whenReady().then(() => {
   // serve the interface from app:// (a secure origin, so WebCrypto, camera and microphone work)
   protocol.handle('app', req => {
     const u = new URL(req.url);
+    if (u.host === 'sharik' && /^\/__media\/[0-9a-f]{24}$/.test(u.pathname)) { const e = media.get(u.pathname.slice(9)); return e ? serveMedia(req, e) : new Response('not found', { status: 404 }); }
     // app://sharik/: the app; app://ring/: the ringing window's three files only (it is not the app: none of the app's
     // channels answer it, see fromApp)
     const dir = u.host === 'sharik' ? APP_DIR : u.host === 'ring' ? RING_DIR : null;

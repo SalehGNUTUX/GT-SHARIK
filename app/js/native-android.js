@@ -81,6 +81,7 @@
       abort: function (h) { return call('fabort', h); },
       show: function (p) { return call('fshow', p || ''); },
       openFile: function (p) { return call('fopenfile', p); },
+      media: function (p) { return call('fmedia', p); },
     },
     updates: {
       check: function (to) { return call('updCheck', to === 'global' ? 'global' : ''); },
