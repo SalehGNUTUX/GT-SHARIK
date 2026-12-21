@@ -55,8 +55,8 @@
 
 | المنصة | الحالة |
 |---|---|
-| لينكس (deb / rpm / AppImage) | **2.3.0 مستقر** (المحلية والشاملة) — [التنزيل](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
-| أندرويد 8+ | **2.3.0 مستقر** (المحلية والشاملة) — ملف APK من [صفحة الإصدار](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
+| لينكس (deb / rpm / AppImage) | **2.4.0 مستقر** (المحلية والشاملة) — [التنزيل](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
+| أندرويد 8+ | **2.4.0 مستقر** (المحلية والشاملة) — ملف APK من [صفحة الإصدار](https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest) |
 | أداة المتصفح [web/](https://salehgnutux.github.io/GT-SHARIK/web/) | متاحة — **لمشاركة الملفات فقط** بين شبكتين عبر الإنترنت، منفصلة عن التطبيق |
 
 ## البنية / Layout
