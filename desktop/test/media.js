@@ -104,6 +104,13 @@ const player = (page, name) => page.evaluate(name => {
     const link = path.join(B.home, 'Downloads', 'GT-SHARIK', 'link.mp4');
     try { fs.symlinkSync('/etc/hostname', link); } catch (e) {}
     check('a link in the folder pointing outside it is refused', await Q.evaluate(p => window.sharikNative.files.media(p), link) === null);
+    // opening a received file with an app of this computer (2.4.0): an install package only after a yes; only apps listed for it
+    const deb = path.join(B.home, 'Downloads', 'GT-SHARIK', 'tool.deb');
+    fs.writeFileSync(deb, Buffer.alloc(2048, 1));
+    const op = await Q.evaluate(async p => { const f = window.sharikNative.files; return { inst: await f.openFile(p), other: await f.openWith(p, 'evil.desktop', true), out: await f.openFile('/etc/passwd'), apps: await f.apps('/etc/passwd'), list: await f.apps(p) }; }, deb);
+    check('an install package: asked first, never opened unasked', op.inst === 'install', JSON.stringify(op));
+    check('…opened only with an app the computer listed for that file', op.other === 'denied' || op.other === 'install', JSON.stringify(op));
+    check('…and nothing outside the Downloads folder', op.out === 'denied' && Array.isArray(op.apps) && op.apps.length === 0 && Array.isArray(op.list), JSON.stringify(op));
     const range = await Q.evaluate(async () => {
       const src = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'song.wav').querySelector('audio').getAttribute('src');
       const r = await fetch(src, { headers: { range: 'bytes=0-43' } }), b = new Uint8Array(await r.arrayBuffer());

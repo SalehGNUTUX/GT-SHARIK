@@ -1,5 +1,32 @@
 # سجل التغييرات / Changelog
 
+## 2026-12-21 — 2.4.0: المكالمة الجماعية كما ينبغي، ومشاهدة الألعاب وحجز الدور، وصورة المجموعة، ومشغّل للفيديو والصوت
+
+- **المكالمة الجماعية:**
+  - تختار من تتصل بهم، أو الجميع.
+  - يرى باقي الأعضاء أن مكالمة جارية ومن فيها، ويطلبون الانضمام. يوافق عليهم أي مشارك، أو المالك والمشرفون فقط، حسب ما يختاره المالك.
+  - إن ألغى المتصل قبل أن يرد أحد يتوقف الرنين عند الجميع فوراً، وكان يستمر 45 ثانية.
+  - تبقى المكالمة ما دام فيها اثنان، ولو خرج من بدأها.
+- **مكالمة فيديو جماعية** بزر خاص في رأس المجموعة.
+- **ألعاب المجموعة:**
+  - من يقبل الدعوة بعد بدء اللعب يُخبَر بمن يلعب ويشاهد اللعبة مباشرة، وكان يبقى «في انتظار الموافقة».
+  - يرى باقي الأعضاء اللعبة الجارية في المحادثة ويشاهدونها.
+  - زر «احجز دورك» يضعك في الدور فتلعب الجولة التالية ضد الفائز، بترتيب الطلبات. ويمكنك إلغاء الحجز.
+  - خروج المضيف لا ينهي اللعبة: يستضيفها اللاعب التالي.
+- **صورة المجموعة والقناة:** شعار جاهز من 12، أو صورة يرفعها المالك أو المشرف، مع علامة تميّزها عن جهة الاتصال.
+- **الفيديو والملفات الصوتية** تعمل داخل البرنامج في كل المحادثات:
+  - للفيديو أدوات تشغيل وإيقاف وتقديم وصوت.
+  - الملف الصوتي يظهر بشكل غير الرسالة الصوتية.
+  - تبقى أزرار «افتحه في مشغّل آخر» و«أظهره في مجلده»، والصيغة غير المدعومة تُفتح في مشغّل خارجي.
+- **فتح الملفات المستلمة بتطبيقات النظام:** أي صيغة (PDF وغيرها) تُفتح بالتطبيق المناسب، مع قائمة اختيار حين يدعمها أكثر من تطبيق.
+  - ملف التثبيت (apk وdeb وrpm) يُفتح بعد تأكيد منك، وتسأل أداة التثبيت في النظام مرة أخرى.
+  - ما قد يشغّل برامج بنفسه (السكربتات والبرامج) يُعرض في مجلده فقط، حمايةً لجهازك.
+- **قفل التطبيق:** تختار ما يحميه القفل، كلاً على حدة: فتح التطبيق، والإعدادات، وعمليات الحذف.
+- **الدليل والخطوات:** ثلاث طرق للربط بعناوين وشرح: الربط المحلي، والربط عن بعد، وربط حسابك بجهاز آخر لك.
+- **إصلاح:** الصورة أو الرسالة الصوتية التي تصل إلى المحادثة المفتوحة كانت تبقى «غير مقروءة».
+
+**English:** Group calls: pick whom to ring; the other members see the call going on and who is in it, and ask to join (let in by anyone in the call, or only the owner and admins: the owner chooses); hanging up before anyone answers stops the ringing for everyone at once; the call goes on while two are in it, whoever started it. Group video calls. Group games: a member who accepts late, or anyone in the group, watches the game live; "Book your turn" plays the next round against the winner, in the order asked; when the host leaves, the next player hosts. A picture for groups and channels (12 emblems or a photo by the owner or an admin), always marked as a group. Videos and sound files play inside the app in every chat, with "open in another player" and "show in folder"; received files of any format open in the system's app for them, with a choice when several can (install packages after a yes; scripts and programs are only shown in their folder). The app lock guards opening the app, the settings and deleting, each on its own. The guide shows three ways to connect: local pairing, remote pairing, and linking your account to another device. Fixed: a photo or voice message arriving in the open chat stayed unread.
+
 ## 2026-12-20 — 2.3.0: الرسائل الصوتية تتوالى وحدها
 
 - **الانتقال التلقائي:** عند انتهاء رسالة صوتية تعمل الرسالة الصوتية التي تليها في المحادثة. مفعّل من البداية، ويُلغى من الإعدادات ← الرنات والتنبيهات، أو بالضغط المطول على زر التسجيل. ويعمل على الرسائل الواردة داخل اللعبة أيضاً.
