@@ -210,6 +210,8 @@ function wire() {
     native.focus && native.focus();
   });
   gcalls.on('activity', gid => { if (ui.chat === gid) renderHead(); });
+  games.on('going', gid => { if (ui.chat === gid) renderHead(); });
+  games.on('full', () => toast(t('gameFull'), 5000));
   // someone asks to join the call this device is in (and this device may let them in)
   gcalls.on('ask', ({ who }) => { sounds.play('msg'); toast(t('gcallWantsIn', core.displayName(who)), 6000); if (ui.callMin) { ui.callMin = false; renderGroupCall(gcalls._last); } });
   gcalls.on('asked', ({ grp, ok, why }) => {
@@ -1001,7 +1003,8 @@ function renderHead() {
       !direct ? null : h('button', { class: 'iconbtn', title: t('videoCall'), 'aria-label': t('videoCall'), onclick: () => startCall(id, true) }, icon('video')),
       (g && (g.closed || core.isChannel(g))) || (!g && !direct) ? null : h('button', { class: 'iconbtn', id: 'gamebtn', title: gui.title(), 'aria-label': gui.title(), onclick: () => gui.pick(id, dialog, closeDialog) }, icon('gamepad')),
       h('button', { class: 'iconbtn', title: t('contactInfo'), 'aria-label': t('contactInfo'), onclick: () => infoDialog(id) }, icon('info'))),
-    g && !g.closed && !g.removed && !core.isChannel(g) ? gcallBar(id) : null);
+    g && !g.closed && !g.removed && !core.isChannel(g) ? gcallBar(id) : null,
+    g && !g.closed && !g.removed && !core.isChannel(g) ? gameBar(id) : null);
   renderTyping();
 }
 
@@ -1088,6 +1091,29 @@ async function blobUrl(id) {
   return u;
 }
 
+/**
+ * A received file in an app of this device (2.4.0), any format: the one set for it, or a choice when several can open
+ * it (on Android, Android's own choice). An install package only after a yes (the system's installer asks again);
+ * what could run something by itself is shown in its folder instead.
+ */
+async function openReceived(f, sure = false) {
+  if (!f || !f.path) return;
+  const said = r => {
+    if (r === 'install') { ask(t('installAsk', f.name), { ok: t('installOpen') }).then(y => { if (y) openReceived(f, true); }); return; }
+    if (r === 'shown') toast(t('riskyShown'), 6000);
+    else if (r === 'denied') toast(t('fileGone'), 5000);
+    else if (r) toast(t('noAppFor'), 5000);
+  };
+  const files = native.files;
+  if (!files.apps) { said(await files.openFile(f.path, sure).catch(() => 'failed')); return; }
+  const apps = await files.apps(f.path).catch(() => []);
+  if (apps.length < 2) { said(apps.length ? await files.openWith(f.path, apps[0].id, sure).catch(() => 'failed') : await files.openFile(f.path, sure).catch(() => 'failed')); return; }
+  dialog('openwith', t('openWithApp'), [h('p', { class: 'muted', dir: 'auto', text: f.name }),
+    h('div', { class: 'applist', id: 'applist' }, apps.map(a => h('button', { class: 'btn wide' + (a.def ? ' primary' : ''), 'data-app': a.id, onclick: async () => { closeDialog(); said(await files.openWith(f.path, a.id, sure).catch(() => 'failed')); } },
+      h('span', { dir: 'auto', text: a.name }), a.def ? h('small', { text: ' · ' + t('defaultApp') }) : null))),
+    h('button', { class: 'btn ghost wide', onclick: () => { closeDialog(); native.files.show(f.path); } }, icon('folder'), t('showFolder'))]);
+}
+
 function fileCard(m, mine) {
   const f = m.file || {};
   const busy = m.state === 'sending' || m.state === 'receiving' || (mine && m.state === 'pending');
@@ -1097,7 +1123,7 @@ function fileCard(m, mine) {
   const acts = h('div', { class: 'acts' });
   if (busy) acts.append(h('button', { title: t('cancel'), onclick: () => core.cancelTransfer(m.id) }, icon('close')));
   if (!mine && f.path && !busy) {
-    acts.append(h('button', { title: t('open'), onclick: () => native.files.openFile(f.path) }, icon('download')),
+    acts.append(h('button', { title: t('openWithApp'), 'aria-label': t('openWithApp'), class: 'fopen', onclick: () => openReceived(f) }, icon('download')),
       h('button', { title: t('showFolder'), onclick: () => native.files.show(f.path) }, icon('folder')));
   }
   const card = h('div', { class: 'filecard' },
@@ -1125,7 +1151,7 @@ function mediaBox(m, mine) {
   const f = m.file, kind = mediaKind(m);
   const el = h(kind, { class: 'mplay', controls: '', preload: 'metadata', ...(kind === 'video' ? { playsinline: '' } : {}) });
   const acts = h('div', { class: 'macts' });
-  const outside = () => h('button', { class: 'btn', onclick: () => native.files.openFile(f.path) }, icon('play'), t('openOutside'));
+  const outside = () => h('button', { class: 'btn fopen', onclick: () => openReceived(f) }, icon('play'), t('openOutside'));
   if (f.path) acts.append(outside(), h('button', { class: 'btn', title: t('showFolder'), onclick: () => native.files.show(f.path) }, icon('folder'), t('showFolder')));
   const head = h('div', { class: 'mhead' }, h('div', { class: 'fi' }, icon(kind === 'video' ? 'video' : 'music')),
     h('div', { class: 'fn' }, h('b', { text: f.name, title: f.name, dir: 'auto' }), h('span', { text: size(f.size || 0) })));
@@ -1659,6 +1685,7 @@ function msgMenu(e, m) {
   if (m.chat === ui.chat && core.editable(m)) items.push(['edit', t('editMsg'), () => startEdit(m)]);
   if (shareable(m)) items.push(['forward', t('forward'), () => forwardDialog([m])], ['share', t('shareMsg'), () => shareSheet([m])]);
   if (!ui.sel) items.push(['selectAll', t('select'), () => enterSelect(m)]);
+  if (m.file && m.file.path && m.kind === 'file') items.push(['download', t('openWithApp'), () => openReceived(m.file)]);
   if (m.file && m.file.path) items.push(['folder', t('showFolder'), () => native.files.show(m.file.path)]);
   if (m.from === core.myId && (m.state === 'failed' || (m.state === 'cancelled' && m.file))) items.push(['refresh', t(m.state === 'cancelled' ? 'resend' : 'retry'), () => resend(m)]);
   if (m.state === 'sending' || m.state === 'receiving') items.push(['close', t('cancel'), () => core.cancelTransfer(m.id)]);
@@ -3355,6 +3382,18 @@ function askGroupCall(gid) {
   });
 }
 /** The bar of a group's chat: a call going on, who is in it, and a button to ask to join (or the asking going on). */
+/** A game going on in the group, this device not in it: who plays, and a button to watch (and book a turn there). */
+function gameBar(gid) {
+  const a = games.goingIn(gid);
+  if (!a) return null;
+  return h('div', { class: 'gcbar game', id: 'ggbar' }, icon('gamepad'), h('span', { dir: 'auto', text: t('gameOn', a.who.map(id => core.displayName(id)).join(' × ')) }),
+    h('button', { class: 'btn primary', id: 'ggbarwatch', onclick: () => {
+      const r = games.watch(gid);
+      if (r === 'busy') toast(t('gameBusyHere'));
+      else if (r !== 'ok') { toast(t('gameOver')); renderHead(); }
+    } }, icon('eye'), t('gameWatch')));
+}
+
 function gcallBar(gid) {
   const a = gcalls.running(gid);
   if (!a) return null;

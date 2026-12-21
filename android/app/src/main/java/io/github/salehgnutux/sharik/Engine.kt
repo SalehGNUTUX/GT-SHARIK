@@ -428,7 +428,7 @@ object Engine {
                 "fcommit" -> fileIo.execute { call(id) { downloads.commit(a.getInt(0)) } }
                 "fabort" -> fileIo.execute { call(id) { downloads.abort(a.getInt(0)); null } }
                 "fshow" -> { activity?.showDownloads(); answer(id, null) }
-                "fopenfile" -> answer(id, openReceived(a.optString(0)))
+                "fopenfile" -> answer(id, openReceived(a.optString(0), a.optBoolean(1)))
                 "fmedia" -> fileIo.execute { call(id) { downloads.media(a.optString(0)) } }
                 "attention" -> if (!foreground) Notifier.show(app, a.optString(0), a.optString(1))
                 "popup" -> {
@@ -564,9 +564,17 @@ object Engine {
         multicast = wm.createMulticastLock("sharik-discovery").apply { setReferenceCounted(false); acquire() }
     }
 
-    private fun openReceived(uri: String): String {
+    /**
+     * A received file in the app Android has for it (its own choice of apps when several can, 2.4.0). An app to install
+     * (.apk) only after the person said yes, and Android's installer asks again; what could run something else is shown
+     * in the Downloads list only.
+     */
+    private fun openReceived(uri: String, sure: Boolean): String {
         val name = downloads.nameOf(uri) ?: return "denied"
         val act = activity ?: return "denied"
+        val apk = name.endsWith(".apk", ignoreCase = true)
+        if (apk && !sure) return "install"
+        if (apk) return if (act.openUri(Uri.parse(uri), "application/vnd.android.package-archive")) "" else "failed"
         if (Downloads.RISKY.containsMatchIn(name)) { act.showDownloads(); return "shown" }
         return if (act.openUri(Uri.parse(uri))) "" else "failed"
     }

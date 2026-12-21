@@ -207,6 +207,32 @@ function safeName(n) {
 }
 
 const RISKY = /\.(desktop|sh|bash|zsh|csh|ksh|fish|run|bin|out|elf|service|appimage|exe|msi|bat|cmd|com|scr|ps1|vbs|js|jar|jnlp|hta|reg|url|py|pyw|pyz|pyc|pl|rb|php|phar|lua|tcl|deb|rpm|flatpak|flatpakref|flatpakrepo|snap|apk|lnk|html?|mht|mhtml|svg|xhtml)$/i;
+// install packages: opened only after the person said yes, by the system's installer (which asks again)
+const INSTALL = /\.(deb|rpm|flatpakref|flatpak|snap)$/i;
+const openers = new Map();    // file → (desktop id → desktop file): the apps listed for it, the only ones it may be opened with
+
+/** The apps that open a file, from the desktop's own lists (shared-mime-info and the .desktop files): its default first. */
+async function appsFor(p) {
+  const out = (cmd, args) => new Promise(res => execFile(cmd, args, { timeout: 8000 }, (e, so) => res(e ? '' : String(so))));
+  const mime = (await out('xdg-mime', ['query', 'filetype', p])).trim();
+  if (!/^[\w.+-]+\/[\w.+-]+$/.test(mime)) return [];
+  const txt = await out('gio', ['mime', mime]);
+  const def = (/:\s*([\w.@-]+\.desktop)\s*$/m.exec(txt.split('\n')[0] || '') || [])[1] || (await out('xdg-mime', ['query', 'default', mime])).trim();
+  const ids = [...new Set([def, ...[...txt.matchAll(/^\s+([\w.@-]+\.desktop)\s*$/gm)].map(m => m[1])].filter(Boolean))].slice(0, 30);
+  const dirs = [process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), ...(process.env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':'), '/var/lib/flatpak/exports/share', path.join(os.homedir(), '.local/share/flatpak/exports/share')];
+  const list = [];
+  for (const id of ids) {
+    let file = null;
+    for (const d of dirs) { for (const f of [path.join(d, 'applications', id), path.join(d, 'applications', id.replace(/-/g, '/'))]) if (!file && fs.existsSync(f)) file = f; }
+    if (!file) continue;
+    let txt2 = ''; try { txt2 = fs.readFileSync(file, 'utf8').split(/^\[(?!Desktop Entry)/m)[0]; } catch (e) { continue; }
+    if (/^(NoDisplay|Hidden)=true/m.test(txt2) || !/^Exec=/m.test(txt2)) continue;
+    const name = ((uiLang === 'ar' && /^Name\[ar\]=(.+)$/m.exec(txt2)) || /^Name=(.+)$/m.exec(txt2) || [])[1];
+    if (name && !list.some(a => a.id === id)) list.push({ id, file, name: name.trim().slice(0, 60), def: id === def });
+  }
+  return list;
+}
+
 function inDownloads(p) {
   if (typeof p !== 'string' || !p) return false;
   const d = downloadsDir();
@@ -327,10 +353,29 @@ function setupIpc() {
   });
   handle('fs:show', p => { if (inDownloads(p)) shell.showItemInFolder(p); else shell.openPath(downloadsDir()); });
   // a received file that could run something (script, launcher, program) is only shown in its folder, never opened
-  handle('fs:open-file', p => {
+  // a received file in the app the system has for it (2.4.0: also install packages, after the person said yes; the
+  // system's installer asks again). What would run by itself when opened (scripts, launchers, programs) is only shown.
+  handle('fs:open-file', (p, sure) => {
     if (!inDownloads(p)) return 'denied';
-    if (RISKY.test(p)) { shell.showItemInFolder(p); return 'shown'; }
+    if (INSTALL.test(p) && !sure) return 'install';
+    if (RISKY.test(p) && !INSTALL.test(p)) { shell.showItemInFolder(p); return 'shown'; }
     return shell.openPath(p);
+  });
+  // the apps of this computer that open such a file (its default first), to choose from
+  handle('fs:apps', async p => {
+    if (!inDownloads(p) || (RISKY.test(p) && !INSTALL.test(p))) return [];
+    const list = await appsFor(path.resolve(p)).catch(() => []);
+    openers.set(path.resolve(p), new Map(list.map(a => [a.id, a.file])));
+    return list.map(({ id, name, def }) => ({ id, name, def }));
+  });
+  handle('fs:open-with', async (p, id, sure) => {
+    if (!inDownloads(p)) return 'denied';
+    if (INSTALL.test(p) && !sure) return 'install';
+    const file = (openers.get(path.resolve(p)) || new Map()).get(id);      // only an app this computer listed for this very file
+    if (!file) return 'denied';
+    const run = (cmd, args) => new Promise(res => execFile(cmd, args, { timeout: 15000 }, e => res(!e)));
+    if (await run('gio', ['launch', file, path.resolve(p)]) || await run('gtk-launch', [id.replace(/\.desktop$/, ''), path.resolve(p)])) return '';
+    return shell.openPath(path.resolve(p));
   });
   on('ui:attention', (title, body) => {
     if (!win) return;

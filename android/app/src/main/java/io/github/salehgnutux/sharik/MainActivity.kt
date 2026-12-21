@@ -348,9 +348,12 @@ class MainActivity : ComponentActivity() {
         runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
-    fun openUri(uri: Uri): Boolean {
-        val type = contentResolver.getType(uri) ?: "application/octet-stream"
+    /** Android's own way: the app set for this kind of file, or its list to choose from (once or always) when several can. */
+    fun openUri(uri: Uri, as_: String? = null): Boolean {
+        val type = as_ ?: contentResolver.getType(uri) ?: "application/octet-stream"
         val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        return try { startActivity(Intent.createChooser(i, null)); true } catch (e: Exception) { false }
+        return try { startActivity(i); true } catch (e: android.content.ActivityNotFoundException) {
+            try { startActivity(Intent.createChooser(i, null)); true } catch (e2: Exception) { false }
+        } catch (e: Exception) { false }
     }
 }

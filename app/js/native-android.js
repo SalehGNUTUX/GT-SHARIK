@@ -80,7 +80,7 @@
       commit: function (h) { return call('fcommit', h); },
       abort: function (h) { return call('fabort', h); },
       show: function (p) { return call('fshow', p || ''); },
-      openFile: function (p) { return call('fopenfile', p); },
+      openFile: function (p, sure) { return call('fopenfile', p, !!sure); },
       media: function (p) { return call('fmedia', p); },
     },
     updates: {

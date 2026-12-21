@@ -1309,3 +1309,7 @@ html[dir=rtl] .composer textarea:placeholder-shown { direction: rtl; }
 .gcask > span { flex: 1; min-width: 0; }
 .pick.off { opacity: .5; }
 .head:has(.gcbar) { flex-wrap: wrap; }
+.applist { display: flex; flex-direction: column; gap: .4rem; margin: .6rem 0; } .applist .btn { justify-content: flex-start; }
+.gcask .btn:not(.primary) { background: rgba(255,255,255,.14); color: #fff; border-color: rgba(255,255,255,.3); }
+.gwatch { display: flex; align-items: center; justify-content: center; gap: .6rem; flex-wrap: wrap; margin: .3rem 0; } .gwatch .gnote { margin: 0; }
+.gcbar.game { background: color-mix(in srgb, var(--accent, #2a7) 12%, transparent); }

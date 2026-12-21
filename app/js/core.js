@@ -73,7 +73,7 @@ function setAddr(c, remote) {
 const rank = conn => conn.bt ? 0 : conn.ir ? 1 : conn.vpn ? 2 : 3;
 const far = conn => !!(conn.bt || conn.vpn || conn.ir);
 /** Messages that stay with one device of a person once begun: a call, a group call, a game. */
-const pinKind = t => typeof t !== 'string' ? null : t === 'gcall-on' || t === 'gcall-off' ? null : t.startsWith('gcall-') ? 'gcall' : t.startsWith('call') ? 'call' : t.startsWith('game-') ? 'game' : null;
+const pinKind = t => typeof t !== 'string' ? null : t === 'gcall-on' || t === 'gcall-off' || t === 'game-gon' || t === 'game-goff' ? null : t.startsWith('gcall-') ? 'gcall' : t.startsWith('call') ? 'call' : t.startsWith('game-') ? 'game' : null;
 
 export class Core {
   constructor(native) {

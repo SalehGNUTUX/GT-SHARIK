@@ -11,6 +11,11 @@
 // commits to a secret (sends only its hash), the others send their own, then the inviter reveals its secret,
 // checked against the hash. Nobody can steer the seed.
 //
+// Watching and booking a turn (2.4.0): a member who comes late (or was not invited) watches the game live, from a
+// snapshot the host sends (the seed, the moves of this round) and then every move the host passes on; "book your
+// turn" makes them a player, at the back of the queue (in the order asked). When the host leaves, the next player
+// in the list becomes the host. Members outside the game see that it is going on (the host says so now and then).
+//
 // Seats: the rules number the players of a round 0, 1, … ("seats"); s.seats[k] is the index in s.players of
 // whoever sits at seat k. A colour belongs to a seat, so every device shows the same player in the same colour.
 import { GAMES, MULTI, peerKnows, verCmp } from './game-rules.js';
@@ -22,6 +27,7 @@ const HISTORY_MAX = 2000;          // sittings kept in the game history (the old
 
 const ID_RE = /^[0-9a-f]{24}$/, HEX64 = /^[0-9a-f]{64}$/, HEX32 = /^[0-9a-f]{32}$/, PEER_RE = /^[0-9a-f]{32}$/, GRP_RE = /^g:[0-9a-f]{24}$/;
 const INVITE_TIMEOUT = 60000;
+const SAY_EVERY = 20000, FRESH = 60000, MAX_WATCH = 16;   // a game going on in a group: said this often, forgotten after; watchers at most
 // a player who does not play (since 1.3.8): out of reach or out of the app this long, or this long past the shot
 // clock, and the other may take the round; the late one's device is first asked to say "time" itself
 const AWAY_CLAIM = 45000, LATE_GRACE = 8000, LATE_CLAIM = 20000, CLAIM_SINCE = '1.3.8';
@@ -37,11 +43,15 @@ export class Games {
     this.handlers = {};
     this.aiSeq = 0;
     core.on('game', (from, m) => this._signal(from, m).catch(e => console.error(e)));
+    this.going = new Map();            // group → { gid, host, g, who, at }: a game going on there, this device not in it
     core.on('conn-lost', id => {
       const s = this.s; if (!s) return;
       if (s.kind === 'peer' && s.peer === id) this._finish('left');
       else if (s.kind === 'group' && s.players.includes(id)) this._gGone(id);
+      else if (s.kind === 'group' && s.watch) s.watch = s.watch.filter(x => x !== id);
     });
+    core.on('presence', (id, on) => { if (on) this._say(id); });
+    this.sayTimer = setInterval(() => { this._say(); this._expire(); }, SAY_EVERY);
   }
   on(ev, fn) { (this.handlers[ev] ||= []).push(fn); }
   emit(ev, ...a) { for (const f of this.handlers[ev] || []) f(...a); }
@@ -93,6 +103,7 @@ export class Games {
   }
   decline() {
     const s = this.s; if (!s) return;
+    if (s.kind === 'group' && s.watchAsk) { this.core.sendTo(s.host, { t: 'game-gunwatch', gid: s.gid }); this._finish('done'); return; }
     if (s.kind === 'group') { this.core.sendTo(s.host, { t: 'game-gno', gid: s.gid }); this._finish('declined'); return; }
     this._send({ t: 'game-no' }); this._finish('declined');
   }
@@ -102,6 +113,7 @@ export class Games {
     if (s.kind === 'local') { this._finish('done'); return; }
     if (s.kind === 'group') {
       if (s.step === 'ginvited') { this.decline(); return; }
+      if (this.watching(s)) { this.core.sendTo(s.host, { t: 'game-gunwatch', gid: s.gid }); this._finish('done'); return; }
       this._gBroadcast({ t: 'game-gleave' });
       this._finish(s.step === 'lobby' && this.isHost(s) ? 'cancelled' : 'done');
       return;
@@ -117,7 +129,7 @@ export class Games {
     const next = GAMES[s.g].move(s.st, seat, mv);
     if (!next) return false;
     if (s.kind === 'peer') this._send({ t: 'game-mv', r: s.round, n: s.st.n, mv });
-    else if (s.kind === 'group') this._gBroadcast({ t: 'game-gmv', r: s.round, n: s.st.n, mv });
+    else if (s.kind === 'group') { this._gBroadcast({ t: 'game-gmv', r: s.round, n: s.st.n, mv }); s.mvs.push(mv); }
     this._apply(next);
     return true;
   }
@@ -337,7 +349,7 @@ export class Games {
 
   _gJoin() {
     const s = this.s;
-    if (!s || s.kind !== 'group' || s.step !== 'ginvited') return;
+    if (!s || s.kind !== 'group' || s.step !== 'ginvited' || s.watchAsk) return;
     clearTimeout(s.timer);
     s.mine = hex(random(16));
     s.step = 'lobby';
@@ -355,23 +367,153 @@ export class Games {
     s.seed = this._seed(s.secret, s.players.slice(1).map(id => s.rnds[id]));
     for (const id of s.players.slice(1)) this.core.sendTo(id, { t: 'game-gstart', gid: s.gid, players: s.players, s: s.secret, rnds: s.players.slice(1).map(id => s.rnds[id]) });
     s.queue = s.players.map((_, i) => i);
+    s.watch = [];
     this._round(1);
+    this._say();
+  }
+
+  /** The host: someone who came late or asked to watch gets the table, then everything that happens at it. */
+  _gWatcher(id, late) {
+    const s = this.s;
+    s.watch = (s.watch || []).filter(x => x !== id);
+    if (s.watch.length >= MAX_WATCH) { this.core.sendTo(id, { t: 'game-gfull', gid: s.gid }); return; }
+    s.watch.push(id);
+    this.core.sendTo(id, this._snap(s));
+    this._state();
+  }
+  /** A new player (booked a turn): at the back of the queue, no rounds won yet. */
+  _added(id) {
+    const s = this.s;
+    let i = s.players.indexOf(id);
+    if (i >= 0) s.gone = s.gone.filter(x => x !== i);
+    else { s.players.push(id); s.score.push(0); i = s.players.length - 1; }
+    if (MULTI.has(s.g)) s.bench = (s.bench || []).filter(x => x !== i); else s.queue.push(i);
+    if (id === this.core.myId) { s.me = i; s.booking = false; }
+    this._state(); this._say();
+    // two at the table and nobody else had come: the next round can start
   }
 
   _seed(secret, rnds) { return secret + rnds.join(''); }
-  _gBroadcast(o) { const s = this.s; if (!s) return; for (const id of s.players) if (id !== this.core.myId && !s.gone.includes(s.players.indexOf(id))) this.core.sendTo(id, { ...o, gid: s.gid }); }
+  _gBroadcast(o) {
+    const s = this.s; if (!s) return;
+    for (const id of s.players) if (id !== this.core.myId && !s.gone.includes(s.players.indexOf(id))) this.core.sendTo(id, { ...o, gid: s.gid });
+    this._relay(this.core.myId, o);
+  }
+  /** The host passes what happens at the table on to those watching. */
+  _relay(by, o) {
+    const s = this.s;
+    if (!s || !this.isHost(s) || !s.watch || !s.watch.length) return;
+    for (const id of s.watch) this.core.sendTo(id, { t: 'game-grelay', gid: s.gid, by, m: { ...o, gid: s.gid } });
+  }
+  /** Watching only: in the group's game but not (or no longer) one of its players. */
+  watching(s = this.s) { return !!s && s.kind === 'group' && s.step === 'playing' && !this._isIn(s, this.core.myId); }
+  /** Still at this game's table (a player who has not left). */
+  _isIn(s, id) { const i = s.players.indexOf(id); return i >= 0 && !s.gone.includes(i); }
+  /** Where this device is in the queue (0, 1: at the table), or -1. */
+  myPlace(s = this.s) { if (!s || !s.queue) return -1; return s.queue.indexOf(s.players.indexOf(this.core.myId)); }
+
+  /** Watch the game going on in a group (asked of its host). */
+  watch(grp) {
+    if (this.s) return 'busy';
+    const a = this.going.get(grp);
+    if (!a || !this.core.isOnline(a.host)) return 'none';
+    this.s = { kind: 'group', grp, gid: a.gid, t0: Date.now(), host: a.host, players: [a.host], seats: [0], g: a.g, o: GAMES[a.g].options({}), me: -1, step: 'ginvited', watchAsk: true,
+      score: [0], rounds: 0, gone: [], pend: new Map() };
+    const n = this.s;
+    n.timer = setTimeout(() => { if (this.s === n && n.step === 'ginvited') this._finish('missed'); }, 15000);
+    this.core.sendTo(a.host, { t: 'game-gwatch', gid: a.gid });
+    this._state();
+    return 'ok';
+  }
+  /** Book a turn: play the next round against the winner, after those who booked before. */
+  book() {
+    const s = this.s;
+    if (!s || s.kind !== 'group' || s.step !== 'playing') return;
+    if (this.watching(s)) { s.booking = true; this.core.sendTo(s.host, { t: 'game-gbook', gid: s.gid }); this._state(); return; }
+    const i = s.players.indexOf(this.core.myId);
+    if (i >= 0 && (s.bench || []).includes(i)) { this._gBroadcast({ t: 'game-gsit', on: true }); this._sit(i, true); }
+  }
+  /** Give the booked turn back (still watching). Only while not at the table. */
+  unbook() {
+    const s = this.s, i = s ? s.players.indexOf(this.core.myId) : -1;
+    if (i < 0 || s.step !== 'playing' || s.seats.includes(i) && !s.st.over) return;
+    if ((s.bench || []).includes(i)) return;
+    this._gBroadcast({ t: 'game-gsit', on: false }); this._sit(i, false);
+  }
+  _sit(i, on) {
+    const s = this.s;
+    s.bench = (s.bench || []).filter(x => x !== i);
+    s.queue = (s.queue || []).filter(x => x !== i);
+    if (on) s.queue.push(i); else s.bench.push(i);
+    this._state(); this._say();
+  }
+  _sitting(s) { return this._active(s).filter(i => !(s.bench || []).includes(i)).length; }
+
+  /** The host tells the online members outside the game that it is going on (and who plays). */
+  _say(to) {
+    const s = this.s;
+    if (!s || s.kind !== 'group' || s.step !== 'playing' || !this.isHost(s)) return;
+    const g = this.core.groups.get(s.grp); if (!g) return;
+    const who = this._active(s).filter(i => !(s.bench || []).includes(i)).map(i => s.players[i]);
+    const msg = { t: 'game-gon', gid: s.gid, grp: s.grp, g: s.g, who };
+    for (const id of g.members) if ((!to || id === to) && id !== this.core.myId && !this._isIn(s, id) && !(s.watch || []).includes(id) && this.core.isOnline(id)) this.core.sendTo(id, msg);
+  }
+  _sayOff(s) {
+    const g = this.core.groups.get(s.grp); if (!g) return;
+    for (const id of g.members) if (id !== this.core.myId && this.core.isOnline(id)) this.core.sendTo(id, { t: 'game-goff', gid: s.gid, grp: s.grp });
+  }
+  _expire() { for (const [k, a] of this.going) if (Date.now() - a.at > FRESH) { this.going.delete(k); this.emit('going', k); } }
+  /** The game going on in a group, this device not in it: { gid, host, g, who } or null. */
+  goingIn(grp) { const a = this.going.get(grp); return a && Date.now() - a.at <= FRESH && !(this.s && this.s.gid === a.gid) ? a : null; }
+
+  /** What a watcher needs to see the table as it is: the seed, the queue, the score, and the moves of this round. */
+  _snap(s) {
+    return { t: 'game-gsnap', gid: s.gid, grp: s.grp, g: s.g, o: s.o, players: s.players, seed: s.seed, round: s.round, seats: s.seats, first: s.first, queue: s.queue,
+      score: s.score, gone: s.gone, bench: s.bench || [], rounds: s.rounds, mvs: s.mvs, result: s.st.over ? s.result : null, lastWinner: s.lastWinner ?? null };
+  }
+  async _fromSnap(from, m) {
+    const s = this.s;
+    const idx = a => Array.isArray(a) && a.length <= MAX_TABLE && a.every(i => Number.isInteger(i) && i >= 0 && i < m.players.length);
+    if (!Array.isArray(m.players) || m.players.length < 2 || m.players.length > MAX_TABLE || !m.players.every(x => PEER_RE.test(x)) || new Set(m.players).size !== m.players.length) return this._finish('error');
+    if (!m.players.includes(from) || !known(m.g) || m.g !== s.g || typeof m.seed !== 'string' || m.seed.length > 400 || !Number.isInteger(m.round) || m.round < 1) return this._finish('error');
+    if (!idx(m.seats) || m.seats.length < 2 || !idx(m.queue) || !idx(m.gone) || !idx(m.bench) || !Array.isArray(m.score) || m.score.length !== m.players.length || !m.score.every(Number.isInteger)) return this._finish('error');
+    if (!Array.isArray(m.mvs) || m.mvs.length > 5000 || ![0, 1].includes(m.first) && !MULTI.has(m.g)) return this._finish('error');
+    const o = GAMES[m.g].options(m.o);
+    let st = GAMES[m.g].init(o, m.first, m.seed + ':' + m.round, m.seats.length);
+    for (const mv of m.mvs) { const nx = GAMES[m.g].move(st, st.turn, mv); if (!nx) return this._finish('error'); st = nx; }
+    clearTimeout(s.timer);
+    Object.assign(s, { host: from, o, players: m.players, seed: m.seed, round: m.round, seats: m.seats, first: m.first, queue: m.queue, score: m.score, gone: m.gone, bench: m.bench,
+      rounds: Number.isInteger(m.rounds) ? m.rounds : 0, mvs: [...m.mvs], st, me: m.players.indexOf(this.core.myId), lastWinner: Number.isInteger(m.lastWinner) ? m.lastWinner : undefined,
+      step: 'playing', movedAt: Date.now(), result: null, pend: new Map() });
+    s.late = !s.watchAsk;
+    if (m.result && !st.over && Number.isInteger(m.result.winner) && m.result.winner >= -2 && m.result.winner < m.seats.length) { s.st = { ...st, over: true, winner: m.result.winner }; s.result = { winner: m.result.winner, why: String(m.result.why || 'end').slice(0, 12) }; }
+    else if (st.over) s.result = { winner: st.winner, why: st.why || 'end' };
+    this.going.delete(s.grp); this.emit('going', s.grp);
+    this._state();
+    this.emit('watch', s);
+  }
   _active(s) { return s.players.map((_, i) => i).filter(i => !s.gone.includes(i)); }
 
   /** A player left or lost the connection. */
   _gGone(id) {
     const s = this.s, i = s.players.indexOf(id);
     if (i < 0 || s.gone.includes(i)) return;
-    if (id === s.host) { this._finish('hostleft'); return; }
+    if (id === s.host && s.step !== 'playing') { this._finish('hostleft'); return; }
     if (s.step === 'lobby') { s.players.splice(i, 1); this._state(); return; }
     s.gone.push(i);
     s.queue = (s.queue || []).filter(x => x !== i);
+    if (id === s.host) {
+      // the host left a game going on: the next player in the list hosts it now (every device works out the same one)
+      const next = this._active(s)[0];
+      if (next === undefined) { this._finish('hostleft'); return; }
+      s.host = s.players[next];
+      if (this.isHost(s)) { s.watch = []; this._say(); }
+      // a watcher asks the new host for the table (it does not know who was watching)
+      else if (this.watching(s)) this.core.sendTo(s.host, { t: 'game-gwatch', gid: s.gid, again: true });
+    }
     this.emit('gone', { s, id });
     if (this._active(s).length < 2) { this._finish('alone'); return; }
+    if (this._sitting(s) < 2) { const b = (s.bench || []).find(x => !s.gone.includes(x)); if (b !== undefined) this._sit(b, true); }
     if (s.step === 'playing' && !s.st.over && s.seats.includes(i)) {
       // a player of this round left: the round stops without a winner
       s.st = { ...s.st, over: true, winner: -2 };
@@ -390,8 +532,9 @@ export class Games {
     let np = 2;
     if (s.kind === 'group') {
       const act = this._active(s);
-      if (MULTI.has(s.g)) { np = act.length; const k = (r - 1) % np; s.seats = [...act.slice(k), ...act.slice(0, k)]; s.first = 0; }
+      if (MULTI.has(s.g)) { const sit = act.filter(i => !(s.bench || []).includes(i)); np = sit.length; const k = (r - 1) % np; s.seats = [...sit.slice(k), ...sit.slice(0, k)]; s.first = 0; }
       else { s.queue = (s.queue || act).filter(i => act.includes(i)); s.seats = [s.queue[0], s.queue[1]]; s.first = r % 2 === 1 ? 0 : 1; }
+      s.mvs = [];
     } else {
       // the first round: the one who invited (or you) begins; then the winner of the last round, or after a draw the other one
       s.first = r === 1 ? 0 : s.lastWinner === 0 || s.lastWinner === 1 ? s.lastWinner : 1 - s.first;
@@ -434,7 +577,8 @@ export class Games {
     s.rounds++;
     // this device's own tally, for the history: won, lost, drawn (a void round counts for nothing)
     s.wld ||= [0, 0, 0];
-    if (winner === -1) s.wld[2]++; else if (winner >= 0) s.wld[s.seats[winner] === s.players.indexOf(this.core.myId) ? 0 : 1]++;
+    if (s.kind === 'group' && !s.seats.includes(s.players.indexOf(this.core.myId))) { /* watching this round: not this device's result */ }
+    else if (winner === -1) s.wld[2]++; else if (winner >= 0) s.wld[s.seats[winner] === s.players.indexOf(this.core.myId) ? 0 : 1]++;
     this._record(s);
     if (s.kind === 'group' && !MULTI.has(s.g) && s.queue && s.queue.length > 2) {
       // the winner stays at the table; the other (both after a draw, the one who sat longer first) waits at the back
@@ -450,7 +594,7 @@ export class Games {
    * after every round: with whom, which game and options, when it began and ended, and the rounds won, lost, drawn.
    */
   _record(s) {
-    if (!s.rounds) return;
+    if (!s.rounds || (s.kind === 'group' && !(s.wld || []).some(Boolean))) return;           // only watched: nothing of this device's to keep
     const name = s.kind === 'peer' ? this.core.contacts.get(s.peer)?.name : s.kind === 'group' ? this.core.groups.get(s.grp)?.name : '';
     const e = { id: s.gid, kind: s.kind === 'local' ? (s.ai ? 'ai' : 'guest') : s.kind, with: s.kind === 'peer' ? s.peer : s.kind === 'group' ? s.grp : (s.ai ? 'ai' : 'guest'),
       name: String(name || '').slice(0, 40), level: s.ai || null, g: s.g, o: s.o, t0: s.t0 || Date.now(), ts: Date.now(), rounds: s.rounds, wld: [...(s.wld || [0, 0, 0])],
@@ -478,8 +622,12 @@ export class Games {
     this.s = null;
     this.aiSeq++;
     clearTimeout(s.timer);
+    if (s.kind === 'group' && s.step === 'playing' && s.host === this.core.myId) {
+      for (const id of s.watch || []) this.core.sendTo(id, { t: 'game-grelay', gid: s.gid, by: this.core.myId, m: { t: 'game-gleave', gid: s.gid } });
+      if (this._active(s).length < 2 || reason !== 'done') this._sayOff(s);
+    }
     if (s.kind === 'peer' && (s.rounds > 0 || s.step === 'playing')) this.core.logGame(s.peer, { g: s.g, o: s.o, me: s.me, score: [s.score[s.me], s.score[1 - s.me]], rounds: s.rounds, ts: Date.now() });
-    if (s.kind === 'group' && s.rounds > 0) {
+    if (s.kind === 'group' && s.rounds > 0 && s.players.includes(this.core.myId)) {
       const me = s.players.indexOf(this.core.myId), best = Math.max(0, ...s.score.filter((_, i) => i !== me));
       this.core.logGame(s.grp, { g: s.g, o: s.o, me: 0, score: [s.score[me] || 0, best], rounds: s.rounds, players: s.players.length, ts: Date.now() });
     }
@@ -506,6 +654,7 @@ export class Games {
     if (this.seatId(s, s.st.turn) !== from) return this._bad();
     const next = GAMES[s.g].move(s.st, s.st.turn, m.mv);
     if (!next) return this._bad();                                     // the rules refuse it: never applied
+    s.mvs.push(m.mv);
     this._apply(next);
   }
 
@@ -533,6 +682,15 @@ export class Games {
       n.timer = setTimeout(() => { if (this.s === n && n.step === 'ginvited') this._finish('missed'); }, INVITE_TIMEOUT + 5000);
       this._state();
       this.emit('invite', n);
+      return;
+    }
+    if (m.t === 'game-gon' || m.t === 'game-goff') {
+      const group = this.core.groups.get(m.grp);
+      if (!GRP_RE.test(m.grp || '') || !group || group.removed || !group.members.includes(from)) return;
+      if (m.t === 'game-goff') { if (this.going.get(m.grp)?.gid === m.gid) { this.going.delete(m.grp); this.emit('going', m.grp); } return; }
+      if (!known(m.g) || !Array.isArray(m.who) || m.who.length > MAX_TABLE || !m.who.every(x => PEER_RE.test(x) && group.members.includes(x))) return;
+      this.going.set(m.grp, { gid: m.gid, host: from, g: m.g, who: m.who, at: Date.now() });
+      this.emit('going', m.grp);
       return;
     }
     if (!s || s.gid !== m.gid) return;
@@ -601,9 +759,14 @@ export class Games {
   }
 
   async _gSignal(from, m) {
-    const s = this.s, host = this.isHost(s), member = s.players.includes(from);
+    const s = this.s, host = this.isHost(s), member = s.players.includes(from), seated = this._isIn(s, from);
+    const inGroup = id => { const g = this.core.groups.get(s.grp); return !!g && !g.removed && g.members.includes(id); };
+    // the host passes on to the watchers what the players send it
+    if (host && member && s.step === 'playing' && ['game-gmv', 'game-gresign', 'game-gnext', 'game-gleave', 'game-gemo', 'game-gsit'].includes(m.t)) this._relay(from, m);
     switch (m.t) {
-      case 'game-gjoin': {                                   // to the host: someone joins, with their half of the seed
+      case 'game-gjoin':                                     // to the host: someone joins, with their half of the seed
+        if (host && s.step === 'playing' && inGroup(from) && !seated) { this._gWatcher(from, true); return; }   // too late to sit down: watches
+      {
         if (!host || s.step !== 'lobby' || !s.invited.includes(from) || s.players.includes(from) || !HEX32.test(m.s || '')) return;
         if (s.players.length >= (MULTI.has(s.g) ? MAX_MULTI : MAX_TABLE)) { this.core.sendTo(from, { t: 'game-gfull', gid: s.gid }); return; }
         s.players.push(from); s.rnds[from] = m.s;
@@ -611,8 +774,34 @@ export class Games {
         this._state();
         return;
       }
+      case 'game-gwatch':                                    // to the host: a member asks to watch
+        if (host && s.step === 'playing' && inGroup(from) && !seated) this._gWatcher(from, false);
+        return;
+      case 'game-gunwatch': if (host && s.watch) { s.watch = s.watch.filter(x => x !== from); this._say(from); } return;
+      case 'game-gbook': {                                   // to the host: a watcher books a turn
+        if (!host || s.step !== 'playing' || seated || !(s.watch || []).includes(from)) return;
+        const back = s.players.indexOf(from);                  // a player who had left comes back, in the same place
+        if (back < 0 && s.players.length >= (MULTI.has(s.g) ? MAX_MULTI : MAX_TABLE)) { this.core.sendTo(from, { t: 'game-gfull', gid: s.gid }); return; }
+        const m2 = { t: 'game-gadd', id: from, n: back >= 0 ? back : s.players.length };
+        this._gBroadcast(m2);                                // to the players (and passed on to the watchers)
+        this._added(from);
+        s.watch = s.watch.filter(x => x !== from);
+        this.core.sendTo(from, { ...m2, gid: s.gid });
+        return;
+      }
+      case 'game-gadd':                                      // from the host: a new player, at the back of the queue
+        if (from !== s.host || s.step !== 'playing' || !PEER_RE.test(m.id || '') || !inGroup(m.id) || this._isIn(s, m.id)) return;
+        if (!(m.n === s.players.length && !s.players.includes(m.id) && s.players.length < MAX_TABLE) && !(s.players[m.n] === m.id)) return;
+        this._added(m.id);
+        return;
+      case 'game-gsit':                                      // a player gives back (or books again) a turn
+        if (seated && s.step === 'playing') { const i = s.players.indexOf(from); if (m.on ? (s.bench || []).includes(i) : !s.seats.includes(i) || s.st.over) this._sit(i, !!m.on); }
+        return;
+      case 'game-gsnap':
+        if (from === s.host && (s.step === 'ginvited' || s.step === 'lobby' || this.watching(s))) await this._fromSnap(from, m);
+        return;
       case 'game-gno': if (host && s.step === 'lobby' && !s.declined.includes(from)) { s.declined.push(from); this._state(); } return;
-      case 'game-gfull': if (from === s.host) this._finish('full'); return;
+      case 'game-gfull': if (from === s.host) { if (s.booking) { s.booking = false; this.emit('full', s); this._state(); } else this._finish('full'); } return;
       case 'game-globby':
         if (from !== s.host || s.step !== 'lobby' || !Array.isArray(m.players) || m.players.length > MAX_TABLE || !m.players.every(x => PEER_RE.test(x))) return;
         s.players = m.players; this._state();
@@ -644,6 +833,13 @@ export class Games {
         if (s.step === 'ginvited' && from === s.host) { this._finish('missed'); return; }
         if (member) this._gGone(from);
         return;
+      case 'game-grelay': {                                  // to a watcher, from the host: what happened at the table
+        if (from !== s.host || !this.watching(s) || !m.m || typeof m.m !== 'object' || m.m.gid !== s.gid) return;
+        const t = m.m.t;
+        if (!['game-gmv', 'game-gresign', 'game-gnext', 'game-gleave', 'game-gemo', 'game-gadd', 'game-gsit'].includes(t) || !s.players.includes(m.by)) return;
+        if (t === 'game-gadd') { if (m.by === s.host) return this._gSignal(from, m.m); return; }
+        return this._gSignal(m.by, m.m);
+      }
       case 'game-gemo':
         if (member && Number.isInteger(m.e) && m.e >= 0 && m.e < EMOTES.length) this.emit('emote', { from, e: m.e });
         return;

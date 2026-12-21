@@ -48,7 +48,9 @@ contextBridge.exposeInMainWorld('sharikNative', {
     commit: h => ipcRenderer.invoke('fs:commit', h),
     abort: h => ipcRenderer.invoke('fs:abort', h),
     show: p => ipcRenderer.invoke('fs:show', p),
-    openFile: p => ipcRenderer.invoke('fs:open-file', p),
+    openFile: (p, sure) => ipcRenderer.invoke('fs:open-file', p, !!sure),
+    apps: p => ipcRenderer.invoke('fs:apps', p),
+    openWith: (p, id, sure) => ipcRenderer.invoke('fs:open-with', p, id, !!sure),
     media: p => ipcRenderer.invoke('fs:media', p),
   },
   // a device key on the clipboard (64 hex digits), or '': nothing else of the clipboard reaches the page

@@ -62,7 +62,8 @@ const TX = {
     round: r => `الجولة ${r}`, roundsWon: n => `الجولات: ${n}`, points: 'النقاط في هذه الجولة', yourTurn: 'دورك', theirTurn: n => `دور «${n}»`, you: 'أنت',
     won: 'فزت بهذه الجولة!', lost: n => `فاز «${n}» بهذه الجولة`, wonBy: n => `فاز «${n}»!`, draw: 'تعادل', void: 'توقفت الجولة: خرج أحد اللاعبين',
     cardWin: 'فزت!', cardLose: 'خسرت هذه الجولة', cardDraw: 'تعادل', cardLoseHint: 'لا بأس، الجولة القادمة لك!', cardClose: 'إغلاق (تبقى في اللعبة)',
-    watching: 'تشاهد هذه الجولة', watchers: 'ينتظرون دورهم', queueNote: 'الفائز يبقى، ويدخل التالي في الدور',
+    watching: 'تشاهد هذه الجولة', lateNote: w => `${w} يلعبان الآن. يمكنك المشاهدة، واحجز دورك لتلعب الجولة التالية ضد الفائز.`, watchingAll: 'تشاهد اللعبة',
+    book: 'احجز دورك', unbook: 'ألغِ الحجز', booking: 'يُرسل الطلب…', place: n => n === 1 ? 'أنت التالي' : `دورك بعد ${n - 1}`, loadingGame: 'تُحمَّل اللعبة…', watchers: 'ينتظرون دورهم', queueNote: 'الفائز يبقى، ويدخل التالي في الدور',
     pass: n => `لا حركة لـ«${n}»، فيلعب الآخر مرة أخرى`,
     why: { away: 'لم يلعب الخصم في وقته (خرج أو انقطع)', resign: 'بالاستسلام', mate: 'كِش مات', stalemate: 'لا حركة للملك (جمود)', repeat: 'تكرّر الوضع ثلاث مرات', fifty: '50 حركة بلا أسر', material: 'لا قطع تكفي للفوز', left: 'خرج لاعب', few: 'بقيت له قطعتان فقط', blocked: 'لا تستطيع قطعه الحركة',
       eight: 'أدخل السوداء في الجيب المسمّى', eightfoul: 'سقطت السوداء مع خطأ', eightearly: 'سقطت السوداء قبل أوانها', eightwrong: 'سقطت السوداء في جيب غير المسمّى', long: 'طالت المباراة كثيراً' },
@@ -109,7 +110,8 @@ const TX = {
     round: r => `Round ${r}`, roundsWon: n => `Rounds: ${n}`, points: 'Points this round', yourTurn: 'Your turn', theirTurn: n => `${n}’s turn`, you: 'You',
     won: 'You won this round!', lost: n => `${n} won this round`, wonBy: n => `${n} wins!`, draw: 'Draw', void: 'The round stopped: a player left',
     cardWin: 'You win!', cardLose: 'You lost this round', cardDraw: 'Draw', cardLoseHint: 'Never mind, the next one is yours!', cardClose: 'Close (you stay in the game)',
-    watching: 'You are watching this round', watchers: 'Waiting for their turn', queueNote: 'The winner stays, the next one comes in',
+    watching: 'You are watching this round', lateNote: w => `${w} are playing now. You can watch, and book your turn to play the next round against the winner.`, watchingAll: 'You are watching the game',
+    book: 'Book your turn', unbook: 'Give back my turn', booking: 'Asking…', place: n => n === 1 ? 'You are next' : `Your turn after ${n - 1}`, loadingGame: 'Loading the game…', watchers: 'Waiting for their turn', queueNote: 'The winner stays, the next one comes in',
     pass: n => `${n} has no move: the other plays again`,
     why: { away: 'the other player did not play in time (left or cut off)', resign: 'by resignation', mate: 'checkmate', stalemate: 'stalemate', repeat: 'same position three times', fifty: '50 moves without a capture', material: 'not enough pieces to win', left: 'a player left', few: 'down to two pieces', blocked: 'none of their pieces can move',
       eight: 'the 8 in the called pocket', eightfoul: 'the 8 went in with a foul', eightearly: 'the 8 went in too early', eightwrong: 'the 8 went in another pocket than the one called', long: 'the game went on too long' },
@@ -246,7 +248,7 @@ export function initGameUi(x) {
   const ui = { min: false, sel: -1, promo: null, mor: null, lvl: false, key: '', odd: null, tick: null, cardOff: '', fxKey: '', emo: false, rec: null, voices: [], rot: false, more: false, missed: 0, peek: null, pane: null };
 
   // an invitation rings with its own tune (not a call's, not a message's) until it is answered, or gone
-  const ringing = () => { const s = games.s; return !!s && (s.step === 'invited' || s.step === 'ginvited'); };
+  const ringing = () => { const s = games.s; return !!s && !s.watchAsk && (s.step === 'invited' || s.step === 'ginvited'); };
   games.on('state', () => { if (!ringing()) { clearTimeout(ui.ringAgain); sounds.stop('game'); native.popupClose && native.popupClose('game'); } render(); stallTick(); });
   // the other player does not play (gone, out of the app, past the clock): said, and after a while the round can be taken
   ui.stallKey = '';
@@ -585,6 +587,9 @@ export function initGameUi(x) {
       body.append(h('div', { class: 'gwait' }, avatar(s.peer, 'xl'), h('p', { text: T_.invites(name(s.peer), T_.names[s.g]) + optLabel(s) }), gameIcon(s.g, 'big')));
       foot.append(h('button', { class: 'btn', id: 'gamedecline', onclick: () => games.decline() }, T_.decline),
         h('button', { class: 'btn primary', id: 'gameaccept', onclick: () => games.accept() }, icon('gamepad'), T_.accept));
+    } else if (s.step === 'ginvited' && s.watchAsk) {
+      body.append(h('div', { class: 'gwait' }, h('i', { class: 'spinner' }), h('p', { text: T_.loadingGame })));
+      foot.append(h('button', { class: 'btn', id: 'gamecancel', onclick: () => games.leave() }, T_.cancel));
     } else if (s.step === 'ginvited') {
       const grp = core.groups.get(s.grp);
       body.append(h('div', { class: 'gwait' }, avatar(s.grp, 'xl'), h('p', { text: T_.ginvites(name(s.host), T_.names[s.g], grp ? grp.name : '') + optLabel(s) }), gameIcon(s.g, 'big')));
@@ -602,7 +607,7 @@ export function initGameUi(x) {
       const seat = games.mySeat(s);
       if (local && ui.lvl) body.append(levelPick(s));
       body.append(players(s), h('div', { class: 'gstall', id: 'gstall', role: 'status', hidden: true }), h('div', { class: 'gstatus' + (s.st.over ? ' end' : games.myTurn() ? ' mine' : ''), id: 'gamestatus', text: statusText(s) }));
-      if (s.kind === 'group' && seat < 0 && !s.st.over) body.append(h('p', { class: 'gnote', text: T_.watching }));
+      if (s.kind === 'group' && seat < 0) body.append(watchBar(s));
       // never a null child: Element.append() would show it as the text "null" (as it did under the board)
       put(body, board(s), side ? sideTalk(s) : commBar(s));
       // billiards: the winning (or losing) shot rolls first; the result shows once the balls have stopped
@@ -646,6 +651,19 @@ export function initGameUi(x) {
   }
 
   // ---------------------------------------------------------------- the group's waiting room
+  // watching a group's game: why, where this device is in the queue, and the button to book (or give back) a turn
+  function watchBar(s) {
+    const T_ = T(), watcher = games.watching(s), place = games.myPlace(s), i = s.players.indexOf(core.myId);
+    const sat = s.seats.map(k => label(s, s.players[k])).join(' و');
+    const note = watcher && s.late && !s.rounds ? T_.lateNote(sat) : watcher ? T_.watchingAll : place >= 2 ? T_.place(place - 1) : T_.watching;
+    let btn = null;
+    if (watcher) btn = s.booking ? h('button', { class: 'btn', disabled: true }, h('i', { class: 'spinner' }), T_.booking)
+      : h('button', { class: 'btn primary', id: 'gamebook', onclick: () => games.book() }, icon('gamepad'), T_.book);
+    else if (i >= 0 && (s.bench || []).includes(i)) btn = h('button', { class: 'btn primary', id: 'gamebook', onclick: () => games.book() }, icon('gamepad'), T_.book);
+    else if (place >= 2) btn = h('button', { class: 'btn', id: 'gameunbook', onclick: () => games.unbook() }, T_.unbook);
+    return h('div', { class: 'gwatch' }, h('p', { class: 'gnote', id: 'gamewatchnote', text: note }), btn);
+  }
+
   function lobby(s) {
     const T_ = T(), host = games.isHost(s);
     const rows = s.players.map(id => h('div', { class: 'lrow' }, avatar(id, 'sm'), h('b', { text: label(s, id) }), h('span', { class: 'ok', text: id === s.host ? '★' : T_.joined })));
