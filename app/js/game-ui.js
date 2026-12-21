@@ -654,7 +654,7 @@ export function initGameUi(x) {
   // watching a group's game: why, where this device is in the queue, and the button to book (or give back) a turn
   function watchBar(s) {
     const T_ = T(), watcher = games.watching(s), place = games.myPlace(s), i = s.players.indexOf(core.myId);
-    const sat = s.seats.map(k => label(s, s.players[k])).join(' و');
+    const sat = s.seats.map(k => '\u2068' + label(s, s.players[k]) + '\u2069').join(getLang() === 'en' ? ' and ' : ' و');   // each name isolated: mixed scripts keep their order
     const note = watcher && s.late && !s.rounds ? T_.lateNote(sat) : watcher ? T_.watchingAll : place >= 2 ? T_.place(place - 1) : T_.watching;
     let btn = null;
     if (watcher) btn = s.booking ? h('button', { class: 'btn', disabled: true }, h('i', { class: 'spinner' }), T_.booking)

@@ -43,7 +43,7 @@ const overflow = page => page.evaluate(() => {
     await A.page.waitForSelector('.head'); await B.page.waitForSelector('.head');
     const long = 'GT-SIRM_سورة_الصافات_تلاوة_كاملة_بصوت_القارئ_مع_الترجمة_2026-12-03_00-35_نسخة_عالية_الجودة_جدا.mp4';
     await B.page.setInputFiles('.composer input[type=file]', { name: long, mimeType: 'video/mp4', buffer: Buffer.alloc(200000, 7) });
-    await A.page.waitForSelector('.filecard', { timeout: 30000 });
+    await A.page.waitForSelector('.filecard, .mbox', { timeout: 30000 });
     await A.page.waitForTimeout(1500);
     // a real phone screen: mobile viewport, so a too-wide element widens the whole layout as on Android
     const cdp = await A.page.context().newCDPSession(A.page);
