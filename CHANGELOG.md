@@ -1,6 +1,36 @@
 # سجل التغييرات / Changelog
 
-## 2026-12-23 — 2.4.4: عدة صور في رسالة واحدة، والروابط، وسرعة الرسائل الصوتية، وهواتف لينكس
+## 2026-12-22 — 2.4.5: عزل الصوت الحقيقي، وصوت انتهاء المكالمة، وفحص أمني
+
+- **عزل الصوت الحقيقي في المكالمات والرسائل الصوتية:** صار «عزل الصوت» يفصل صوتك عن الضوضاء في كل جزء من مئة من الثانية، فيزيلها من تحت كلامك أيضاً، لا بين الكلمات فقط. يعمل بـ RNNoise من مؤسسة Xiph، مبنياً من مصدره داخل المستودع، ويعمل على الجهاز نفسه.
+  - **قيس على صوت حقيقي** تحته ضوضاء مروحة وشارع وطنين:
+    - يزيل بين الكلمات 19 إلى 22 ديسيبل.
+    - ويزيل الصفير والطنين من تحت الكلام.
+    - ويبقى الصوت أقرب إلى الصوت النظيف مما كان قبل التنقية (تطابق 0.98 إلى 0.99 مقابل 0.95)، بمستواه نفسه وترددات عالية كما هي، ولا تُقطع الكلمات.
+  - يأخذ نحو 2% من وقت المعالج، ويؤخر الصوت 31 جزءاً من الألف من الثانية.
+  - يُبقي أي صوت بشري، فأصوات الناس حولك قد تُسمع.
+  - على جهاز لا يدعم ما يحتاجه يرجع إلى التنقية السابقة.
+  - مفتاح «تنقية الصوت» عند إيقافه يترك الصوت كما هو.
+- **صوت انتهاء المكالمة:** نغمتان قصيرتان عند انتهاء مكالمة كانت متصلة، أو عند رفض مكالمتك أو عدم الرد عليها.
+  - على الهاتف تُسمعان من حيث كانت المكالمة: سماعة الأذن أو مكبّر الصوت أو البلوتوث.
+  - تُوقف من الإعدادات ← الأصوات.
+- **فحص أمني** لطريقة عمل البرنامج وربط الأجهزة والكود، وأُصلح ما وُجد:
+  - **المجموعات:**
+    - لم يعد مسؤول المجموعة يستطيع حظر المالك أو مسؤول آخر.
+    - ولا تجميد المجموعة برقم نسخة كبير جداً.
+    - ولم تعد مجموعة لست فيها تضيف إلى جهات اتصالك أحداً.
+    - ولا يضيفك من عرفته عبر مجموعة إلى مجموعة دون سؤالك.
+  - **الحساب:** الجهاز الذي يُحذف من الحساب، لضياعه أو سرقته، لا يعود إليه ولو عُرفت كلمة المرور. ترفضه أجهزتك وجهات اتصالك.
+  - **الرسائل:**
+    - الرسالة التي تحذفها لا تعود إن أرسلها أحد من جديد أو حملها عضو آخر.
+    - الاقتباس في الرد يُعرض من الرسالة نفسها لا كما كتبه المرسل، ولا يعرض صورة من محادثة أخرى.
+    - ما يصل من جهاز مرتبط يُنظَّف كما يُنظَّف ما يصل من غيره.
+  - **الروابط:** لا تُفتح بالنقر الأوسط دون السؤال.
+  - **ويندوز:** أنواع ملفات أكثر تُعامل كبرامج خطرة.
+
+**English:** Real voice isolation in calls and voice messages: RNNoise (Xiph, built from source in the repository) separates the voice from the noise every 10 ms, under the words too, not only between them. Measured on real speech with fan, street and hum noise: 19 to 22 dB removed between words, the hiss gone from under them, and the voice closer to the clean one than before (0.98 to 0.99 against 0.95), at the same level, with no words cut. It uses about 2% of a core and adds 31 ms. It falls back to the old cleaning where it cannot run. A call-end sound (two short notes), played on the phone where the call was heard, can be turned off. A security review of how the app works, of device linking and of the code, with every finding fixed: an admin can no longer ban the owner or another admin, or freeze a group with a huge version; a group you are not in adds no contacts; someone met in a group cannot put you in a group without asking; a device removed from an account can never come back on it, even with the password; a message you deleted does not come back; quotes are shown from the message itself; links do not open on a middle click without the question; more Windows file types are treated as risky.
+
+## 2026-12-22 — 2.4.4: عدة صور في رسالة واحدة، والروابط، وسرعة الرسائل الصوتية، وهواتف لينكس
 
 - **عدة صور ومقاطع في رسالة واحدة:** ما تختاره معاً من صور وفيديو (حتى 30) يصل في فقاعة واحدة، تظهر فيها أربع صور، وعلى الرابعة عدد الباقي.
   - الضغط على صورة يفتحها، وتنتقل بين الصور بالسهمين أو بالسحب، ويظهر رقم الصورة (مثلاً 2/5).
