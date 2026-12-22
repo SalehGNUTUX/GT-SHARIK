@@ -1,5 +1,25 @@
 # سجل التغييرات / Changelog
 
+## 2026-12-22 — 2.4.2: رسائل المجموعة لكل الأعضاء، وطلب تواصل خاص، واللعب في فريق
+
+- **عضو لا يصله جهازك مباشرة:**
+  - **الخلل:** كانت رسائلك إليه تبقى على الساعة، لأن جهازك لا يعرف عنوانه على الإنترنت.
+  - **الآن:** تُحمل إليه رسائل المجموعة عبر عضو آخر يصل إلى كليكما، موقّعة بمفتاحك فلا يستطيع العضو الحامل تغييرها ولا اختلاق رسالة باسمك.
+  - **إشعارات الاستلام والقراءة** تعود بالطريق نفسه.
+  - **علامة جديدة:** علامة واحدة تعني «وصلت إلى بعض الأعضاء»، والضغط عليها يذكر من لم تصله بعد.
+- **طلب تواصل خاص:** زر «تواصل خاص» بجانب عضو تعرّفت عليه في المجموعة فقط.
+  - يتطلب موافقة الطرفين.
+  - رمز أمان يراه كلاكما نفسه، للمقارنة.
+  - يتبادل الجهازان عنوانيهما على الإنترنت بعد الموافقة فقط.
+- **ألعاب المجموعة:**
+  - **ألعاب الجميع:** عند الحجز تختار «انضم لاعباً إضافياً» أو «مكان الخاسر».
+  - **ألعاب الاثنين** تبقى لاثنين، ويمكن فيها **اللعب في فريق**: يتناوب أعضاؤه على أدواره، ولا يتعطل اللعب إن تأخر أحدهم.
+  - **منشئ المجموعة** يستطيع إيقاف اللعب في فريق.
+- **الرسالة الصوتية الصامتة:** كانت أحياناً لا تعمل عند الضغط عليها حتى ترفع الهاتف إلى أذنك. صارت تعمل على المكبّر دائماً، وتنتقل إلى سماعة الأذن فقط حين يقول الحساس إن الهاتف عند الأذن.
+- أُزيلت عبارة «كما في GT-BMS» من شاشة العمل في الخلفية.
+
+**English:** Group messages now reach a member this device cannot reach itself (met only through the group), carried by another member who reaches both, signed by the sender so the carrier can neither change them nor make one up; receipts come back the same way, and a single tick means "reached some". Ask a member met in a group to talk privately: both must accept, both see the same safety code, and internet addresses are exchanged only then. Group games: in games for many, book as one more player or for the loser's place; games for two stay two seats and can be played in teams (the group's owner can turn teams off). A voice message no longer stays silent on tap until the phone is raised.
+
 ## 2026-12-21 — 2.4.1: مشغّل فيديو أوضح، وسماعة الأذن للرسائل الصوتية
 
 - **الفيديو في المحادثة:**
