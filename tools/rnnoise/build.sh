@@ -22,7 +22,7 @@ cat > src/os_support.h <<'H'
 #endif
 H
 cp src/rnnoise_data_little.c src/rnnoise_data.c; cp src/rnnoise_data_little.h src/rnnoise_data.h
-FLAGS=""; [ "$KIND" = simd ] && FLAGS="-msimd128 -msse4.1"     # WebAssembly SIMD (Chrome 91+): the SSE path, several times faster
+FLAGS=""; [ "$KIND" = simd ] && FLAGS="-msimd128 -mavx2"     # WebAssembly SIMD (Chrome 91+): the AVX path, carried by emscripten on 128-bit SIMD
 emcc -O3 -DNDEBUG $FLAGS -Iinclude -Isrc \
   src/denoise.c src/rnn.c src/pitch.c src/kiss_fft.c src/celt_lpc.c src/nnet.c src/nnet_default.c src/parse_lpcnet_weights.c src/rnnoise_data.c src/rnnoise_tables.c \
   -sSTANDALONE_WASM --no-entry -sFILESYSTEM=0 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=4194304 -sSTACK_SIZE=262144 \
