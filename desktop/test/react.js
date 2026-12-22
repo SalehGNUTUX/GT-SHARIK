@@ -224,7 +224,7 @@ const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.no
       }
     }
   } catch (e) { console.log('ERROR', e); fails++; }
-  finally { await A.app.close().catch(() => {}); await B.app.close().catch(() => {}); fs.rmSync(base, { recursive: true, force: true }); }
+  finally { await A.app.close().catch(() => {}); await B.app.close().catch(() => {}); fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
   console.log(fails ? `${fails} FAILED` : 'ALL OK');
   process.exit(fails ? 1 : 0);
 })();

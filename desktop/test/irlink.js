@@ -172,7 +172,7 @@ const clear = d => ev(d, () => document.querySelector('#modals').replaceChildren
     await ev(A, p => window.__sharik.core.link.removeDevice(p), p);
     check('S forgets the key of the device taken off the list', await waitFor(() => ev(S, ([a, p]) => { const c = window.__sharik.core.contacts.get(a); return !!c && !(c.irv || {})[p] && !(c.irs || {})[p] && !window.__sharik.core.conns.has(p); }, [a, p]), 30000));
   } catch (e) { console.log('ERROR', e); fails++; }
-  finally { for (const d of [A, P, S]) await quit(d).catch(() => {}); fs.rmSync(base, { recursive: true, force: true }); }
+  finally { for (const d of [A, P, S]) await quit(d).catch(() => {}); fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
   console.log(fails ? `${fails} FAILED` : 'all passed');
   process.exit(fails ? 1 : 0);
 })();

@@ -219,7 +219,7 @@ const hangup = async (a, b) => { await a.page.click('#callend'); await waitFor(a
   } catch (e) { console.log('ERROR', e.stack); failures++; }
   finally {
     for (const d of [A, B]) await d.app.evaluate(({ app }) => app.exit(0)).catch(() => {});
-    fs.rmSync(base, { recursive: true, force: true });
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
     process.exit(failures ? 1 : 0);
   }
 })();

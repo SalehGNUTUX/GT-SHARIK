@@ -150,7 +150,7 @@ const SET = '#me > button:first-child';   // the settings (my picture)
     check('the local edition: not linked, though it kept the address', (await S(L, () => [window.__sharik.core.overlay, window.__sharik.core.conns.size, window.__sharik.core.info.edition])).join() === 'false,0,local');
     await quit(L);
   } catch (e) { log('ERROR', e); fails++; }
-  finally { await quit(A).catch(() => {}); fs.rmSync(base, { recursive: true, force: true }); }
+  finally { await quit(A).catch(() => {}); fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
   log(fails ? `${fails} FAILED` : 'all passed');
   process.exit(fails ? 1 : 0);
 })();

@@ -238,7 +238,7 @@ const SET = '#me > button:first-child';
     check('the local edition: off and not linked, though it kept the key', (await S(L, () => [window.__sharik.core.iroh, window.__sharik.core.conns.size, window.__sharik.core.info.edition])).join() === ',0,local');
     await quit(L);
   } catch (e) { log('ERROR', e); fails++; }
-  finally { await quit(A).catch(() => {}); fs.rmSync(base, { recursive: true, force: true }); }
+  finally { await quit(A).catch(() => {}); fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
   log(fails ? `${fails} FAILED` : 'all passed');
   process.exit(fails ? 1 : 0);
 })();

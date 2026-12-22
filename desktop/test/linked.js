@@ -172,7 +172,7 @@ const DONE = ['sent', 'delivered', 'read'];
   } catch (e) { console.log('ERROR', e); failures++; }
   finally {
     for (const d of [A, A2, B]) await d.app.close().catch(() => {});
-    fs.rmSync(base, { recursive: true, force: true });
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
   const bad = errors.filter(e => !/net::|Failed to load resource|ERR_/.test(e));
   check('no page errors', !bad.length, bad.slice(0, 3).join(' | '));

@@ -152,7 +152,7 @@ const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.no
     await ev(A, () => window.__sharikBack()); check('Back is for the chat behind', !(await A.page.$('#app.chatting')) && !!(await A.page.$('.gamewin.free')));
     await ev(A, () => window.__sharik.games.leave());
   } catch (e) { console.log('ERROR', e); fails++; await A.page.screenshot({ path: path.join(OUT, 'win-err.png') }).catch(() => {}); }
-  finally { await A.app.close().catch(() => {}); await B.app.close().catch(() => {}); fs.rmSync(base, { recursive: true, force: true }); }
+  finally { await A.app.close().catch(() => {}); await B.app.close().catch(() => {}); fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
   console.log(fails ? `${fails} FAILED` : 'ALL OK');
   process.exit(fails ? 1 : 0);
 })();

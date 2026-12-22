@@ -90,5 +90,5 @@ const overflow = page => page.evaluate(() => {
     await A.page.click('#callaccept'); await A.page.waitForSelector('#callmin', { timeout: 20000 });
     ok('back: in a call it becomes the small bar, the chat stays', await back() && !(await A.page.$('.callscreen')) && !!(await A.page.$('.callpill')) && !!(await A.page.$('.composer')));
     ok('back: then the chat, then the main page', await back() && !(await back()) && !!(await A.page.$('.callpill')));
-  } finally { for (const d of [A, B]) await d.app.evaluate(({ app }) => app.exit(0)).catch(() => {}); fs.rmSync(base, { recursive: true, force: true }); }
+  } finally { for (const d of [A, B]) await d.app.evaluate(({ app }) => app.exit(0)).catch(() => {}); fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
 })().catch(e => { console.log('ERR', e.message); process.exit(1); });

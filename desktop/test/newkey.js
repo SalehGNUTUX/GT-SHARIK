@@ -106,6 +106,6 @@ const oldFile = d => { const find = dir => fs.readdirSync(dir, { withFileTypes: 
     await ev(A, () => window.__sharik.core.setIroh(true));
     check('on again: B and A find each other', await waitFor(() => online(B, A.id), 90000));
   } catch (e) { console.log('ERROR', e); fails++; }
-  finally { for (const d of [A, B, C, D]) if (d) await Promise.race([quit(d).catch(() => {}), sleep(8000)]); fs.rmSync(base, { recursive: true, force: true }); }
+  finally { for (const d of [A, B, C, D]) if (d) await Promise.race([quit(d).catch(() => {}), sleep(8000)]); fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
   console.log(fails ? `${fails} FAILED` : 'ALL OK'); process.exit(fails ? 1 : 0);
 })();

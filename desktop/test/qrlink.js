@@ -128,7 +128,7 @@ const readQr = (d, sel) => ev(d, async sel => {
     check('N\'s code and A\'s linking are both closed now', !(await ev(N, () => window.__sharik.core.link.offerText())) && !(await ev(A, () => window.__sharik.core.link.openUntil())));
     check('the two stay linked live', await waitFor(() => ev(A, () => window.__sharik.core.link.mine.size === 1), 30000));
   } catch (e) { console.log('ERROR', e); fails++; }
-  finally { for (const d of [A, N]) await quit(d).catch(() => {}); fs.rmSync(base, { recursive: true, force: true }); }
+  finally { for (const d of [A, N]) await quit(d).catch(() => {}); fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
   console.log(fails ? `${fails} FAILED` : 'all passed');
   process.exit(fails ? 1 : 0);
 })();
