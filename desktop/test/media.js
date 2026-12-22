@@ -144,7 +144,12 @@ const fakeEar = page => page.evaluate(() => {
 
     // the one who sent them: its own copy plays too (this run)
     const mine = await player(P, 'clip.webm');
-    check('the sender\'s own video plays in its chat', mine && mine.el === 'video' && mine.src.startsWith('blob:'), JSON.stringify(mine));
+    check('the sender\'s own video plays in its chat', mine && mine.el === 'video' && (mine.src.startsWith('blob:') || /^\/__media\//.test(mine.src)), JSON.stringify(mine));
+    // 2.4.3: a copy of what was sent, kept in the sender's own folder, the same bytes
+    const sentCopy = path.join(A.home, 'Downloads', 'GT-SHARIK', 'clip.webm');
+    check('the sender keeps a copy of a sent file in its own folder', fs.existsSync(sentCopy) && fs.readFileSync(sentCopy).equals(webm), sentCopy);
+    const sentPath = await P.evaluate(async () => { const { S, core } = window.__sharik; const all = await S.messages.all(); const m = all.find(x => x.file && x.file.name === 'clip.webm' && x.from === core.myId); return m && m.file.path; });
+    check('…and its message knows where', typeof sentPath === 'string' && sentPath.endsWith('clip.webm'), String(sentPath));
 
     // one player at a time; a reaction (the message drawn again) does not start it over
     const one = await Q.evaluate(async () => {
@@ -214,7 +219,7 @@ const fakeEar = page => page.evaluate(() => {
       const p = L.find(x => x[0] === 'play'); window.__earFire('ear', { ev: 'ear', near: false }); window.__earFire('earstop', { ev: 'earstop' }); s.pause();
       return p || { none: L, src: (s.currentSrc || '').slice(0, 8), hooked: !!s.earHooked, blob: !!s.earBlob, err: window.__earErr || null, st: { near: window.__earApi.state.near, handed: !!window.__earApi.state.handed, el: window.__earApi.state.el === s } };
     });
-    check('the sender\'s own sound (in memory) is handed over as its bytes', Array.isArray(mineEar) && mineEar[1].startsWith('b64:'), JSON.stringify(mineEar));
+    check('the sender\'s own sound is handed over (its bytes, or its kept copy)', Array.isArray(mineEar) && (mineEar[1].startsWith('b64:') || mineEar[1].startsWith('/__media/')), JSON.stringify(mineEar));
 
     // a photo arriving in the open chat: read at once (2.3.0 kept it unread)
     const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' + '1f15c4890000000d49444154789c6360f8cfc0f01f0005000201' + 'e2219bc30000000049454e44ae426082', 'hex');
@@ -226,6 +231,13 @@ const fakeEar = page => page.evaluate(() => {
     check('a photo arriving in the open chat is read at once', st === 0 && !badge, JSON.stringify({ unread: st, badge }));
     const seen = await P.waitForFunction(() => { const m = [...document.querySelectorAll('#msgs .msg')].pop(); return m && m.querySelector('.ticks.read, .read'); }, null, { timeout: 15000 }).then(() => true, () => false);
     check('…and its sender sees it read', seen);
+
+    // 2.4.3: the app started again (nothing left in memory): the sender's video still plays, from its kept copy
+    await P.reload(); await P.waitForSelector('#list .row', { timeout: 30000 }); await P.click('#list .row'); await P.waitForSelector('.composer');
+    await P.waitForFunction(() => [...document.querySelectorAll('.mbox')].some(b => b.querySelector('.fn b').textContent === 'clip.webm'), null, { timeout: 15000 }).catch(() => {});
+    await sleep(1500);
+    const after = await player(P, 'clip.webm');
+    check('after a restart the sender\'s own video still plays, with "another player" and "show in its folder"', after && after.el === 'video' && /^\/__media\/[0-9a-f]{24}$/.test(after.src) && !after.note && after.outside === 2, JSON.stringify(after));
   } catch (e) { console.log('ERR', e.stack); fails++; }
   await Promise.all([A.app.close(), B.app.close()]).catch(() => {});
   console.log(fails ? fails + ' FAILED' : 'ALL OK');

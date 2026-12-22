@@ -144,3 +144,45 @@ jobs:
         run: npm ci --no-audit --no-fund && npm run dist -- --publish never && npm run dist:global -- --publish never
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: desktop-packages, path: "desktop/dist*/*.*[bme]", retention-days: 14 }
+
+  windows:
+    name: Windows (test, packages, install)
+    if: github.event_name != 'workflow_dispatch' || inputs.builds
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Dependencies
+        working-directory: desktop
+        run: |
+          npm ci --no-audit --no-fund && npm run sync-app
+          mkdir -p ~/pw && (cd ~/pw && npm init -y > /dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --ignore-scripts --no-audit --no-fund playwright@1.66.1)
+      - name: Test on Windows
+        working-directory: desktop
+        run: mkdir -p ../ci-out && NODE_PATH=$(cd ~/pw && pwd -W)/node_modules timeout 600 node test/windows.js "$(pwd -W)" "$(cd ../ci-out && pwd -W)" 2>&1 | tee ../ci-out/windows.log; exit ${PIPESTATUS[0]}
+      - name: Packages
+        working-directory: desktop
+        run: npm run dist:win -- --publish never && npm run dist:win:global -- --publish never && ls -la dist/*.exe dist-global/*.exe
+      - name: Installed and started
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          foreach ($exe in @((Get-Item dist/GT-SHARIK-Setup-*.exe).FullName, (Get-Item dist-global/Sharik-Global-Setup-*.exe).FullName)) {
+            Start-Process -FilePath $exe -ArgumentList '/S' -Wait
+            $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter GT-SHARIK.exe | Select-Object -First 1
+            if (-not $app) { throw "not installed: $exe" }
+            Write-Output "installed: $($app.FullName)"
+            $p = Start-Process -FilePath $app.FullName -PassThru
+            Start-Sleep -Seconds 20
+            if ($p.HasExited) { throw "it stopped at once (exit $($p.ExitCode)): $exe" }
+            Write-Output "running after 20 s: $exe"
+            Get-Process -Name GT-SHARIK -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep -Seconds 3
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: windows-packages, path: "desktop/dist*/*.exe", retention-days: 14 }
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: out-windows, path: ci-out, retention-days: 7, if-no-files-found: ignore }

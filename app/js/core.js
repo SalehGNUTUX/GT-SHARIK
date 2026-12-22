@@ -10,6 +10,7 @@ import { isEmoji } from './emoji.js';
 
 const CHUNK = 256 * 1024;
 const WINDOW = 8 * 1024 * 1024;            // bytes a sender may have in flight before the receiver confirms
+const KEEP_PIECE = 512 * 1024;            // a sent file is copied to the app's folder in pieces this big
 const KEEP_IN_APP = 25 * 1024 * 1024;      // photos and voice messages up to this size are kept for showing in the chat
 const MAX_TEXT = 8000;
 const PAIR_TIMEOUT = 120000;
@@ -1372,7 +1373,30 @@ export class Core {
   async sendFile(chat, blob, kind, name, extra = {}, meta = {}) {
     const inApp = (kind === 'image' || kind === 'voice') && blob.size <= KEEP_IN_APP;
     const m = await this._newOutgoing(chat, { kind: inApp ? kind : 'file', file: { name: name || blob.name || 'file', size: blob.size, mime: blob.type || '', inApp, ...extra }, ...this._meta(meta) }, blob);
+    if (m && !inApp) this._keepSent(m.id, blob, m.file.name).catch(() => {});
     return m;
+  }
+
+  /**
+   * A copy of a file sent from the disk, in the app's own folder (2.4.3), the way a received one is kept: the chat can
+   * still play it, open it in another app and show it in its folder after it went and after the app restarted. Written
+   * in pieces like a received file (the same checks of name and room); no room or no folder: the chat goes on without it.
+   */
+  async _keepSent(mid, blob, name) {
+    const F = this.native && this.native.files;
+    if (!F || !F.open || !F.write || !F.commit || !blob || !blob.size) return null;
+    let h = null;
+    try {
+      h = await F.open(name, blob.size);
+      for (let at = 0; at < blob.size; at += KEEP_PIECE) await F.write(h, new Uint8Array(await blob.slice(at, at + KEEP_PIECE).arrayBuffer()));
+      const p = await F.commit(h); h = null;
+      if (typeof p !== 'string' || !p) return null;
+      await this._update(mid, x => { if (x.file && x.from === this.myId) x.file.path = p; });
+      return p;
+    } catch (e) {
+      if (h !== null && F.abort) await F.abort(h).catch(() => {});
+      return null;
+    }
   }
 
   async _newOutgoing(chat, body, blob) {

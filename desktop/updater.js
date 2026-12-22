@@ -2,6 +2,7 @@
 // switch it off. A download is installed only if its SHA-256 matches the release's SHA256SUMS.txt.
 //   AppImage: the file replaces itself (the previous one is kept in ~/.cache/gt-sharik/previous.AppImage).
 //   deb / rpm: installed by the system package manager through pkexec (asks for the user's password).
+//   Windows (2.4.3): its installer, for this person only (no administrator), run quietly; it starts Sharik again.
 'use strict';
 const https = require('https');
 const fs = require('fs');
@@ -14,7 +15,8 @@ const REPO = 'SalehGNUTUX/GT-SHARIK';
 const HOSTS = /^(api\.github\.com|github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)$/;
 
 function cacheDir() {
-  const d = path.join(os.homedir(), '.cache', 'gt-sharik', 'updates');
+  const d = process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'gt-sharik', 'updates')
+    : path.join(os.homedir(), '.cache', 'gt-sharik', 'updates');
   fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   return d;
 }
@@ -59,6 +61,7 @@ const newer = (a, b) => { for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) retur
 function kind(app) {
   if (process.env.APPIMAGE) return 'appimage';
   if (!app.isPackaged) return 'dev';
+  if (process.platform === 'win32') return 'win';
   if (fs.existsSync('/var/lib/dpkg/info/gt-sharik.list')) return 'deb';
   try { execFileSync('rpm', ['-q', 'gt-sharik'], { stdio: 'ignore' }); return 'rpm'; } catch (e) {}
   return 'unknown';
@@ -66,8 +69,8 @@ function kind(app) {
 // each edition updates only to its own files: the global ones are named so that no pattern of the local edition
 // (nor of the versions before 1.4, which knew only the local one) can ever match them
 const ASSETS = {
-  local: { appimage: /^GT-SHARIK-\d[\d.]*\.AppImage$/, deb: /^gt-sharik_\d[\d.]*_amd64\.deb$/, rpm: /^gt-sharik-\d[\d.]*\.x86_64\.rpm$/ },
-  global: { appimage: /^Sharik-Global-\d[\d.]*\.AppImage$/, deb: /^sharik-global_\d[\d.]*_amd64\.deb$/, rpm: /^sharik-global-\d[\d.]*\.x86_64\.rpm$/ },
+  local: { appimage: /^GT-SHARIK-\d[\d.]*\.AppImage$/, deb: /^gt-sharik_\d[\d.]*_amd64\.deb$/, rpm: /^gt-sharik-\d[\d.]*\.x86_64\.rpm$/, win: /^GT-SHARIK-Setup-\d[\d.]*\.exe$/ },
+  global: { appimage: /^Sharik-Global-\d[\d.]*\.AppImage$/, deb: /^sharik-global_\d[\d.]*_amd64\.deb$/, rpm: /^sharik-global-\d[\d.]*\.x86_64\.rpm$/, win: /^Sharik-Global-Setup-\d[\d.]*\.exe$/ },
 };
 
 class Updater {
@@ -90,7 +93,7 @@ class Updater {
       const v = ver(r.tag_name);
       if (!v || r.draft) continue;
       if (up && r.prerelease) continue; // moving up only ever to a stable release
-      const asset = (r.assets || []).find(a => (pattern[k] || pattern.appimage).test(a.name)); // unknown kind: still report it
+      const asset = (r.assets || []).find(a => (pattern[k] || (k === 'win' ? pattern.win : pattern.appimage)).test(a.name)); // unknown kind: still report it
       const sums = (r.assets || []).find(a => a.name === 'SHA256SUMS.txt');
       if (!asset || !sums) continue;
       if (!best || newer(v, best.v)) best = { v, r, asset, sums };
@@ -132,6 +135,12 @@ class Updater {
       fs.renameSync(target + '.new', target);
       fs.rmSync(file, { force: true });
       this.restart(target);
+      return 'ok';
+    }
+    if (k === 'win') {
+      // checked above against SHA256SUMS; "/S": no questions, "--force-run": Sharik opens again once it is in place
+      spawn(file, ['/S', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      setTimeout(() => this.app.exit(0), 300);
       return 'ok';
     }
     // the same version of the other edition is the same package to the system: it must be told to put it in again

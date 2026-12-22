@@ -16,10 +16,10 @@ const MAX_PACKET = 1500;
 // Virtual networks (the "global" edition only, and only once the person turns them on): the interfaces of
 // Tailscale, ZeroTier, Yggdrasil, WireGuard and the like. Their addresses are accepted only on such an interface:
 // 100.64.0.0/10 is also what many mobile networks give their customers, who must never reach this device.
-const TUNNEL_IF = /^(tailscale|zt|ygg|tun|utun|wg|nebula|netbird|wt)/i;
+const TUNNEL_IF = /^(tailscale|zt|zerotier|ygg|tun|utun|wg|wireguard|nebula|netbird|wt)/i;
 
 // made by programs on this computer (containers, virtual machines): not a network anyone else is on
-const VIRTUAL_IF = /^(docker|br-|veth|virbr|vmnet|vboxnet|lxc|lxd|podman|cni|flannel|waydroid|tap)/i;
+const VIRTUAL_IF = /^(docker|br-|veth|virbr|vmnet|vboxnet|lxc|lxd|podman|cni|flannel|waydroid|tap|vEthernet|VirtualBox|VMware|Hyper-V|Npcap|Bluetooth Network)/i;   // the last ones: Windows' names
 
 function rssiOf(name) {
   try {

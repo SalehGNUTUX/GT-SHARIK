@@ -18,4 +18,8 @@ module.exports = {
   deb: { ...base.deb, artifactName: 'sharik-global_${version}_${arch}.${ext}' },
   rpm: { ...(base.rpm || {}), artifactName: 'sharik-global-${version}.${arch}.${ext}' },
   appImage: { ...(base.appImage || {}), artifactName: 'Sharik-Global-${version}.${ext}' },
+  nsis: { ...base.nsis, artifactName: 'Sharik-Global-Setup-${version}.${ext}' },
+  // Windows: the global edition's own iroh part, and no other system's
+  ...(process.platform === 'win32' ? { files: [...base.files.filter(f => !f.includes('@number0')), 'iroh.js',
+    '!node_modules/@number0/iroh/{src,test,build.rs,Cargo.toml,*.ts,tsconfig.json,typedoc.json}', '!node_modules/@number0/iroh-linux-*/**'] } : {}),
 };

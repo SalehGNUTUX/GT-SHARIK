@@ -1149,7 +1149,7 @@ function fileCard(m, mine) {
     : m.state === 'failed' ? (m.error === 'space' ? t('noSpace') : m.error === 'peer-space' ? t('peerSpace') : m.error === 'peer-disk' || m.error === 'peer-size' ? t('peerDisk') : m.error === 'peer-user' ? t('peerUser') : t('stFailed')) : '';
   const acts = h('div', { class: 'acts' });
   if (busy) acts.append(h('button', { title: t('cancel'), onclick: () => core.cancelTransfer(m.id) }, icon('close')));
-  if (!mine && f.path && !busy) {
+  if (f.path && !busy) {
     acts.append(h('button', { title: t('openWithApp'), 'aria-label': t('openWithApp'), class: 'fopen', onclick: () => openReceived(f) }, icon('download')),
       h('button', { title: t('showFolder'), onclick: () => native.files.show(f.path) }, icon('folder')));
   }
@@ -1194,7 +1194,7 @@ function mediaBox(m, mine) {
   (async () => {
     let src = null;
     if (f.path && native.files && native.files.media) { const r = await native.files.media(f.path).catch(() => null); if (r && /^\/__media\/[0-9a-f]{24}$/.test(r.url)) src = r.url; }
-    else if (mine) {
+    if (!src && mine) {
       const b = core.outFiles.get(m.id);
       if (b) { src = ui.urls.get(m.id) || URL.createObjectURL(b); ui.urls.set(m.id, src); if (kind === 'audio') ear.hook(el, () => b); }   // kept: the list of files being sent forgets it
     }

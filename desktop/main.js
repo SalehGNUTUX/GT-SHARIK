@@ -56,8 +56,13 @@ function autostartFile() {
   const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
   return path.join(base, 'autostart', `gt-sharik${profile ? '-' + profile : ''}.desktop`);
 }
-function autostartOn() { return fs.existsSync(autostartFile()); }
+// Windows (2.4.3): the system's own list of what starts with the person's sign-in, with the same "--hidden"
+const WIN = process.platform === 'win32';
+const LOGIN = { args: ['--hidden'] };
+if (WIN) app.setAppUserModelId('io.github.salehgnutux.sharik');     // its notifications carry its name and picture
+function autostartOn() { return WIN ? !!app.getLoginItemSettings(LOGIN).openAtLogin : fs.existsSync(autostartFile()); }
 function setAutostart(on) {
+  if (WIN) { app.setLoginItemSettings({ openAtLogin: !!on, ...LOGIN }); return; }
   const f = autostartFile();
   if (!on) { try { fs.unlinkSync(f); } catch (e) {} return; }
   const q = s => '"' + String(s).replace(/(["`$\\])/g, '\\$1') + '"';
@@ -201,18 +206,25 @@ function cleanParts() {
 
 function safeName(n) {
   n = String(n || 'file').split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f<>:"|?*\u202a-\u202e\u2066-\u2069]/g, '').replace(/^\.+/, '').trim();
+  // Windows drops dots and spaces at the end ("x.exe." is x.exe there): gone here first, so the checks see the real kind
+  n = n.replace(/[. ]+$/, '');
+  // names Windows keeps for its devices (CON, NUL, COM1…, even with a kind after them)
+  if (/^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\.|$)/i.test(n)) n = '_' + n;
   if (!n) n = 'file';
   while (Buffer.byteLength(n) > 200) n = n.slice(0, -1);
   return n;
 }
 
-const RISKY = /\.(desktop|sh|bash|zsh|csh|ksh|fish|run|bin|out|elf|service|appimage|exe|msi|bat|cmd|com|scr|ps1|vbs|js|jar|jnlp|hta|reg|url|py|pyw|pyz|pyc|pl|rb|php|phar|lua|tcl|deb|rpm|flatpak|flatpakref|flatpakrepo|snap|apk|lnk|html?|mht|mhtml|svg|xhtml)$/i;
+const RISKY = /\.(desktop|sh|bash|zsh|csh|ksh|fish|run|bin|out|elf|service|appimage|exe|msi|bat|cmd|com|scr|ps1|vbs|js|jar|jnlp|hta|reg|url|py|pyw|pyz|pyc|pl|rb|php|phar|lua|tcl|deb|rpm|flatpak|flatpakref|flatpakrepo|snap|apk|lnk|html?|mht|mhtml|svg|xhtml|pif|cpl|msc|msp|mst|msix|msixbundle|appx|appxbundle|appinstaller|application|gadget|wsf|wsh|wsc|jse|vbe|psm1|psd1|ps1xml|scf|settingcontent-ms|library-ms|search-ms|searchconnector-ms|chm|hlp|inf|sys|dll|ocx|cab|iso|img|vhdx?|xll|website|diagcab|theme|themepack|webloc)$/i;
 // install packages: opened only after the person said yes, by the system's installer (which asks again)
-const INSTALL = /\.(deb|rpm|flatpakref|flatpak|snap)$/i;
+const INSTALL = WIN ? /\.(msi|msix|msixbundle|appx|appxbundle)$/i : /\.(deb|rpm|flatpakref|flatpak|snap)$/i;
+/** Windows: a received file is marked as come from elsewhere (the "mark of the web"), so Windows warns before running it. */
+function markFromOutside(p) { if (WIN) try { fs.writeFileSync(p + ':Zone.Identifier', '[ZoneTransfer]\r\nZoneId=3\r\n'); } catch (e) {} }
 const openers = new Map();    // file → (desktop id → desktop file): the apps listed for it, the only ones it may be opened with
 
 /** The apps that open a file, from the desktop's own lists (shared-mime-info and the .desktop files): its default first. */
 async function appsFor(p) {
+  if (WIN) return [];            // Windows asks by itself which app, when none is set for the kind
   const out = (cmd, args) => new Promise(res => execFile(cmd, args, { timeout: 8000 }, (e, so) => res(e ? '' : String(so))));
   const mime = (await out('xdg-mime', ['query', 'filetype', p])).trim();
   if (!/^[\w.+-]+\/[\w.+-]+$/.test(mime)) return [];
@@ -332,6 +344,7 @@ function setupIpc() {
     const dest = uniquePath(f.dir, f.final);
     fs.renameSync(f.tmp, dest);
     fs.chmodSync(dest, 0o644);
+    markFromOutside(dest);
     return dest;
   });
   handle('fs:abort', h => { const f = files.get(h); if (!f) return; try { fs.closeSync(f.fd); fs.unlinkSync(f.tmp); } catch (e) {} files.delete(h); });
