@@ -26,7 +26,7 @@ const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + 
     const voices = ['ar', 'en'].map(k => fs.readFileSync(path.join(base, k + '.wav')).toString('base64'));
     const res = await ev(async ({ voices }) => {
       const v = await import('./js/voice.js');
-      const SR = 48000, LAG = 960;
+      const SR = 48000;
       const dec = async b64 => { const b = Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer; const c = new OfflineAudioContext(1, 1, SR); return (await c.decodeAudioData(b)).getChannelData(0); };
       // the voice: Arabic, a pause, English; at a speaking level
       const a = await dec(voices[0]), e = await dec(voices[1]), gap = SR * 0.6;
@@ -52,7 +52,11 @@ const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + 
         const m = new Float32Array(s.length); for (let i = 0; i < m.length; i++) m[i] = s[i] + n[i];
         const t0 = performance.now();
         const y0 = await v.isolateBuffer(m), ms = performance.now() - t0;
-        const y = y0.subarray(LAG);                                // put back in time with the voice
+        // put back in time with the voice: the delay found, not assumed (RNNoise's 20 ms and the frames being gathered)
+        let lag = 0, bestc = -1;
+        for (let d = 0; d <= 2400; d += 16) { let c = 0; for (let i = SR; i < SR * 3; i += 4) c += s[i] * y0[i + d]; if (c > bestc) { bestc = c; lag = d; } }
+        for (let d = Math.max(0, lag - 16); d <= lag + 16; d++) { let c = 0; for (let i = SR; i < SR * 3; i++) c += s[i] * y0[i + d]; if (c > bestc) { bestc = c; lag = d; } }
+        const y = y0.subarray(lag);
         const L = y.length;
         // the voice in y: the best gain on s; what is left is the noise (and any harm to the voice)
         let sy = 0, ss = 0; for (let i = 0; i < L; i++) { sy += s[i] * y[i]; ss += s[i] * s[i]; }
@@ -73,7 +77,7 @@ const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + 
           corr: +(c / Math.sqrt(aa * bb)).toFixed(3), corrBefore: +corrIn.toFixed(3),
           highDb: +(db(rms(hy)) - db(g * rms(hs))).toFixed(1),                   // the voice's high part, kept (0 = all of it)
           cutPct: +(100 * cut / nsp).toFixed(1),                                  // speech frames much quieter than the voice
-          gain: +g.toFixed(2), rtf: +(ms / (s.length / SR * 1000)).toFixed(3),
+          gain: +g.toFixed(2), lagMs: +(lag / 48).toFixed(1), rtf: +(ms / (s.length / SR * 1000)).toFixed(3),
         };
       }
       return out;
@@ -86,6 +90,7 @@ const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + 
       check(`${n}: its clarity kept (the part above 4 kHz within 8 dB)`, r.highDb >= -8, JSON.stringify(r));
       check(`${n}: no words cut (under 5% of the speech much quieter)`, r.cutPct < 5, JSON.stringify(r));
       check(`${n}: its level kept (0.6 to 1.2)`, r.gain >= 0.6 && r.gain <= 1.2, JSON.stringify(r));
+      check(`${n}: the delay it adds is small (under 40 ms)`, r.lagMs < 40, JSON.stringify(r));
       check(`${n}: fast enough for a call (under a fifth of real time)`, r.rtf < 0.2, JSON.stringify(r));
     }
     // a live microphone (the fake one) really goes through it; "no clean-up" leaves it alone
