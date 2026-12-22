@@ -51,7 +51,11 @@ const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + 
       const md = navigator.mediaDevices, before = md.getUserMedia, ctx = new AudioContext(), dest = ctx.createMediaStreamDestination();
       const nb = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.012;
       const n = ctx.createBufferSource(); n.buffer = nb; n.loop = true; n.connect(dest); n.start();
-      const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 400; g.gain.value = 0; o.connect(g).connect(dest); o.start();
+      // a voiced sound, as speech is (2.4.5: the isolation keeps a voice, not a pure tone): a pitch of 150 Hz and its
+      // harmonics, the pitch moving a little as a voice does
+      const g = ctx.createGain(); g.gain.value = 0; g.connect(dest);
+      const lfo = ctx.createOscillator(), dep = ctx.createGain(); lfo.frequency.value = 3; dep.gain.value = 60; lfo.connect(dep); lfo.start();
+      for (let h = 1; h <= 10; h++) { const o = ctx.createOscillator(), a = ctx.createGain(); o.frequency.value = 150 * h; a.gain.value = 0.5 / h; dep.connect(o.detune); o.connect(a).connect(g); o.start(); }
       md.getUserMedia = async () => dest.stream;
       const { stream, tail } = await v.messageMic(); md.getUserMedia = before;
       const rec = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 32000 }), parts = []; rec.ondataavailable = e => parts.push(e.data);
@@ -62,13 +66,13 @@ const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + 
       const a = (await ctx.decodeAudioData(await new Blob(parts).arrayBuffer())), x = a.getChannelData(0), w = Math.round(a.sampleRate / 100), lv = [];
       for (let i = 0; i + w <= x.length; i += w) { let s = 0; for (let j = 0; j < w; j++) s += x[i + j] ** 2; lv.push(Math.sqrt(s / w)); }
       stream.getTracks().forEach(t => t.stop()); ctx.close();
-      const words = []; let from = -1; lv.forEach((l, i) => { if (l > 0.08 && from < 0) from = i; if ((l <= 0.08 || i === lv.length - 1) && from >= 0) { words.push((i - from) * 10); from = -1; } });
-      const quiet = lv.slice(30, 90).sort((p, q) => p - q); return { words, noise: quiet[quiet.length >> 1] };
+      const words = [], at = []; let from = -1; lv.forEach((l, i) => { if (l > 0.08 && from < 0) from = i; if ((l <= 0.08 || i === lv.length - 1) && from >= 0) { words.push((i - from) * 10); at.push(from * 10); from = -1; } });
+      const quiet = lv.slice(30, 90).sort((p, q) => p - q); return { words, at, noise: quiet[quiet.length >> 1] };
     }, on);
     const raw = await heard(false), cl = await heard(true);
     console.log('recorded', JSON.stringify({ raw, cl }));
     check('the noise between the words is at least 12 dB lower', cl.noise < raw.noise / 4, JSON.stringify([raw.noise, cl.noise]));
-    check('no word loses its beginning or its end', cl.words.length === 4 && cl.words.every((ms, i) => ms >= raw.words[i] - 30), JSON.stringify([raw.words, cl.words]));
+    check('no word loses its beginning or its end, and nothing else is heard', cl.words.length === 4 && cl.words.every((ms, i) => ms >= raw.words[i] - 30), JSON.stringify([raw, cl]));
     await ev(() => localStorage.removeItem('sharik.dev.msgClean'));
 
     // Settings → Sounds
