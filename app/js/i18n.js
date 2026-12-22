@@ -59,7 +59,7 @@ export const STR = {
     today: 'اليوم', yesterday: 'أمس', copied: 'نُسخ',
     // calls
     voiceCall: 'مكالمة صوتية', videoCall: 'مكالمة مرئية', calling: 'يتصل…', ringing: 'يرنّ…', connecting: 'يتّصل…',
-    ringSilence: 'إسكات الرنين', callLive: 'مكالمة جارية', incomingVoice: 'مكالمة صوتية واردة', incomingVideo: 'مكالمة مرئية واردة', accept: 'ردّ', decline: 'رفض', hangup: 'إنهاء',
+    ringSilence: 'إسكات الرنين', endTone: 'صوت عند انتهاء المكالمة', callLive: 'مكالمة جارية', incomingVoice: 'مكالمة صوتية واردة', incomingVideo: 'مكالمة مرئية واردة', accept: 'ردّ', decline: 'رفض', hangup: 'إنهاء',
     mute: 'كتم الميكروفون', unmute: 'تشغيل الميكروفون', camOff: 'إيقاف الكاميرا', camOn: 'تشغيل الكاميرا',
     callMissed: 'مكالمة فائتة', callDeclined: 'مرفوضة', callNoAnswer: 'لم يُجب', callBusy: 'مشغول', callFailed: 'تعذّر الاتصال', callUnreachable: 'لم يستيقظ الجهاز',
     callWaking: 'غير متصل · بانتظار جهازه…',
@@ -338,7 +338,7 @@ export const STR = {
     retry: 'Retry', resend: 'Send again', resendPick: 'The app no longer has this file: send it again from where it is', peerSpace: 'Not enough space on the other device', peerDisk: 'The other device could not save it', peerUser: 'Stopped by the other side', copy: 'Copy', delete: 'Delete for me', open: 'Open', showFolder: 'Show in folder', voiceMsg: 'Voice message', photo: 'Photo', file: 'File',
     today: 'Today', yesterday: 'Yesterday', copied: 'Copied',
     voiceCall: 'Voice call', videoCall: 'Video call', calling: 'Calling…', ringing: 'Ringing…', connecting: 'Connecting…',
-    ringSilence: 'Silence', callLive: 'Call in progress', incomingVoice: 'Incoming voice call', incomingVideo: 'Incoming video call', accept: 'Answer', decline: 'Decline', hangup: 'End',
+    ringSilence: 'Silence', endTone: 'A sound when a call ends', callLive: 'Call in progress', incomingVoice: 'Incoming voice call', incomingVideo: 'Incoming video call', accept: 'Answer', decline: 'Decline', hangup: 'End',
     mute: 'Mute', unmute: 'Unmute', camOff: 'Camera off', camOn: 'Camera on',
     callMissed: 'Missed call', callDeclined: 'Declined', callNoAnswer: 'No answer', callBusy: 'Busy', callFailed: 'Could not connect', callUnreachable: 'The device did not wake',
     callWaking: 'Offline · waiting for their device…',

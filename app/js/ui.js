@@ -167,6 +167,10 @@ function wire() {
     renderList();
     if (ui.chat && /^g:/.test(ui.chat) && document.querySelector('.dialog .profilehead')) infoDialog(ui.chat);
   });
+  // the end of a call is heard (2.4.5): one that was connected, or one this device made that did not get through;
+  // not one cancelled here before it was answered, nor one answered on another device of mine
+  calls.on('ended', c => { if (sounds.endToneOn() && c.status !== 'elsewhere' && (c.connected || (c.dir === 'out' && c.status !== 'cancelled'))) ui.endTone = true; });
+  gcalls.on('ended', c => { if (sounds.endToneOn() && c.step === 'live') ui.endTone = true; });
   calls.on('state', c => {
     if (c && !ui.quietFor) quiet(); ui.quietFor = !!c;          // a call begins: a voice message being heard waits
     renderCall(c);
@@ -174,8 +178,9 @@ function wire() {
     // phones: the earpiece in voice calls, the speaker in video calls, or as the user switches it
     if (native.callAudio) {
       const live = !!(c && c.step !== 'ringing'), sp = !!(c && c.speaker), was = ui.callAudio || {};
-      if (live !== !!was.live || (live && sp !== was.sp)) { ui.callAudio = { live, sp }; native.callAudio(live, sp); }
+      if (live !== !!was.live || (live && sp !== was.sp)) { ui.callAudio = { live, sp }; native.callAudio(live, sp, !live && endNow()); }
     }
+    if (!c && !native.callAudio && endNow()) sounds.endTone();
     // a computer: a small window of its own comes up over the others while a call rings (answer, decline, silence)
     const ring = c && c.dir === 'in' && c.step === 'ringing' ? { name: core.displayName(c.peer), avatar: avatarUrl((core.contacts.get(c.peer) || {}).avatar, c.peer),
       dir: document.documentElement.dir, txt: { title: t(c.video ? 'incomingVideo' : 'incomingVoice'), accept: t('accept'), video: t('videoCall'), decline: t('decline'), silence: t('ringSilence') } } : null;
@@ -206,8 +211,9 @@ function wire() {
     if (!calls.call) renderGroupCall(c);
     if (native.callAudio && !calls.call) {
       const live = !!(c && c.step === 'live'), sp = !!(c && c.speaker), was = ui.callAudio || {};
-      if (live !== !!was.live || (live && sp !== was.sp)) { ui.callAudio = { live, sp }; native.callAudio(live, sp); }
+      if (live !== !!was.live || (live && sp !== was.sp)) { ui.callAudio = { live, sp }; native.callAudio(live, sp, !live && endNow()); }
     }
+    if (!c && !native.callAudio && !calls.call && endNow()) sounds.endTone();
     if (ui.chat && core.groups.has(ui.chat)) renderHead();
   });
   gcalls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'net-voice' ? 'netVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : n === 'no-mic-real' ? 'noMicReal' : 'noMic')));
@@ -3078,9 +3084,10 @@ const SECTION_BODY = {
       draw();
       return box;
     };
+    const endT = h('label', { class: 'pick' }, h('input', { type: 'checkbox', id: 'endtone', checked: sounds.endToneOn(), onchange: e => { sounds.setEndTone(e.target.checked); if (e.target.checked) { if (native.sound && native.sound.endTone) native.sound.endTone(); else sounds.endTone(true); } } }), h('span', { text: t('endTone') }));
     const vib = phone ? h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: localStorage.getItem('sharik.vibrate') !== '0', onchange: e => { localStorage.setItem('sharik.vibrate', e.target.checked ? '1' : '0'); native.sound.set('vibrate', e.target.checked ? '1' : '0'); } }), h('span', { text: t('vibrate') })) : null;
     return [[
-      h('div', { class: 'section' }, h('b', { text: t('callTone') }), list('call'), vib),
+      h('div', { class: 'section' }, h('b', { text: t('callTone') }), list('call'), vib, endT),
       h('div', { class: 'section' }, h('b', { text: t('msgTone') }), list('msg')),
       voiceSection(),
       h('p', { class: 'hint' }, icon('music'), t('toneFree')),
@@ -3526,6 +3533,9 @@ function cleanBtn(btn, toggle, id, busy) {
   const el = b.querySelector('button'); el.setAttribute('aria-pressed', String(on)); if (busy) el.disabled = true;
   return b;
 }
+
+/** A call-end sound waiting for its moment (the call let go); taken once. */
+function endNow() { const w = !!ui.endTone; ui.endTone = false; return w; }
 
 function renderCall(c) {
   const el = $('#call');

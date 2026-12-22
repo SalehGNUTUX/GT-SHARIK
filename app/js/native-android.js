@@ -99,7 +99,7 @@
     ongoingCall: function (o) { if (!o) { send('ongoingCall', null); return; } Promise.resolve(window.__sharikLook ? window.__sharikLook(o) : o).catch(function () { return o; }).then(function (x) { send('ongoingCall', x); }); },
     incomingCall: function (o) { Promise.resolve(window.__sharikLook ? window.__sharikLook(o) : o).catch(function () { return o; }).then(function (x) { send('incomingCall', x); }); },
     focus: function () { send('focus'); },
-    callAudio: function (active, speaker) { send('callAudio', !!active, !!speaker); },
+    callAudio: function (active, speaker, endTone) { send('callAudio', !!active, !!speaker, !!endTone); },
     // a sound at the ear (2.4.1): the sensor while one plays on the speaker; handed over at the ear; taken back
     ear: {
       watch: function (on) { return call('earWatch', !!on); },
@@ -140,6 +140,7 @@
       stop: function (kind) { send('sndStop', kind); },
       set: function (k, v) { send('sndSet', k, String(v)); },
       pick: function (kind, from) { return call('sndPick', kind, from); },
+      endTone: function () { send('sndEndTone'); },          // a preview, from the settings
     },
     // Android's call alert, with answer / decline (and "answer with camera") buttons
     callUi: function (o) { send('callUi', o || null); },

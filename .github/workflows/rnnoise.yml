@@ -1,0 +1,26 @@
+# RNNoise in WebAssembly (2.4.5): built from xiph's own source here, never taken ready-made; the file in app/vendor
+# must be the same, byte for byte, as a new build (checked on each change of it or of the build).
+name: RNNoise build
+on:
+  workflow_dispatch:
+  push:
+    paths: ["tools/rnnoise/**", "app/vendor/rnnoise*", ".github/workflows/rnnoise.yml"]
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: emscripten/emsdk:7.0.5@sha256:a6f0feee5de8397aeec44ca9c01010e04b51dab9e78ac913db5f7a58750e99da
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - run: sh tools/rnnoise/build.sh out little && sh tools/rnnoise/build.sh out full
+      - name: The one in the app is this build
+        run: |
+          sha256sum out/*.wasm
+          if [ -f app/vendor/rnnoise.wasm ]; then
+            a=$(sha256sum app/vendor/rnnoise.wasm | cut -d' ' -f1)
+            sha256sum out/*.wasm | grep -q "^$a " && echo "app/vendor/rnnoise.wasm = a new build: ok" || { echo "app/vendor/rnnoise.wasm is NOT what the source builds"; exit 1; }
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: rnnoise-wasm, path: out, retention-days: 30 }

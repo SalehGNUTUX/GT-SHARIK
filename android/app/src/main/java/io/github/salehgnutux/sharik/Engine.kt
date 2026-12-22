@@ -490,6 +490,7 @@ object Engine {
                 }
                 "sndPlay" -> { val k = a.optString(0); if (k in KINDS || k == "game") ringer.play(k, a.optString(1), a.optBoolean(2), a.optBoolean(3)) }
                 "sndStop" -> ringer.stop(a.optString(0))
+                "sndEndTone" -> EndTone.play(app, false)          // a preview from the settings: the speaker, as other sounds
                 "sndSet" -> { val k = a.optString(0); if (k in KINDS || k == "vibrate") ringer.set(k, a.optString(1).take(16)) }
                 "sndPick" -> {
                     val kind = a.optString(0)
@@ -543,7 +544,7 @@ object Engine {
                 "orient" -> { val land = a.optString(0) == "landscape"; activity?.runOnUiThread { activity?.requestedOrientation = if (land) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
                 "fullScreen" -> { val on = a.optBoolean(0); activity?.runOnUiThread { activity?.fullScreen(on) } }
                 "lang" -> {}
-                "callAudio" -> callAudio(a.optBoolean(0), a.optBoolean(1))
+                "callAudio" -> callAudio(a.optBoolean(0), a.optBoolean(1), a.optBoolean(2))
                 // "paste" in the add-by-key field: only a device key (64 hex digits) found on the clipboard comes back,
                 // never the rest of what is there; read only when the person presses the button (the app in front)
                 "clipKey" -> main.post { answer(id, runCatching {
@@ -603,7 +604,16 @@ object Engine {
     }
 
     /** In a call: voice to the earpiece or the speaker; the CPU stays awake; at the ear the screen goes off. */
-    private fun callAudio(active: Boolean, speaker: Boolean) {
+    private fun callAudio(active: Boolean, speaker: Boolean, endTone: Boolean = false) {
+        // the call is over and its end is to be heard (2.4.5): played on the call's own way out (earpiece, speaker,
+        // headset) while the call mode is still on, and the call let go once it has been heard
+        if (!active && endTone) {
+            main.post { EndTone.play(app, true) }
+            main.postDelayed({ if (!Stay.inCall) (route ?: CallRoute(app).also { route = it }).set(false, false) }, EndTone.MS + 150)
+            if (Stay.inCall) { Stay.inCall = false; KeepAliveService.start(app) }
+            releaseLocks()
+            return
+        }
         // the service's types follow: with a call on, it also uses the microphone (set while the app is in front)
         if (Stay.inCall != active) { Stay.inCall = active; KeepAliveService.start(app) }
         if (active) main.post { earPlayer?.let { if (it.stop() >= 0) proxy?.postMessage(JSONObject().put("ev", "earstop").toString()) } }

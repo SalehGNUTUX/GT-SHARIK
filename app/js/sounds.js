@@ -62,6 +62,30 @@ export function ringback(on) {
   } catch (e) { back = null; }
 }
 
+/** The end of a call (2.4.5): two short notes going down, so the ear knows the call is over. On by default.
+ *  A phone plays it itself, on the call's own way out (earpiece, speaker, headset) before it lets the call go. */
+export const endToneOn = () => localStorage.getItem('sharik.endtone') !== '0';
+export function setEndTone(on) { localStorage.setItem('sharik.endtone', on ? '1' : '0'); }
+export const END_NOTES = [[660, 0, 0.15], [440, 0.2, 0.22]];        // [Hz, start s, length s]
+export function endTone(force = false) {
+  if (!force && !endToneOn()) return;
+  try {
+    const ctx = new AudioContext(), g = ctx.createGain(); g.connect(ctx.destination); g.gain.value = 0;
+    const t0 = ctx.currentTime + 0.05;
+    for (const [f, at, len] of END_NOTES) {
+      const o = ctx.createOscillator(); o.frequency.value = f; o.connect(g);
+      g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(0.12, t0 + at + 0.012);
+      g.gain.setValueAtTime(0.12, t0 + at + len - 0.02); g.gain.linearRampToValueAtTime(0, t0 + at + len);
+      o.start(t0 + at); o.stop(t0 + at + len + 0.01);
+    }
+    ctx.resume().catch(() => {});
+    setTimeout(() => ctx.close().catch(() => {}), 1200);
+    lastEnd = Date.now();
+  } catch (e) {}
+}
+let lastEnd = 0;
+export const endToneAt = () => lastEnd;          // for the tests
+
 export function stop(kind) {
   if (phone()) { native.sound.stop(kind); return; }
   const a = players[kind];
