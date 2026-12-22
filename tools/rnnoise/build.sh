@@ -13,6 +13,14 @@ V=$(cat model_version)
 python3 -c "import urllib.request,sys; urllib.request.urlretrieve(sys.argv[1], 'm.tgz')" "https://media.xiph.org/rnnoise/models/rnnoise_data-$V.tar.gz"
 echo "$DATA_SHA  m.tgz" | sha256sum -c -
 tar xzf m.tgz src
+# v0.2 lacks it on the plain (no SSE, no NEON) path that WebAssembly takes: only OPUS_CLEAR is used from it
+cat > src/os_support.h <<'H'
+#ifndef OS_SUPPORT_H
+#define OS_SUPPORT_H
+#include <string.h>
+#define OPUS_CLEAR(dst, n) (memset((dst), 0, (n)*sizeof(*(dst))))
+#endif
+H
 if [ "$MODEL" = little ]; then cp src/rnnoise_data_little.c src/rnnoise_data.c; cp src/rnnoise_data_little.h src/rnnoise_data.h; fi
 emcc -O3 -DNDEBUG -Iinclude -Isrc \
   src/denoise.c src/rnn.c src/pitch.c src/kiss_fft.c src/celt_lpc.c src/nnet.c src/nnet_default.c src/parse_lpcnet_weights.c src/rnnoise_data.c src/rnnoise_tables.c \
