@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false }
-      - run: sh tools/rnnoise/build.sh out little && sh tools/rnnoise/build.sh out full
+      - run: sh tools/rnnoise/build.sh out simd && sh tools/rnnoise/build.sh out plain
       - name: The one in the app is this build
         run: |
           sha256sum out/*.wasm
