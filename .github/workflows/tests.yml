@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: ${{ fromJSON(inputs.tests != '' && inputs.tests || '["deletes","vdraft","vnext","newkey","irlink","iroh","qrlink","overlay","voice","e2e","msgs","narrow","wake","games","v13","pool","linked","groupauth","features","status","lock","side","bt","photo","edit","accounts","ring","tour","react","win","channel","media","gcall","ggame","carry"]') }}
+        test: ${{ fromJSON(inputs.tests != '' && inputs.tests || '["deletes","vdraft","vnext","newkey","irlink","iroh","qrlink","overlay","voice","e2e","msgs","narrow","wake","games","v13","pool","linked","groupauth","features","status","lock","side","bt","photo","edit","accounts","ring","tour","react","win","channel","media","gcall","ggame","carry","isolate"]') }}
     container:
       image: debian:trixie@sha256:a6a49c76a9f57125e5351d1fabd20e68b6ee5a0d4a2346dc95e793f240f081c9
       options: --privileged --shm-size=2g
@@ -56,7 +56,7 @@ jobs:
       - name: Tools
         run: |
           apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates nodejs npm kwin-wayland dbus dbus-x11 dbus-daemon python3 python3-dbus python3-gi iproute2 util-linux \
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates nodejs npm kwin-wayland dbus dbus-x11 dbus-daemon python3 python3-dbus python3-gi iproute2 util-linux espeak-ng \
             libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libxtst6 libnotify4 libsecret-1-0 libatspi2.0-0t64 libdrm2 libegl1 libgl1-mesa-dri fonts-noto-core fonts-noto-color-emoji locales > /dev/null
           sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           echo 'ar_DZ.UTF-8 UTF-8' > /etc/locale.gen && locale-gen > /dev/null
@@ -82,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: ["narrow", "msgs", "media", "vnext"]
+        test: ["narrow", "msgs", "media", "vnext", "isolate"]
     container:
       image: debian:trixie@sha256:a6a49c76a9f57125e5351d1fabd20e68b6ee5a0d4a2346dc95e793f240f081c9
       options: --privileged --shm-size=2g
@@ -90,7 +90,7 @@ jobs:
       - name: Tools
         run: |
           apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates nodejs npm kwin-wayland dbus dbus-x11 dbus-daemon python3 python3-dbus python3-gi iproute2 util-linux \
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates nodejs npm kwin-wayland dbus dbus-x11 dbus-daemon python3 python3-dbus python3-gi iproute2 util-linux espeak-ng \
             libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libxtst6 libnotify4 libsecret-1-0 libatspi2.0-0t64 libdrm2 libegl1 libgl1-mesa-dri fonts-noto-core fonts-noto-color-emoji locales > /dev/null
           sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           echo 'ar_DZ.UTF-8 UTF-8' > /etc/locale.gen && locale-gen > /dev/null

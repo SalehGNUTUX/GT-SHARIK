@@ -36,7 +36,7 @@ if (!app.isPackaged && process.env.SHARIK_FAKE_MEDIA) {   // automated tests onl
 }
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+const MIME = { '.wasm': 'application/wasm', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json',
   '.ogg': 'audio/ogg', '.jpg': 'image/jpeg' };
 const RELEASES = 'https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest';

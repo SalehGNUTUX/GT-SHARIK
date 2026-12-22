@@ -130,9 +130,29 @@ const openChatNamed = async (d, nm) => { await d.page.evaluate(() => { const l =
     const pair_ = await A.page.evaluate(async () => { const st = await window.__sharik.calls.call.pc.getStats(); let r = null; st.forEach(s => { if (s.type === 'candidate-pair' && s.state === 'succeeded' && s.nominated) r = s; }); const l = r && st.get(r.localCandidateId); return l ? `${l.candidateType} ${l.address || l.ip}` : null; });
     log('5 call live on both; B receives video', vid, '; A uses candidate', pair_);
     await A.page.screenshot({ path: path.join(OUT, 'e2e-call.png') });
+    const endAt = P => P.evaluate(() => window.__sharik.sounds.endToneAt());
+    const e0 = [await endAt(A.page), await endAt(B.page)];
     await A.page.click('#callend');
     await B.page.waitForFunction(() => !window.__sharik.calls.call, null, { timeout: 10000 });
     await A.page.waitForSelector('.callrow', { timeout: 5000 });
+    await sleep(300);
+    must('the end of the call is heard on both sides (2.4.5)', (await endAt(A.page)) > e0[0] && (await endAt(B.page)) > e0[1]);
+    // a call cancelled before it was answered: no sound where it was cancelled; the switch off: none at all
+    await A.page.click('.head .iconbtn[title="مكالمة صوتية"]');
+    await B.page.waitForSelector('#callaccept', { timeout: 10000 });
+    const e1 = [await endAt(A.page), await endAt(B.page)];
+    await A.page.click('#callend');
+    await B.page.waitForFunction(() => !window.__sharik.calls.call, null, { timeout: 10000 }); await sleep(400);
+    must('a call cancelled before an answer: no end sound on either side', (await endAt(A.page)) === e1[0] && (await endAt(B.page)) === e1[1]);
+    await A.page.evaluate(() => window.__sharik.sounds.setEndTone(false)); await B.page.evaluate(() => window.__sharik.sounds.setEndTone(false));
+    await A.page.click('.head .iconbtn[title="مكالمة صوتية"]');
+    await B.page.waitForSelector('#callaccept', { timeout: 10000 }); await B.page.click('#callaccept');
+    await A.page.waitForFunction(() => window.__sharik.calls.call && window.__sharik.calls.call.step === 'live', null, { timeout: 20000 });
+    const e2 = [await endAt(A.page), await endAt(B.page)];
+    await B.page.click('#callend');
+    await A.page.waitForFunction(() => !window.__sharik.calls.call, null, { timeout: 10000 }); await sleep(400);
+    must('with the switch off: no end sound', (await endAt(A.page)) === e2[0] && (await endAt(B.page)) === e2[1]);
+    await A.page.evaluate(() => window.__sharik.sounds.setEndTone(true)); await B.page.evaluate(() => window.__sharik.sounds.setEndTone(true));
     log('  call ended; log line on A:', (await A.page.textContent('.msg.out .callrow')).replace(/\s+/g, ' '));
 
     await A.page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });

@@ -20,7 +20,7 @@ jobs:
           sha256sum out/*.wasm
           if [ -f app/vendor/rnnoise.wasm ]; then
             a=$(sha256sum app/vendor/rnnoise.wasm | cut -d' ' -f1)
-            sha256sum out/*.wasm | grep -q "^$a " && echo "app/vendor/rnnoise.wasm = a new build: ok" || { echo "app/vendor/rnnoise.wasm is NOT what the source builds"; exit 1; }
+            [ "$(sha256sum out/rnnoise-simd.wasm | cut -d' ' -f1)" = "$a" ] && echo "app/vendor/rnnoise.wasm = a new build: ok" || { echo "app/vendor/rnnoise.wasm is NOT what the source builds"; exit 1; }
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: rnnoise-wasm, path: out, retention-days: 30 }
