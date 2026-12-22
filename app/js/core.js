@@ -52,6 +52,15 @@ const ADDR_OPEN = 600000;   // ten minutes: a key sent to another country takes 
 const IR_EVERY = 20000;
 const UNSURE_WITHIN = 14 * 86400000;      // texts without a receipt are sent again for this long
 const IR_RE = /^[0-9a-f]{64}$/;
+// Carried through another member (2.4.2): what a member sends in a group, for a member it cannot reach itself (met
+// only through the group: neither knows the other's address on the internet), goes through a member who reaches both.
+// Signed by the sender's device (and, for a person with several devices, its signed list): the member who carries it
+// can neither change it nor make one up. Kept by the carrier a while for one who is away.
+const D_CARRY = C.enc.encode('sharik carried v1\n');
+const CARRY_FILE = 600 * 1024;               // a voice message or a photo carried whole, up to this size
+const CARRY_KEEP = 3 * 86400000, CARRY_Q = 100, CARRY_BYTES = 8 * 1024 * 1024, CARRY_VIA = 2, CARRY_AGAIN = 10 * 60000;
+const CARRY_TYPES = ['msg', 'ack', 'read', 'dm-req', 'dm-ok', 'dm-no'];
+const ASK_FOR = 30 * 86400000, ASK_EVERY = 86400000;   // a private request: answered within, asked again at most once a day
 const isBt = h => typeof h === 'string' && h.startsWith('bt:');
 const isIr = h => typeof h === 'string' && h.startsWith('ir:');
 /** An address of a virtual network (Tailscale 100.64.0.0/10, fc00::/7, Yggdrasil 200::/7); the native side checks it again. */
@@ -90,6 +99,8 @@ export class Core {
     this.outFiles = new Map();     // message id → Blob/File still to send
     this.inFiles = new Map();      // `${peer}|${fid}` → incoming file state
     this.sending = new Map();      // `${peer}|${fid}` → {acked, cancelled, wake}
+    this.carryQ = new Map();       // carrying for a member who is away: id → [{ env, at, n }]
+    this.carried = new Map();      // `${mid}|${member}|${via}` → when it was given to be carried
     this.lastTry = new Map();
     this.gone = {};                // contacts and groups deleted: id → when (see removeContact)
     this.taking = new Set();       // messages being taken in right now
@@ -130,6 +141,8 @@ export class Core {
     this.gone = (await S.kv.get('gone')) || {};                // what was deleted, and when (see removeContact)
     this._reindex();
     this.rxOut = (await S.kv.get('rxOut')) || {};
+    this.dmReqs = (await S.kv.get('dmReqs')) || {};     // asked by a member met in a group to talk privately: id → { at, g, ir, dev }
+    this.dmAsked = (await S.kv.get('dmAsked')) || {};   // asked by me: id → { at, n } (n: what its answer must repeat)
     this.edOut = (await S.kv.get('edOut')) || {};
     this.invites = (await S.kv.get('invites')) || {};          // groups and channels I was invited to, not yet answered (2.1)
     this.quiet = new Set(((await S.kv.get('quiet')) || []).filter(x => typeof x === 'string'));   // chats without notifications (this device)
@@ -1155,6 +1168,7 @@ export class Core {
     const picNow = g.pic || null;
     if (ch.pic !== undefined) g.pic = groupPic(ch.pic) ? ch.pic : null;
     if (!chan && ['any', 'staff'].includes(ch.callJoin)) g.callJoin = ch.callJoin;
+    if (owner && !chan && typeof ch.teams === 'boolean') g.teams = ch.teams;      // teams in its games (2.4.2): the owner only
     g.v++;
     await this._putGroup(g);
     const gone = before.filter(id => !g.members.includes(id));
@@ -1211,6 +1225,7 @@ export class Core {
     const out = { id: g.id, name: g.name, v: g.v, owner: g.owner, members, admins: g.admins || [], banned: follower ? [] : g.banned || [], mode: g.mode || 'all', posters: g.posters || [], limits: follower ? {} : g.limits || {}, closed: !!g.closed };
     if (g.pic) out.pic = g.pic;
     if (g.callJoin) out.callJoin = g.callJoin;
+    if (g.kind !== 'channel') out.teams = g.teams !== false;
     if (g.kind === 'channel') { out.kind = 'channel'; out.count = this.followers(g); }
     if (staff) out.invited = g.invited || [];                // who is asked and has not answered: for those who run it
     return { t: 'group', g: out };
@@ -1250,6 +1265,8 @@ export class Core {
       callJoin: ['any', 'staff'].includes(gm.callJoin) ? gm.callJoin : prev ? prev.callJoin : undefined,
     };
     if (!nu.callJoin) delete nu.callJoin;
+    nu.teams = typeof gm.teams === 'boolean' ? gm.teams : prev ? prev.teams : undefined;      // a device before 2.4.2 sends nothing: kept
+    if (nu.teams === undefined) delete nu.teams;
     const chan = prev ? prev.kind === 'channel' : gm.kind === 'channel';
     if (chan) { nu.kind = 'channel'; nu.mode = 'admins'; nu.count = Math.max(0, Math.min(100000, Math.floor(Number(gm.count)) || 0)); }
     if (gm.limits && typeof gm.limits === 'object') for (const [id, x] of Object.entries(gm.limits)) if (ids.includes(id) && (x === 'slow' || x === 'mute')) nu.limits[id] = x;
@@ -1258,6 +1275,7 @@ export class Core {
       const r = this.role(prev, from);
       if (r !== 'owner') {
         if (r !== 'admin') return;
+        if ((nu.teams !== false) !== (prev.teams !== false)) return;                 // teams: the owner's choice
         const same = (a, b) => JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
         if (!same(nu.admins, prev.admins) || nu.mode !== (prev.mode || 'all') || !same(nu.posters, (prev.posters || []).filter(id => ids.includes(id))) || nu.closed !== !!prev.closed || cleanName(gm.name) !== prev.name) return;
         const removed = prev.members.filter(id => !ids.includes(id));
@@ -1293,6 +1311,7 @@ export class Core {
         for (const id of prev.members.filter(id => !ids.includes(id) && id !== this.myId)) await this.addSystem(g.id, nu.banned.includes(id) ? 'member-banned' : 'member-removed', { who: id });
         if (nu.mode !== (prev.mode || 'all')) await this.addSystem(g.id, 'mode-' + nu.mode);
         if ((nu.pic || null) !== (prev.pic || null)) await this.addSystem(g.id, 'group-pic', { who: from });
+        if ((nu.teams !== false) !== (prev.teams !== false)) await this.addSystem(g.id, nu.teams === false ? 'teams-off' : 'teams-on');
         if (nu.admins.includes(this.myId) && !(prev.admins || []).includes(this.myId)) await this.addSystem(g.id, 'you-admin');
         const lim = nu.limits[this.myId], was = (prev.limits || {})[this.myId];
         if (lim !== was) await this.addSystem(g.id, lim === 'mute' ? 'you-muted' : lim === 'slow' ? 'you-slow' : 'you-free');
@@ -1373,6 +1392,7 @@ export class Core {
     await this._put(m);
     this.emit('message', m);
     for (const id of to) if (this.isOnline(id)) this._deliver(m, id);
+    if (GID_RE.test(chat)) setTimeout(() => this._carryPending(m.id).catch(() => {}), 6000);
     return m;
   }
 
@@ -1407,6 +1427,7 @@ export class Core {
     for (const m of await S.messages.byState('failed'))
       if (m.from === this.myId && m.file && m.ts > since && !String(m.error || '').startsWith('peer-') && (m.tries || 0) < AUTO_TRIES && m.todo && m.todo.includes(peerId) && this.isOnline(peerId) && (!m.holder || m.holder === this.devId)) await this.retry(m.id, true);
     for (const [mid, o] of Object.entries(this.rxOut)) if (o.todo.includes(peerId)) await this._sendReact(mid, peerId);
+    await this._carryFlush(peerId).catch(() => {});
     for (const [mid, o] of Object.entries(this.edOut)) if (o.todo.includes(peerId)) await this._sendEdit(mid, peerId);
     // receipts that could not be sent while the other device was away
     const unsentReads = await S.messages.byState('read-unsent');
@@ -1625,6 +1646,7 @@ export class Core {
     for (const m of list) { (bySender.get(m.from) || bySender.set(m.from, []).get(m.from)).push(m); }
     for (const [from, ms] of bySender) {
       const sent = this.sendTo(from, { t: 'read', ids: ms.map(m => m.id) });
+      if (!sent && GID_RE.test(chat)) this._carrySend(chat, from, { t: 'read', ids: ms.map(m => m.id) }).catch(() => {});
       for (const m of ms) { m.state = sent ? 'read' : 'read-unsent'; await this._touch(m.id, x => { x.state = m.state; }); }
     }
     this.emit('unread');
@@ -1721,6 +1743,8 @@ export class Core {
         await this._keep(c); this.emit('contacts');
         return;
       case 'msg': return this._onChatMessage(conn, m);
+      case 'g-carry': return this._onCarry(conn, m);
+      case 'g-carried': return this._onCarried(conn, m);
       case 'ack': return this._onAck(from, m.id, 'delivered');
       case 'read':
         if (Array.isArray(m.ids)) for (const id of m.ids.slice(0, 1000)) await this._onAck(from, id, 'read');
@@ -1868,6 +1892,239 @@ export class Core {
     delete f.msg.progress;
     await this._put(f.msg);
     this.emit('message', f.msg);
+  }
+
+  // ------------------------------------------------------------------ carried through another member (2.4.2)
+
+  /** The key others know me by (my identity, or my account's when linked). */
+  _myKey() { return this.link.acct ? this.link.acct.pk : C.b64(this.me.spki); }
+
+  async _carryEnv(g, o) {
+    const from = this.myId, dk = C.b64(this.me.spki);
+    const sig = C.b64(await C.sign(this.me.privateKey, C.concat(D_CARRY, C.enc.encode(JSON.stringify([g, from, o])))));
+    const env = { g, from, dk, o, sig };
+    if (this.link.acct && this.link.acct.pk !== dk) env.acc = this.link.hello();
+    return env;
+  }
+
+  /** Signed by whom it says, a member of that group as this device knows it (the key the group gave). */
+  async _carryOk(env) {
+    if (!env || typeof env !== 'object' || !GID_RE.test(env.g || '') || !ID_RE.test(env.from || '') || typeof env.dk !== 'string' || env.dk.length > 400 || typeof env.sig !== 'string' || env.sig.length > 200) return false;
+    if (!env.o || typeof env.o !== 'object' || !CARRY_TYPES.includes(env.o.t)) return false;
+    const c = this.contacts.get(env.from);
+    if (!c || !c.spki || !this._memberOf(env.g, env.from)) return false;
+    if (env.dk !== c.spki) {
+      const v = env.acc ? await this.link.verify(env.acc) : null;
+      if (!v || v.pk !== c.spki || v.p !== env.from || !v.list.devs.some(d => d.k === env.dk)) return false;
+    }
+    try {
+      const k = await C.importVerifyKey(C.unb64(env.dk));
+      return await C.verify(k, C.concat(D_CARRY, C.enc.encode(JSON.stringify([env.g, env.from, env.o]))), C.unb64(env.sig));
+    } catch (e) { return false; }
+  }
+
+  /** Who may carry for this member of that group: online members, the one who brought it into the group first. */
+  _carriers(g, to) {
+    const gr = this.groups.get(g); if (!gr) return [];
+    const c = this.contacts.get(to), first = [c && c.introducedBy, gr.owner, ...(gr.admins || [])];
+    const all = [...first, ...gr.members].filter((id, i, a) => id && a.indexOf(id) === i && id !== to && id !== this.myId && gr.members.includes(id) && this.isOnline(id));
+    return all.slice(0, CARRY_VIA);
+  }
+
+  /** Something small for a member: straight to it when connected, else through those who can carry it. */
+  async _carrySend(g, to, o, via) {
+    const env = await this._carryEnv(g, o);
+    if (this.isOnline(to)) { this.sendTo(to, { t: 'g-carried', env }); return true; }
+    const list = via ? [via] : this._carriers(g, to);
+    for (const id of list) this.sendTo(id, { t: 'g-carry', to, env });
+    return list.length > 0;
+  }
+
+  /** A message of a group still waiting for members this device does not reach: given to be carried. */
+  async _carryPending(mid, via) {
+    const m = await S.messages.get(mid);
+    if (!m || m.from !== this.myId || !GID_RE.test(m.chat) || m.state === 'cancelled' || !(m.todo || []).length) return;
+    const o = { t: 'msg', id: m.id, ts: m.ts, kind: m.kind, g: m.chat };
+    if (m.re) o.re = m.re;
+    if (m.fw) o.fw = true;
+    if (m.kind === 'text') o.text = m.text;
+    else if ((m.kind === 'voice' || m.kind === 'image') && m.file && m.file.inApp && m.file.size <= CARRY_FILE) {
+      const b = this.outFiles.get(m.id) || await S.blobs.get(m.id);
+      if (!b || b.size !== m.file.size) return;
+      o.file = { name: m.file.name, size: m.file.size, mime: m.file.mime, dur: m.file.dur };
+      o.data = C.b64(new Uint8Array(await b.arrayBuffer()));
+    } else return;                                               // a bigger file waits until the member is reached
+    let env = null;
+    for (const to of m.todo || []) {
+      if (this.isOnline(to)) continue;
+      const list = via ? (to !== via ? [via] : []) : this._carriers(m.chat, to);
+      for (const id of list) {
+        const k = m.id + '|' + to + '|' + id;
+        if (Date.now() - (this.carried.get(k) || 0) < CARRY_AGAIN) continue;
+        this.carried.set(k, Date.now());
+        env ||= await this._carryEnv(m.chat, o);
+        this.sendTo(id, { t: 'g-carry', to, env });
+      }
+    }
+    if (this.carried.size > 5000) this.carried.clear();
+  }
+
+  /** A device is back: what I carry for it, and what of mine it may carry for others. */
+  async _carryFlush(peerId) {
+    const q = this.carryQ.get(peerId);
+    if (q) { this.carryQ.delete(peerId); for (const e of q) if (Date.now() - e.at < CARRY_KEEP) this.sendTo(peerId, { t: 'g-carried', env: e.env }); }
+    if (!this.sharedWith(peerId).length) return;
+    const list = (await S.messages.byState('pending')).filter(m => m.from === this.myId && GID_RE.test(m.chat) && Date.now() - m.ts < CARRY_KEEP && (m.todo || []).some(id => id !== peerId && !this.isOnline(id)));
+    for (const m of list.sort((a, b) => a.ts - b.ts).slice(-50)) if (this._memberOf(m.chat, peerId)) await this._carryPending(m.id, peerId);
+    // receipts not yet said to members away
+    const reads = (await S.messages.byState('read-unsent')).filter(m => GID_RE.test(m.chat) && m.from !== peerId && !this.isOnline(m.from) && this._memberOf(m.chat, peerId));
+    const by = new Map(); for (const m of reads) { const k = m.chat + ' ' + m.from; (by.get(k) || by.set(k, []).get(k)).push(m.id); }
+    for (const [k, ids] of by) { const [g, from] = k.split(' '); await this._carrySend(g, from, { t: 'read', ids: ids.slice(-500) }, peerId); }
+    // my private requests not answered yet, to members this one may reach
+    for (const [id, a] of Object.entries(this.dmAsked)) {
+      if (Date.now() - a.at > ASK_FOR || this.isOnline(id) || this.isDirect(id)) continue;
+      const g = this.sharedWith(id).find(x => this._memberOf(x.id, peerId));
+      if (g) await this._carrySend(g.id, id, { t: 'dm-req', ir: this.iroh || '', at: a.at, n: a.n }, peerId);
+    }
+  }
+
+  /** Asked to carry: only between members of the same group, only what its sender gave itself. */
+  _onCarry(conn, m) {
+    const from = conn.peerId, env = m && m.env;
+    if (!env || !ID_RE.test(m.to || '') || m.to === from || m.to === this.myId || env.from !== from || !GID_RE.test(env.g || '')) return;
+    if (!this._memberOf(env.g, from) || !this._memberOf(env.g, m.to) || !env.o || !CARRY_TYPES.includes(env.o.t)) return;
+    const n = JSON.stringify(env).length;
+    if (n > CARRY_FILE * 1.4 + 20000) return;
+    if (this.isOnline(m.to)) { this.sendTo(m.to, { t: 'g-carried', env }); return; }
+    const q = (this.carryQ.get(m.to) || []).filter(e => Date.now() - e.at < CARRY_KEEP);
+    const key = env.from + env.o.t + (env.o.id || JSON.stringify(env.o.ids || '')) ;
+    if (q.some(e => e.key === key)) return;
+    q.push({ env, at: Date.now(), n, key });
+    let total = 0; for (const qq of this.carryQ.values()) for (const e of qq) total += e.n;
+    while (q.length > CARRY_Q || (total > CARRY_BYTES && q.length)) total -= q.shift().n;
+    this.carryQ.set(m.to, q);
+  }
+
+  /** Carried to me: checked, then taken as if its sender had sent it to me. */
+  async _onCarried(conn, m) {
+    const by = conn.peerId, env = m && m.env;
+    if (!env || !GID_RE.test(env.g || '') || !this._memberOf(env.g, by)) return;
+    if (!await this._carryOk(env)) return;
+    const from = env.from, o = env.o, g = env.g;
+    if (from === this.myId) return;
+    // answers (receipts) go back the same way
+    const back = { peerId: from, dev: 'carry:' + from, carried: true, lastTx: 0,
+      channel: { send: async x => { if (x && (x.t === 'ack')) await this._carrySend(g, from, { t: 'ack', id: x.id }, this.isOnline(from) ? undefined : by); } } };
+    switch (o.t) {
+      case 'msg': {
+        if (o.g !== g || !MID_RE.test(o.id || '')) return;
+        if (o.kind === 'text') return this._onChatMessage(back, o);
+        if (!['voice', 'image'].includes(o.kind) || !o.file || typeof o.data !== 'string' || o.data.length > CARRY_FILE * 1.4) return;
+        const bytes = C.unb64(o.data);
+        if (bytes.length !== Number(o.file.size)) return;
+        const head = { ...o }; delete head.data;
+        await this._onChatMessage(back, head);
+        if (!this.inFiles.has(from + '|' + o.id)) return;
+        await this._onChunk(back, o.id, bytes);
+        await this._fileEnd(back, o.id);
+        return;
+      }
+      case 'ack': return this._onAck(from, o.id, 'delivered');
+      case 'read': if (Array.isArray(o.ids)) for (const id of o.ids.slice(0, 1000)) await this._onAck(from, id, 'read'); return;
+      case 'dm-req': return this._onAskPrivate(from, g, env, o);
+      case 'dm-ok': return this._onPrivateOk(from, env, o);
+      case 'dm-no': if (this.dmAsked[from] && o.n === this.dmAsked[from].n) { delete this.dmAsked[from]; await S.kv.set('dmAsked', this.dmAsked); this.emit('contacts'); this.emit('dm', from, 'no'); } return;
+    }
+  }
+
+  // ------------------------------------------------------------------ talking privately with a member met in a group
+
+  /** The state of a private request with this member: 'direct' | 'asked' (by me) | 'asks' (me) | 'none' | null. */
+  privateState(id) {
+    if (this.isDirect(id)) return 'direct';
+    if (!this.contacts.has(id) || !this.sharedWith(id).length) return null;
+    if (this.dmReqs[id] && Date.now() - this.dmReqs[id].at < ASK_FOR) return 'asks';
+    if (this.dmAsked[id] && Date.now() - this.dmAsked[id].at < ASK_FOR) return 'asked';
+    return 'none';
+  }
+
+  /** Numbers both sides see the same, to compare (by a call, in person) that the group gave the right keys. */
+  async safetyCode(id) {
+    const c = this.contacts.get(id); if (!c || !c.spki) return '';
+    const ks = [this._myKey(), c.spki].sort();
+    const h = await C.sha256(C.enc.encode(ks.join('|')));
+    let out = []; for (let i = 0; i < 6; i++) out.push(String(((h[i * 2] << 8) | h[i * 2 + 1]) % 100000).padStart(5, '0'));
+    return out.join(' ');
+  }
+
+  async askPrivate(id) {
+    const st = this.privateState(id);
+    if (st === 'asks') return this.acceptPrivate(id);
+    if (st !== 'none' && st !== 'asked') return false;
+    if (st === 'asked' && Date.now() - this.dmAsked[id].at < ASK_EVERY) return 'wait';
+    const g = this.sharedWith(id)[0].id, n = C.randomId();
+    this.dmAsked[id] = { at: Date.now(), n }; await S.kv.set('dmAsked', this.dmAsked);
+    const ok = await this._carrySend(g, id, { t: 'dm-req', ir: this.iroh || '', at: Date.now(), n });
+    this.emit('contacts');
+    return ok ? true : 'later';
+  }
+
+  async _onAskPrivate(from, g, env, o) {
+    const at = Number(o.at);
+    if (!MID_RE.test(o.n || '') || !(at > Date.now() - ASK_FOR && at < Date.now() + 86400000)) return;      // an old request said again: not news
+    if (this.isDirect(from)) { await this._carrySend(g, from, { t: 'dm-ok', ir: this.iroh || '', n: o.n }); return; }
+    const req = { at: Date.now(), g, ir: IR_RE.test(o.ir || '') ? o.ir : '', dev: await C.fingerprint(C.unb64(env.dk)), n: o.n };
+    // both asked: as good as accepted on both sides
+    if (this.dmAsked[from] && Date.now() - this.dmAsked[from].at < ASK_FOR) { this.dmReqs[from] = req; return this.acceptPrivate(from); }
+    const prev = this.dmReqs[from];
+    if (prev && (prev.n === o.n || Date.now() - prev.at < ASK_EVERY)) return;
+    if ((this.dmSeen ||= new Set()).has(o.n)) return;                                     // declined already
+    this.dmReqs[from] = req;
+    await S.kv.set('dmReqs', this.dmReqs);
+    await this.addSystem(g, 'dm-asked', { who: from });
+    this.emit('contacts'); this.emit('dm', from, 'asks');
+  }
+
+  async _becomeDirect(id, ir, dev) {
+    const c = this.contacts.get(id); if (!c) return;
+    c.via = 'asked'; c.added = Date.now();
+    await this._keep(c);
+    if (ir && ID_RE.test(dev || '')) this._learnKey(c, ir, dev);
+    await this.addSystem(id, 'added');
+    this.emit('contacts');
+    if (this.isOnline(id)) { for (const conn of this._connsOf(id)) if (this.iroh) { this._send(conn, { t: 'ir', key: this.iroh }); this._told(conn); } }
+  }
+
+  async acceptPrivate(id) {
+    const r = this.dmReqs[id];
+    if (!r || this.isDirect(id) || !this.contacts.has(id)) return false;
+    const g = this.groups.has(r.g) && this._memberOf(r.g, id) ? r.g : (this.sharedWith(id)[0] || {}).id;
+    if (!g) return false;
+    delete this.dmReqs[id]; delete this.dmAsked[id];
+    await S.kv.set('dmReqs', this.dmReqs); await S.kv.set('dmAsked', this.dmAsked);
+    await this._becomeDirect(id, r.ir, r.dev);
+    await this._carrySend(g, id, { t: 'dm-ok', ir: this.iroh || '', n: r.n });
+    this.emit('dm', id, 'ok');
+    return true;
+  }
+
+  async declinePrivate(id) {
+    const r = this.dmReqs[id]; if (!r) return false;
+    delete this.dmReqs[id]; await S.kv.set('dmReqs', this.dmReqs);
+    (this.dmSeen ||= new Set()).add(r.n);
+    const g = this.groups.has(r.g) ? r.g : (this.sharedWith(id)[0] || {}).id;
+    if (g) await this._carrySend(g, id, { t: 'dm-no', n: r.n }).catch(() => {});
+    this.emit('contacts');
+    return true;
+  }
+
+  async _onPrivateOk(from, env, o) {
+    if (this.isDirect(from)) return;
+    const a = this.dmAsked[from];
+    if (!a || Date.now() - a.at > ASK_FOR || o.n !== a.n) return;                    // only an answer to my own request, this one
+    delete this.dmAsked[from]; await S.kv.set('dmAsked', this.dmAsked);
+    await this._becomeDirect(from, IR_RE.test(o.ir || '') ? o.ir : '', await C.fingerprint(C.unb64(env.dk)));
+    this.emit('dm', from, 'ok');
   }
 
   async _onAck(from, id, level) {

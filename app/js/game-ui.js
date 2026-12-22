@@ -63,7 +63,8 @@ const TX = {
     won: 'فزت بهذه الجولة!', lost: n => `فاز «${n}» بهذه الجولة`, wonBy: n => `فاز «${n}»!`, draw: 'تعادل', void: 'توقفت الجولة: خرج أحد اللاعبين',
     cardWin: 'فزت!', cardLose: 'خسرت هذه الجولة', cardDraw: 'تعادل', cardLoseHint: 'لا بأس، الجولة القادمة لك!', cardClose: 'إغلاق (تبقى في اللعبة)',
     watching: 'تشاهد هذه الجولة', lateNote: w => `${w} يلعبان الآن. يمكنك المشاهدة، واحجز دورك لتلعب الجولة التالية ضد الفائز.`, watchingAll: 'تشاهد اللعبة',
-    book: 'احجز دورك', unbook: 'ألغِ الحجز', booking: 'يُرسل الطلب…', place: n => n === 1 ? 'أنت التالي' : `دورك بعد ${n - 1}`, loadingGame: 'تُحمَّل اللعبة…', watchers: 'ينتظرون دورهم', queueNote: 'الفائز يبقى، ويدخل التالي في الدور',
+    joinSide: 'العب في فريق', sideHint: 'في فريق: يتناوب أعضاؤه على أدوار الفريق، من الجولة القادمة.', sideOf: (n, k) => `فريق ${n} (${k})`, onSide: n => `أنت في فريق ${n}: تلعبون بالتناوب، من الجولة القادمة`, leaveSide: 'اخرج من الفريق',
+    bookJoin: 'انضم لاعباً إضافياً', bookSwap: 'مكان الخاسر', waitSwap: n => n ? `تنتظر مكان الخاسر، قبلك ${n}` : 'تدخل مكان صاحب أقل نقاط في نهاية الجولة', book: 'احجز دورك', unbook: 'ألغِ الحجز', booking: 'يُرسل الطلب…', place: n => n === 1 ? 'أنت التالي' : `دورك بعد ${n - 1}`, loadingGame: 'تُحمَّل اللعبة…', watchers: 'ينتظرون دورهم', queueNote: 'الفائز يبقى، ويدخل التالي في الدور',
     pass: n => `لا حركة لـ«${n}»، فيلعب الآخر مرة أخرى`,
     why: { away: 'لم يلعب الخصم في وقته (خرج أو انقطع)', resign: 'بالاستسلام', mate: 'كِش مات', stalemate: 'لا حركة للملك (جمود)', repeat: 'تكرّر الوضع ثلاث مرات', fifty: '50 حركة بلا أسر', material: 'لا قطع تكفي للفوز', left: 'خرج لاعب', few: 'بقيت له قطعتان فقط', blocked: 'لا تستطيع قطعه الحركة',
       eight: 'أدخل السوداء في الجيب المسمّى', eightfoul: 'سقطت السوداء مع خطأ', eightearly: 'سقطت السوداء قبل أوانها', eightwrong: 'سقطت السوداء في جيب غير المسمّى', long: 'طالت المباراة كثيراً' },
@@ -111,7 +112,8 @@ const TX = {
     won: 'You won this round!', lost: n => `${n} won this round`, wonBy: n => `${n} wins!`, draw: 'Draw', void: 'The round stopped: a player left',
     cardWin: 'You win!', cardLose: 'You lost this round', cardDraw: 'Draw', cardLoseHint: 'Never mind, the next one is yours!', cardClose: 'Close (you stay in the game)',
     watching: 'You are watching this round', lateNote: w => `${w} are playing now. You can watch, and book your turn to play the next round against the winner.`, watchingAll: 'You are watching the game',
-    book: 'Book your turn', unbook: 'Give back my turn', booking: 'Asking…', place: n => n === 1 ? 'You are next' : `Your turn after ${n - 1}`, loadingGame: 'Loading the game…', watchers: 'Waiting for their turn', queueNote: 'The winner stays, the next one comes in',
+    joinSide: 'Play in a team', sideHint: 'In a team, its members take the team\'s turns one after another, from the next round.', sideOf: (n, k) => `${n}\'s team (${k})`, onSide: n => `You are in ${n}\'s team: you take turns, from the next round`, leaveSide: 'Leave the team',
+    bookJoin: 'Join as one more player', bookSwap: 'Take the loser\'s place', waitSwap: n => n ? `Waiting for a loser\'s place, ${n} before you` : 'You take the place of the one with the fewest points when the round ends', book: 'Book your turn', unbook: 'Give back my turn', booking: 'Asking…', place: n => n === 1 ? 'You are next' : `Your turn after ${n - 1}`, loadingGame: 'Loading the game…', watchers: 'Waiting for their turn', queueNote: 'The winner stays, the next one comes in',
     pass: n => `${n} has no move: the other plays again`,
     why: { away: 'the other player did not play in time (left or cut off)', resign: 'by resignation', mate: 'checkmate', stalemate: 'stalemate', repeat: 'same position three times', fifty: '50 moves without a capture', material: 'not enough pieces to win', left: 'a player left', few: 'down to two pieces', blocked: 'none of their pieces can move',
       eight: 'the 8 in the called pocket', eightfoul: 'the 8 went in with a foul', eightearly: 'the 8 went in too early', eightwrong: 'the 8 went in another pocket than the one called', long: 'the game went on too long' },
@@ -655,12 +657,27 @@ export function initGameUi(x) {
   function watchBar(s) {
     const T_ = T(), watcher = games.watching(s), place = games.myPlace(s), i = s.players.indexOf(core.myId);
     const sat = s.seats.map(k => '\u2068' + label(s, s.players[k]) + '\u2069').join(getLang() === 'en' ? ' and ' : ' و');   // each name isolated: mixed scripts keep their order
-    const note = watcher && s.late && !s.rounds ? T_.lateNote(sat) : watcher ? T_.watchingAll : place >= 2 ? T_.place(place - 1) : T_.watching;
+    const many = MULTI.has(s.g), wait = games.myWait(s), cap = games.myCap(s);
+    if (cap) return h('div', { class: 'gwatch' }, h('p', { class: 'gnote', id: 'gamewatchnote', text: T_.onSide(name(cap)) }),
+      h('button', { class: 'btn', id: 'gameunbook', onclick: () => games.unbook() }, T_.leaveSide));
+    const note = watcher && s.late && !s.rounds ? T_.lateNote(sat) : watcher ? T_.watchingAll : wait >= 0 ? T_.waitSwap(wait) : place >= 2 && !many ? T_.place(place - 1) : T_.watching;
+    // a game for two: the loser's place, or (unless the group's owner turned it off) a player's side
+    const sides = watcher && !s.booking ? games.sides(s) : [];
+    const sideBtn = sides.length ? h('button', { class: 'btn', id: 'gameside', onclick: e => {
+      const box = e.currentTarget.parentNode.querySelector('.gsides');
+      if (box) { box.remove(); return; }
+      e.currentTarget.parentNode.append(h('div', { class: 'gsides' }, h('p', { class: 'hint', text: T_.sideHint }),
+        sides.map(x => h('button', { class: 'btn', 'data-side': x.id, onclick: () => games.book('team', x.id) }, avatar(x.id, 'sm'), T_.sideOf(name(x.id), x.n)))));
+    } }, icon('group'), T_.joinSide) : null;
+    // a game for many: one more at the table, or the place of whoever has the fewest points at the end of the round
+    const books = () => many ? h('div', { class: 'gbooks' },
+      h('button', { class: 'btn primary', id: 'gamebook', onclick: () => games.book('join') }, icon('gamepad'), T_.bookJoin),
+      h('button', { class: 'btn', id: 'gameswap', onclick: () => games.book('swap') }, icon('refresh'), T_.bookSwap))
+      : h('div', { class: 'gbooks' }, h('button', { class: 'btn primary', id: 'gamebook', onclick: () => games.book() }, icon('gamepad'), sides.length ? T_.bookSwap : T_.book), sideBtn);
     let btn = null;
-    if (watcher) btn = s.booking ? h('button', { class: 'btn', disabled: true }, h('i', { class: 'spinner' }), T_.booking)
-      : h('button', { class: 'btn primary', id: 'gamebook', onclick: () => games.book() }, icon('gamepad'), T_.book);
-    else if (i >= 0 && (s.bench || []).includes(i)) btn = h('button', { class: 'btn primary', id: 'gamebook', onclick: () => games.book() }, icon('gamepad'), T_.book);
-    else if (place >= 2) btn = h('button', { class: 'btn', id: 'gameunbook', onclick: () => games.unbook() }, T_.unbook);
+    if (watcher) btn = s.booking ? h('button', { class: 'btn', disabled: true }, h('i', { class: 'spinner' }), T_.booking) : books();
+    else if (wait >= 0 || place >= 2) btn = h('button', { class: 'btn', id: 'gameunbook', onclick: () => games.unbook() }, T_.unbook);
+    else if (i >= 0 && (s.bench || []).includes(i)) btn = books();
     return h('div', { class: 'gwatch' }, h('p', { class: 'gnote', id: 'gamewatchnote', text: note }), btn);
   }
 
@@ -686,7 +703,7 @@ export function initGameUi(x) {
       if (s.kind === 'local' && !s.ai) return T_.wonBy(name(wid)) + why;
       return (r.winner === seat ? T_.won : T_.lost(name(wid))) + why;
     }
-    const turnId = games.seatId(s, st.turn);
+    const turnId = s.kind === 'group' ? games.mover(s, st.turn) : games.seatId(s, st.turn);
     let txt = games.myTurn() && !(s.kind === 'local' && !s.ai) ? T_.yourTurn : T_.theirTurn(name(turnId));
     if (s.kind === 'local' && s.ai && st.turn === 1) txt = T_.computer + ' — ' + T_.thinking;
     if (s.g === 'chess' && st.check) txt = T_.check + ' ' + txt;
@@ -711,9 +728,11 @@ export function initGameUi(x) {
       // every player: a chip with the rounds won; the ones at the table this round with their colour (and points)
       const chips = s.players.map((id, i) => {
         if (s.gone.includes(i)) return null;
-        const seat = s.seats.indexOf(i);
+        const cap = games.capOf(s, i);
+        if (cap !== i) return null;                          // on a side: shown with its first player
+        const seat = s.seats.indexOf(i), side = games.teamOf(s, i).slice(1).map(k => label(s, s.players[k]));
         return h('div', { class: 'gchip' + (seat >= 0 ? ' seat' : ' wait') + (seat >= 0 && !st.over && st.turn === seat ? ' turn' : '') + (id === core.myId ? ' me' : '') },
-          avatar(id, 'sm'), h('div', { class: 'gn' }, h('b', { text: label(s, id) }), h('span', {}, seat >= 0 ? mark(s, seat) : null, T_.roundsWon(s.score[i]))),
+          avatar(id, 'sm'), h('div', { class: 'gn' }, h('b', { text: label(s, id) + (side.length ? ' + ' + side.join(' + ') : '') }), h('span', {}, seat >= 0 ? mark(s, seat) : null, T_.roundsWon(s.score[i]))),
           seat >= 0 && pts ? h('span', { class: 'gscore', title: T_.points, text: String(st.pts[seat]) }) : null);
       });
       const wait = MULTI.has(s.g) ? null : h('p', { class: 'hint', text: T_.watchers + ': ' + (s.queue || []).slice(2).map(i => label(s, s.players[i])).join('، ') });

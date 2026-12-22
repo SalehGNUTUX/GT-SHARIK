@@ -6,6 +6,10 @@
 //
 // The page's player element stays the one that is drawn: paused while the phone plays, its time follows the phone's,
 // and it ends when the phone's sound ends (so the next voice message follows, as on the speaker).
+//
+// 2.4.2: "near" is only what the sensor said while it was watched. Once the phone lets it go (the sound ended, taken
+// back, stopped) it is forgotten, so a tap later plays on the speaker and never waits silently for an ear that is not
+// there. And if the phone, given the sound, says it is not at the ear after all, the sound comes back to the speaker.
 
 const MAX = 30e6;            // bytes handed over at most (a voice message is far less; a long sound file plays on)
 
@@ -18,6 +22,7 @@ export function initEar({ native, inCall }) {
   const watch = async on => {
     if (on === st.watching) return;
     st.watching = on;
+    if (!on) st.near = false;
     const ok = await E.watch(on).catch(() => false);
     if (on && !ok) st.watching = false;
   };
@@ -38,7 +43,7 @@ export function initEar({ native, inCall }) {
 
   async function handOver(el) {
     if (st.handed || st.failed.has(el) || inCall()) return;
-    st.handed = el;
+    st.handed = el; st.handAt = Date.now();
     st.taking = true; el.pause(); st.taking = false;
     const at = Math.max(0, (el.currentTime || 0) - 1.5);       // a little before: the first words are not lost on the way
     const src = await srcOf(el);
@@ -53,7 +58,7 @@ export function initEar({ native, inCall }) {
   api.takeBack = async () => {
     const el = st.handed;
     if (!el) return;
-    st.handed = null; st.watching = false;                    // the phone lets its sensor go with its player
+    st.handed = null; st.watching = false; st.near = false;   // the phone lets its sensor go with its player
     const t = await E.stop().catch(() => -1);
     if (t >= 0 && Number.isFinite(t)) try { el.currentTime = t; } catch (e) {}
   };
@@ -66,10 +71,15 @@ export function initEar({ native, inCall }) {
       return;
     }
     if (!el) return;
+    if (ev === 'earpaused' && Date.now() - (st.handAt || 0) < 1500 && !st.near) {
+      // given the sound but not at the ear (the sensor said otherwise): back on the speaker at once, not silence
+      api.takeBack().then(() => { if (!inCall()) { st.el = el; el.play().catch(() => {}); } });
+      return;
+    }
     if ((ev === 'earpos' || ev === 'earpaused') && Number.isFinite(m.t)) { try { el.currentTime = m.t; } catch (e) {} return; }
-    if (ev === 'earend') { st.handed = null; st.watching = false; try { el.currentTime = el.duration || el.currentTime; } catch (e) {} el.dispatchEvent(new Event('ended')); return; }
-    if (ev === 'earstop') { st.handed = null; st.watching = false; return; }
-    if (ev === 'earerr') { st.handed = null; st.watching = false; st.failed.add(el); return; }
+    if (ev === 'earend') { st.handed = null; st.watching = false; st.near = false; try { el.currentTime = el.duration || el.currentTime; } catch (e) {} el.dispatchEvent(new Event('ended')); return; }
+    if (ev === 'earstop') { st.handed = null; st.watching = false; st.near = false; return; }
+    if (ev === 'earerr') { st.handed = null; st.watching = false; st.near = false; st.failed.add(el); return; }
   });
 
   /** A sound of the chats: watched while it plays. */

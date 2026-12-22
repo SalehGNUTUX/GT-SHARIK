@@ -160,6 +160,12 @@ function wire() {
   core.on('link', e => onLink(e));
   core.on('wiped', () => { closeDialog(); location.reload(); });
   core.on('refused', (chat, why) => toast(refusedText(why)));
+  // a private request from a member met in a group, or the answer to mine (2.4.2)
+  core.on('dm', (id, what) => {
+    toast(what === 'asks' ? t('dmAskedNote', core.displayName(id)) : what === 'ok' ? t('dmNowDirect', core.displayName(id)) : t('dmRefused', core.displayName(id)), 6000);
+    renderList();
+    if (ui.chat && /^g:/.test(ui.chat) && document.querySelector('.dialog .profilehead')) infoDialog(ui.chat);
+  });
   calls.on('state', c => {
     if (c && !ui.quietFor) quiet(); ui.quietFor = !!c;          // a call begins: a voice message being heard waits
     renderCall(c);
@@ -1070,9 +1076,13 @@ function meta(m, mine) {
 
 function stateIcon(m) {
   const map = { pending: ['clock', t('stPending')], sending: ['clock', t('sending')], sent: ['check', t('stSent')], delivered: ['checks', t('stDelivered')], read: ['checks', t('stRead'), 'read'], failed: ['error', t('stFailed'), 'fail'], cancelled: ['close', t('cancelled'), 'fail'] };
-  const s = map[m.state] || map.sent;
+  let s = map[m.state] || map.sent;
+  // a group (2.4.2): reached some members, still on the way to others (away, or reached only through another member)
+  const waiting = /^g:/.test(m.chat) && Array.isArray(m.to) ? (m.todo || []).filter(id => m.to.includes(id)) : [];
+  if ((m.state === 'pending' || m.state === 'sending') && waiting.length && waiting.length < m.to.length) s = ['check', t('stPart', waiting.map(id => '\u2068' + core.displayName(id) + '\u2069').join('، ')), 'part'];
   const i = icon(s[0], s[2] || '');
   const span = h('span', { title: s[1], class: s[2] || '' }); span.append(i);
+  if (s[2] === 'part') { span.setAttribute('role', 'button'); span.setAttribute('aria-label', s[1]); span.onclick = e => { e.stopPropagation(); toast(s[1]); }; }
   return span;
 }
 
@@ -1388,6 +1398,9 @@ function sysText(m) {
     case 'you-muted': return t('youMuted');
     case 'you-slow': return t('youSlow');
     case 'you-free': return t('youFree');
+    case 'dm-asked': return t('dmAskedNote', core.displayName(m.who));
+    case 'teams-off': return t('teamsOffNote');
+    case 'teams-on': return t('teamsOnNote');
     case 'group-pic': return t('groupPicNote', m.who === core.myId ? t('you') : core.displayName(m.who));
     case 'mode-all': case 'mode-admins': case 'mode-owner': case 'mode-list': return t('modeNote', t('modes')[m.text.slice(5)]);
     default: return '';
@@ -2578,8 +2591,19 @@ function groupInfo(g) {
     menu.style.top = Math.min(y, innerHeight - r.height - 8) + 'px';
   };
   const staffOf = id => id === g.owner || (g.admins || []).includes(id);
+  // a member met only in this group: ask to talk privately (both say yes; the keys checked by a code both see)
+  const privBtn = id => {
+    const st = id === core.myId || chan ? null : core.privateState(id);
+    if (st === 'none') return h('button', { class: 'btn small', 'data-dmask': id, onclick: () => askPrivate(id) }, icon('user'), t('dmAsk'));
+    if (st === 'asked') return h('span', { class: 'muted small', 'data-dmwait': id, text: t('dmWaiting') });
+    if (st === 'asks') return h('span', { class: 'dmans' },
+      h('button', { class: 'btn small primary', 'data-dmok': id, onclick: () => answerPrivate(id, true) }, t('dmAccept')),
+      h('button', { class: 'btn small', 'data-dmno': id, onclick: () => answerPrivate(id, false) }, t('dmDecline')));
+    return null;
+  };
   const memberRow = id => h('div', { class: 'pick member' },
     avatar(id, 'sm'), h('span', { class: 'mn' }, h('b', { dir: 'auto', text: id === core.myId ? t('you') : core.displayName(id) }), h('small', { text: [rolesOf(id), limitOf(id)].filter(Boolean).join(' · ') })),
+    privBtn(id),
     manage && id !== core.myId && id !== g.owner && (owner || !(g.admins || []).includes(id)) ? h('button', { class: 'iconbtn', title: t('memberActions'), 'aria-label': t('memberActions'), 'data-member': id, onclick: e => memberMenu(e, id) }, icon('dots')) : (id === g.owner ? icon('shield') : null));
   // a channel: those who run it, then (for them only) its followers; a follower sees only how many
   const members = chan ? [h('b', { class: 'subhead', text: t('channelStaff') }), ...g.members.filter(staffOf).map(memberRow),
@@ -2607,7 +2631,11 @@ function groupInfo(g) {
     posterBox, h('p', { class: 'hint', text: t('rulesHint') })) : h('p', { class: 'hint', text: t('modeNow', t('modes')[mode]) });
   const banned = (g.banned || []).filter(id => !g.members.includes(id));
   const bannedBox = manage && banned.length ? h('div', { class: 'section' }, h('b', { text: t('bannedList') }), banned.map(id => h('div', { class: 'pick' }, avatar(id, 'sm'), h('span', { text: core.displayName(id) }), h('button', { class: 'btn', onclick: () => act({ unban: [id] }) }, t('unban'))))) : null;
-  let pic = g.pic || null, callJoin = g.callJoin || 'any';
+  let pic = g.pic || null, callJoin = g.callJoin || 'any', teams = g.teams !== false;
+  // teams in the group's games for two (2.4.2): the owner may turn them off
+  const teamBox = owner && !g.closed && !chan ? h('div', { class: 'section' }, h('label', { class: 'check' },
+    h('input', { type: 'checkbox', id: 'gteams', checked: teams, onchange: e => { teams = e.target.checked; } }), h('span', { text: t('teamsAllow') })),
+    h('p', { class: 'hint', text: t('teamsHint') })) : null;
   const picBox = manage && !g.closed ? groupPicPicker(g, () => pic, v => { pic = v; }) : null;
   const joinBox = manage && !g.closed && !chan ? h('div', { class: 'section' }, h('b', { text: t('callJoinWho') }),
     h('div', { class: 'seg wrap', id: 'gcalljoinwho' }, ['any', 'staff'].map(m => h('button', { class: 'btn' + (callJoin === m ? ' on' : ''), 'data-join': m, onclick: e => { callJoin = m; e.currentTarget.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, t('callJoin')[m]))),
@@ -2620,6 +2648,7 @@ function groupInfo(g) {
     picBox,
     modes,
     joinBox,
+    teamBox,
     h('div', { class: 'section' }, chan ? null : h('b', { text: t('groupMembers') }), members),
     invitedBox,
     boxes.length ? h('div', { class: 'section' }, h('b', { text: t(chan ? 'channelInvite' : 'addMembers') }), h('p', { class: 'hint', text: t('inviteHint') }), boxes) : null,
@@ -2637,9 +2666,27 @@ function groupInfo(g) {
     const ch = { add };
     if ((pic || null) !== (g.pic || null)) ch.pic = pic;
     if (!chan && callJoin !== (g.callJoin || 'any')) ch.callJoin = callJoin;
+    if (owner && !chan && teams !== (g.teams !== false)) ch.teams = teams;
     if (owner) { ch.name = name.value; if (!chan) { ch.mode = mode; ch.posters = [...posters]; } }
     await core.updateGroup(g.id, ch); closeDialog(); renderHead(); renderComposer(); toast(t('saved'));
   } }, t('save'))] : null);
+}
+
+// ------------------------------------------------------------------ talking privately with a member met in a group (2.4.2)
+async function askPrivate(id) {
+  const code = await core.safetyCode(id);
+  if (!await ask(t('dmAskConfirm', core.displayName(id), code), { ok: t('dmAsk') })) return;
+  const r = await core.askPrivate(id);
+  toast(r === true ? t('dmSent') : r === 'wait' ? t('dmAgainLater') : r === 'later' ? t('dmQueued') : t('dmSent'));
+  if (ui.chat && /^g:/.test(ui.chat) && document.querySelector('.dialog .profilehead')) infoDialog(ui.chat);
+}
+async function answerPrivate(id, yes) {
+  if (yes) {
+    const code = await core.safetyCode(id);
+    if (!await ask(t('dmAcceptConfirm', core.displayName(id), code), { ok: t('dmAccept') })) return;
+    if (await core.acceptPrivate(id)) toast(t('dmNowDirect', core.displayName(id)));
+  } else if (await ask(t('dmDeclineConfirm', core.displayName(id)), { ok: t('dmDecline') })) { await core.declinePrivate(id); toast(t('dmDeclined')); }
+  if (ui.chat && /^g:/.test(ui.chat) && document.querySelector('.dialog .profilehead')) infoDialog(ui.chat);
 }
 
 // ------------------------------------------------------------------ chat wallpapers (walls.js)

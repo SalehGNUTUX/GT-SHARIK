@@ -574,7 +574,7 @@ export class Link {
     if (local && local.spki !== x.spki && !(Number(x.keyChanged) > 0)) return;
     const c = { ...(local || {}), id: x.id, ct: Number(x.ct) || now() };
     for (const k of C_FIELDS) if (x[k] !== undefined && k !== 'acc' && k !== 'accDevs' && k !== 'accV') c[k] = x[k];
-    c.name = String(c.name || '?').slice(0, 40); c.via = c.via === 'group' ? 'group' : 'code';
+    c.name = String(c.name || '?').slice(0, 40); c.via = c.via === 'group' ? 'group' : c.via === 'asked' ? 'asked' : 'code';   // asked: accepted from a group (2.4.2)
     if (c.ir && !IR_RE.test(c.ir)) delete c.ir;
     for (const f of ['irs', 'irv']) if (c[f]) c[f] = typeof c[f] === 'object' ? Object.fromEntries(Object.entries(c[f]).filter(([k, v]) => ID_RE.test(k) && IR_RE.test(v)).slice(0, 8)) : {};
     // the contact's own devices: only what its signed list proves

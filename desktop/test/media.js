@@ -181,15 +181,30 @@ const fakeEar = page => page.evaluate(() => {
     const back = await Q.evaluate(async () => {
       const L = window.__earLog; L.length = 0;
       const s = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'song.wav').querySelector('audio');
-      s.currentTime = 0; await s.play().catch(() => {}); await new Promise(r => setTimeout(r, 300));       // still near: handed over at once
+      s.currentTime = 0; await s.play().catch(() => {}); await new Promise(r => setTimeout(r, 300));
+      // 2.4.2: the sound ended, the phone let its sensor go: a tap plays on the speaker, never waiting for an ear
+      const stale = { handed: L.some(x => x[0] === 'play'), playing: !s.paused };
+      window.__earFire('ear', { ev: 'ear', near: true }); await new Promise(r => setTimeout(r, 400));   // the sensor, asked again, says near
       const handed = L.some(x => x[0] === 'play');
       window.__earFire('ear', { ev: 'ear', near: false }); window.__earFire('earpaused', { ev: 'earpaused', t: 0.8 });
       await s.play().catch(() => {}); await new Promise(r => setTimeout(r, 400));                          // a tap on Play: back to the speaker
-      const r = { handed, stopped: L.some(x => x[0] === 'stop'), playing: !s.paused, t: s.currentTime };
+      const r = { stale, handed, stopped: L.some(x => x[0] === 'stop'), playing: !s.paused, t: s.currentTime };
       s.pause(); return r;
     });
-    check('…playing again while at the ear: handed over at once', back.handed, JSON.stringify(back));
+    check('…a tap after it ended plays on the speaker (no silent wait for an ear)', !back.stale.handed && back.stale.playing, JSON.stringify(back));
+    check('…and at the ear again: handed over', back.handed, JSON.stringify(back));
     check('…away, then Play: back on the speaker from where the phone was', back.stopped && back.playing && back.t >= 0.95, JSON.stringify(back));
+    const notEar = await Q.evaluate(async () => {
+      const L = window.__earLog; L.length = 0;
+      const s = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'song.wav').querySelector('audio');
+      s.currentTime = 0; await s.play().catch(() => {}); await new Promise(r => setTimeout(r, 300));
+      window.__earFire('ear', { ev: 'ear', near: true }); await new Promise(r => setTimeout(r, 300));
+      const handed = L.some(x => x[0] === 'play');
+      window.__earFire('ear', { ev: 'ear', near: false }); window.__earFire('earpaused', { ev: 'earpaused', t: 0.2 });   // at once: it was not the ear
+      await new Promise(r => setTimeout(r, 600));
+      const r = { handed, stopped: L.some(x => x[0] === 'stop'), playing: !s.paused }; s.pause(); return r;
+    });
+    check('given to the earpiece but not at the ear after all: back on the speaker at once', notEar.handed && notEar.stopped && notEar.playing, JSON.stringify(notEar));
     const mineEar = await P.evaluate(async () => {
       const L = window.__earLog; L.length = 0;
       const s = [...document.querySelectorAll('.mbox')].find(b => b.querySelector('.fn b').textContent === 'song.wav')?.querySelector('audio');

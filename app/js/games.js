@@ -15,6 +15,15 @@
 // snapshot the host sends (the seed, the moves of this round) and then every move the host passes on; "book your
 // turn" makes them a player, at the back of the queue (in the order asked). When the host leaves, the next player
 // in the list becomes the host. Members outside the game see that it is going on (the host says so now and then).
+// In a game for many (2.4.2) the one who books chooses: sit in as one more player from the next round ('join'), or
+// wait for a place ('swap'): after each round the one with the fewest points gives theirs to the first who waits, and
+// waits in turn at the back (as in a two-player game, where booking always means the loser's place).
+// Teams (2.4.2), in a game for two only, unless the group's owner turned them off: a member joins a player's side (at
+// most TEAM_MAX on one side). The side keeps its two seats: its members take the side's turns one after another
+// (s.tt counts the side's turns this round), and any of them may make the move, so one who is slow or gone never
+// stops the game; the screen invites only the one whose turn it is. Who joins (or leaves) a side counts from the next
+// round, the same on every device (the host says which). A side goes to the back of the queue together, and if its
+// first player leaves, the next of the side takes the place.
 //
 // Seats: the rules number the players of a round 0, 1, … ("seats"); s.seats[k] is the index in s.players of
 // whoever sits at seat k. A colour belongs to a seat, so every device shows the same player in the same colour.
@@ -31,7 +40,7 @@ const SAY_EVERY = 20000, FRESH = 60000, MAX_WATCH = 16;   // a game going on in 
 // a player who does not play (since 1.3.8): out of reach or out of the app this long, or this long past the shot
 // clock, and the other may take the round; the late one's device is first asked to say "time" itself
 const AWAY_CLAIM = 45000, LATE_GRACE = 8000, LATE_CLAIM = 20000, CLAIM_SINCE = '1.3.8';
-const MAX_MULTI = 6, MAX_TABLE = 8;
+const MAX_MULTI = 6, MAX_TABLE = 8, TEAM_MAX = 3;
 const known = g => typeof g === 'string' && Object.hasOwn(GAMES, g);   // never an inherited name such as "constructor"
 /** Quick reactions sent during a game: only these, by their number, so nothing else can be shown. */
 export const EMOTES = ['😀', '😂', '😮', '😢', '😡', '👍', '👏', '🔥', '❤️', '🎉', '🤔', '😎'];
@@ -64,14 +73,36 @@ export class Games {
   mySeat(s = this.s) {
     if (!s || !s.st) return -1;
     if (s.kind === 'local') return s.ai ? 0 : s.st.turn;
-    return s.seats.findIndex(i => s.players[i] === this.core.myId);
+    const me = s.players.indexOf(this.core.myId), cap = s.kind === 'group' && me >= 0 ? this.capOf(s, me) : me;
+    return s.seats.findIndex(i => i === cap);
   }
   myTurn() {
     const s = this.s;
     if (!s || s.step !== 'playing' || !s.st || s.st.over) return false;
     if (s.kind === 'local') return !s.ai || s.st.turn === 0;
-    return this.seatId(s, s.st.turn) === this.core.myId;
+    return this.mover(s, s.st.turn) === this.core.myId;
   }
+  /** A side of a game for two (indices in s.players): its first player, then those who joined it, from round r. */
+  teamOf(s, cap, r = s.round) {
+    const out = [cap];
+    for (const x of s.mates || []) if (x.cap === cap && x.r <= r && !(x.end <= r) && !s.gone.includes(x.i)) out.push(x.i);
+    return out;
+  }
+  /** The side this player is on now (its first player), or the player itself. */
+  capOf(s, i) { const x = (s.mates || []).find(x => x.i === i && x.r <= s.round && !(x.end <= s.round)); return x ? x.cap : i; }
+  /** Whose turn it is at seat k: the side's members one after another. */
+  mover(s, k) {
+    if (s.kind !== 'group' || MULTI.has(s.g) || !(s.mates || []).length) return this.seatId(s, k);
+    const team = this.teamOf(s, s.seats[k]);
+    return s.players[team[((s.tt || [])[k] || 0) % team.length]];
+  }
+  /** May this member move for seat k (any of its side: nobody waits for one who is slow or gone). */
+  _mayMove(s, k, id) {
+    if (s.kind !== 'group' || MULTI.has(s.g)) return this.seatId(s, k) === id;
+    return this.teamOf(s, s.seats[k]).includes(s.players.indexOf(id));
+  }
+  /** Teams allowed in this group's games (its owner may turn them off). */
+  teamsOk(s = this.s) { if (!s || s.kind !== 'group' || MULTI.has(s.g)) return false; const g = this.core.groups.get(s.grp); return !!g && g.teams !== false; }
   isHost(s = this.s) { return !!s && (s.kind !== 'group' || s.host === this.core.myId); }
 
   // ------------------------------------------------------------------ two contacts
@@ -381,13 +412,15 @@ export class Games {
     this.core.sendTo(id, this._snap(s));
     this._state();
   }
-  /** A new player (booked a turn): at the back of the queue, no rounds won yet. */
-  _added(id) {
+  /** A new player (booked a turn): at the back of the queue, no rounds won yet. as: 'join' | 'swap' (games for many). */
+  _added(id, as, cap, r) {
     const s = this.s;
     let i = s.players.indexOf(id);
     if (i >= 0) s.gone = s.gone.filter(x => x !== i);
     else { s.players.push(id); s.score.push(0); i = s.players.length - 1; }
-    if (MULTI.has(s.g)) s.bench = (s.bench || []).filter(x => x !== i); else s.queue.push(i);
+    s.mates = (s.mates || []).filter(x => x.i !== i);
+    if (as === 'team' && cap >= 0) { s.queue = (s.queue || []).filter(x => x !== i); s.bench = (s.bench || []).filter(x => x !== i); s.mates.push({ i, cap, r }); }
+    else if (MULTI.has(s.g)) this._seatAs(i, as); else s.queue.push(i);
     if (id === this.core.myId) { s.me = i; s.booking = false; }
     this._state(); this._say();
     // two at the table and nobody else had come: the next round can start
@@ -425,26 +458,55 @@ export class Games {
     this._state();
     return 'ok';
   }
-  /** Book a turn: play the next round against the winner, after those who booked before. */
-  book() {
+  /** Book a turn: play the next round against the winner, after those who booked before. In a game for many,
+   *  as: 'join' (one more at the table) or 'swap' (the place of the one with the fewest points). */
+  book(as = 'join', cap) {
     const s = this.s;
     if (!s || s.kind !== 'group' || s.step !== 'playing') return;
-    if (this.watching(s)) { s.booking = true; this.core.sendTo(s.host, { t: 'game-gbook', gid: s.gid }); this._state(); return; }
+    if (as === 'team') { if (!this.teamsOk(s) || !PEER_RE.test(cap || '')) return; }
+    else as = MULTI.has(s.g) && as === 'swap' ? 'swap' : 'join';
+    if (this.watching(s)) { s.booking = true; this.core.sendTo(s.host, { t: 'game-gbook', gid: s.gid, as, cap: as === 'team' ? cap : undefined }); this._state(); return; }
     const i = s.players.indexOf(this.core.myId);
-    if (i >= 0 && (s.bench || []).includes(i)) { this._gBroadcast({ t: 'game-gsit', on: true }); this._sit(i, true); }
+    if (as === 'team') return;                                 // a side is joined from watching (the host keeps the count)
+    if (i >= 0 && (s.bench || []).includes(i) && !(s.wait || []).includes(i)) { this._gBroadcast({ t: 'game-gsit', on: true, as }); this._sit(i, true, as); }
   }
+  /** The sides one may join: the players of the queue, with how many are on each side (next round). */
+  sides(s = this.s) {
+    if (!this.teamsOk(s)) return [];
+    return (s.queue || []).filter(i => !s.gone.includes(i)).map(i => ({ id: s.players[i], n: this.teamOf(s, i, s.round + 1).length })).filter(x => x.n < TEAM_MAX);
+  }
+  /** This device on a side (not its first player): that player's id, or null. */
+  myCap(s = this.s) { const i = s ? s.players.indexOf(this.core.myId) : -1; const x = i < 0 ? null : (s.mates || []).find(x => x.i === i && !(x.end <= s.round + 1)); return x ? s.players[x.cap] : null; }
+  /** A game for many: 'join' sits at the table from the next round; 'swap' waits (benched) for a loser's place. */
+  /** Off a side from round r: watching again (it may book once more). */
+  _leaveSide(i, r) {
+    const s = this.s;
+    for (const x of s.mates || []) if (x.i === i && !(x.end <= r)) { if (x.r >= r) x.end = x.r; else x.end = r; }
+    s.mates = (s.mates || []).filter(x => !(x.end <= x.r));
+    s.bench = (s.bench || []).filter(x => x !== i); s.bench.push(i);
+    this._state(); this._say();
+  }
+  _seatAs(i, as) {
+    const s = this.s;
+    s.bench = (s.bench || []).filter(x => x !== i); s.wait = (s.wait || []).filter(x => x !== i);
+    if (as === 'swap') { s.bench.push(i); s.wait.push(i); }
+  }
+  /** Waiting for a loser's place: how many wait before this device (0: next), or -1. */
+  myWait(s = this.s) { const i = s ? s.players.indexOf(this.core.myId) : -1; return i < 0 ? -1 : (s.wait || []).indexOf(i); }
   /** Give the booked turn back (still watching). Only while not at the table. */
   unbook() {
     const s = this.s, i = s ? s.players.indexOf(this.core.myId) : -1;
+    if (i >= 0 && s.step === 'playing' && this.myCap(s)) { const r = s.round + 1; this._gBroadcast({ t: 'game-gsit', on: false, team: 1, r }); this._leaveSide(i, r); return; }
     if (i < 0 || s.step !== 'playing' || s.seats.includes(i) && !s.st.over) return;
-    if ((s.bench || []).includes(i)) return;
+    if ((s.bench || []).includes(i) && !(s.wait || []).includes(i)) return;
     this._gBroadcast({ t: 'game-gsit', on: false }); this._sit(i, false);
   }
-  _sit(i, on) {
+  _sit(i, on, as) {
     const s = this.s;
     s.bench = (s.bench || []).filter(x => x !== i);
     s.queue = (s.queue || []).filter(x => x !== i);
-    if (on) s.queue.push(i); else s.bench.push(i);
+    s.wait = (s.wait || []).filter(x => x !== i);
+    if (on) { s.queue.push(i); if (MULTI.has(s.g) && as === 'swap') { s.bench.push(i); s.wait.push(i); } } else s.bench.push(i);
     this._state(); this._say();
   }
   _sitting(s) { return this._active(s).filter(i => !(s.bench || []).includes(i)).length; }
@@ -469,20 +531,23 @@ export class Games {
   /** What a watcher needs to see the table as it is: the seed, the queue, the score, and the moves of this round. */
   _snap(s) {
     return { t: 'game-gsnap', gid: s.gid, grp: s.grp, g: s.g, o: s.o, players: s.players, seed: s.seed, round: s.round, seats: s.seats, first: s.first, queue: s.queue,
-      score: s.score, gone: s.gone, bench: s.bench || [], rounds: s.rounds, mvs: s.mvs, result: s.st.over ? s.result : null, lastWinner: s.lastWinner ?? null };
+      score: s.score, gone: s.gone, bench: s.bench || [], wait: s.wait || [], mates: s.mates || [], tt: s.tt || [], rounds: s.rounds, mvs: s.mvs, result: s.st.over ? s.result : null, lastWinner: s.lastWinner ?? null };
   }
   async _fromSnap(from, m) {
     const s = this.s;
     const idx = a => Array.isArray(a) && a.length <= MAX_TABLE && a.every(i => Number.isInteger(i) && i >= 0 && i < m.players.length);
     if (!Array.isArray(m.players) || m.players.length < 2 || m.players.length > MAX_TABLE || !m.players.every(x => PEER_RE.test(x)) || new Set(m.players).size !== m.players.length) return this._finish('error');
     if (!m.players.includes(from) || !known(m.g) || m.g !== s.g || typeof m.seed !== 'string' || m.seed.length > 400 || !Number.isInteger(m.round) || m.round < 1) return this._finish('error');
-    if (!idx(m.seats) || m.seats.length < 2 || !idx(m.queue) || !idx(m.gone) || !idx(m.bench) || !Array.isArray(m.score) || m.score.length !== m.players.length || !m.score.every(Number.isInteger)) return this._finish('error');
+    if (!idx(m.seats) || m.seats.length < 2 || !idx(m.queue) || !idx(m.gone) || !idx(m.bench) || !idx(m.wait || []) || !Array.isArray(m.score) || m.score.length !== m.players.length || !m.score.every(Number.isInteger)) return this._finish('error');
     if (!Array.isArray(m.mvs) || m.mvs.length > 5000 || ![0, 1].includes(m.first) && !MULTI.has(m.g)) return this._finish('error');
     const o = GAMES[m.g].options(m.o);
     let st = GAMES[m.g].init(o, m.first, m.seed + ':' + m.round, m.seats.length);
     for (const mv of m.mvs) { const nx = GAMES[m.g].move(st, st.turn, mv); if (!nx) return this._finish('error'); st = nx; }
+    const okMate = x => x && Number.isInteger(x.i) && Number.isInteger(x.cap) && x.i !== x.cap && x.i >= 0 && x.cap >= 0 && x.i < m.players.length && x.cap < m.players.length && Number.isInteger(x.r) && (x.end === undefined || Number.isInteger(x.end));
+    const mates = Array.isArray(m.mates) && m.mates.length <= MAX_TABLE * 2 && m.mates.every(okMate) ? m.mates.map(x => ({ i: x.i, cap: x.cap, r: x.r, end: x.end })) : [];
+    const tt = Array.isArray(m.tt) && m.tt.length <= m.seats.length && m.tt.every(n => n == null || (Number.isInteger(n) && n >= 0 && n < 1e6)) ? m.tt.map(n => n || 0) : [];
     clearTimeout(s.timer);
-    Object.assign(s, { host: from, o, players: m.players, seed: m.seed, round: m.round, seats: m.seats, first: m.first, queue: m.queue, score: m.score, gone: m.gone, bench: m.bench,
+    Object.assign(s, { host: from, o, players: m.players, seed: m.seed, round: m.round, seats: m.seats, first: m.first, queue: m.queue, score: m.score, gone: m.gone, bench: m.bench, wait: (m.wait || []).filter(i => m.bench.includes(i)), mates, tt,
       rounds: Number.isInteger(m.rounds) ? m.rounds : 0, mvs: [...m.mvs], st, me: m.players.indexOf(this.core.myId), lastWinner: Number.isInteger(m.lastWinner) ? m.lastWinner : undefined,
       step: 'playing', movedAt: Date.now(), result: null, pend: new Map() });
     s.late = !s.watchAsk;
@@ -501,6 +566,15 @@ export class Games {
     if (id === s.host && s.step !== 'playing') { this._finish('hostleft'); return; }
     if (s.step === 'lobby') { s.players.splice(i, 1); this._state(); return; }
     s.gone.push(i);
+    const side = (s.mates || []).filter(x => x.cap === i && !(x.end <= s.round + 1) && !s.gone.includes(x.i));
+    if (side.length) {
+      // the first player of a side left: the next of the side takes its place (in the queue and at the table)
+      const nx = side[0].i;
+      s.mates = s.mates.filter(x => x !== side[0]);
+      for (const x of s.mates) if (x.cap === i) x.cap = nx;
+      s.queue = (s.queue || []).map(x => x === i ? nx : x);
+      s.seats = s.seats.map(x => x === i ? nx : x);
+    }
     s.queue = (s.queue || []).filter(x => x !== i);
     if (id === s.host) {
       // the host left a game going on: the next player in the list hosts it now (every device works out the same one)
@@ -528,7 +602,7 @@ export class Games {
 
   _round(r) {
     const s = this.s;
-    s.round = r; s.wantMe = s.wantThem = false; s.result = null;
+    s.round = r; s.wantMe = s.wantThem = false; s.result = null; s.tt = [];
     let np = 2;
     if (s.kind === 'group') {
       const act = this._active(s);
@@ -551,6 +625,7 @@ export class Games {
 
   _apply(next) {
     const s = this.s;
+    if (s.kind === 'group' && s.st && next.turn !== s.st.turn) { s.tt ||= []; s.tt[s.st.turn] = (s.tt[s.st.turn] || 0) + 1; }   // a side's turn passed
     s.st = next;
     s.movedAt = Date.now();
     // matching cards against the computer: only what it saw turned (this round), and it forgets as a player does
@@ -577,13 +652,26 @@ export class Games {
     s.rounds++;
     // this device's own tally, for the history: won, lost, drawn (a void round counts for nothing)
     s.wld ||= [0, 0, 0];
-    if (s.kind === 'group' && !s.seats.includes(s.players.indexOf(this.core.myId))) { /* watching this round: not this device's result */ }
-    else if (winner === -1) s.wld[2]++; else if (winner >= 0) s.wld[s.seats[winner] === s.players.indexOf(this.core.myId) ? 0 : 1]++;
+    const meI = s.players.indexOf(this.core.myId), mine = s.kind === 'group' && meI >= 0 ? this.capOf(s, meI) : meI;   // on a side: its result
+    if (s.kind === 'group' && !s.seats.includes(mine)) { /* watching this round: not this device's result */ }
+    else if (winner === -1) s.wld[2]++; else if (winner >= 0) s.wld[s.seats[winner] === mine ? 0 : 1]++;
     this._record(s);
     if (s.kind === 'group' && !MULTI.has(s.g) && s.queue && s.queue.length > 2) {
       // the winner stays at the table; the other (both after a draw, the one who sat longer first) waits at the back
       const [a, b, ...rest] = s.queue;
       s.queue = winner === 0 ? [a, ...rest, b] : [b, ...rest, a];
+    }
+    if (s.kind === 'group' && MULTI.has(s.g) && winner !== -2 && Array.isArray(s.st.pts)) {
+      // a game for many: the first who waits for a place takes the one of the fewest points (the last of them after
+      // a tie), who waits in turn at the back; every device does the same, so all agree
+      const act = this._active(s);
+      s.wait = (s.wait || []).filter(i => act.includes(i));
+      if (s.wait.length) {
+        const pts = s.st.pts, low = Math.min(...pts);
+        let seat = -1; for (let k = 0; k < s.seats.length; k++) if (pts[k] === low) seat = k;
+        const out = s.seats[seat], w = s.wait.shift();
+        if (out !== undefined) { s.bench = (s.bench || []).filter(x => x !== w && x !== out); s.bench.push(out); s.wait.push(out); }
+      }
     }
     this._state();
     this.emit('round', s);
@@ -651,7 +739,7 @@ export class Games {
     if (m.r === s.round && s.st.over) return;                          // crossed with a resignation or a departure
     if (m.r > s.round || (m.r === s.round && m.n > s.st.n)) { if (s.pend.size < 64) s.pend.set(m.r + ':' + m.n, { ...m, from }); return; }
     if (m.r < s.round || m.n < s.st.n) return;                         // old news
-    if (this.seatId(s, s.st.turn) !== from) return this._bad();
+    if (!this._mayMove(s, s.st.turn, from)) return this._bad();
     const next = GAMES[s.g].move(s.st, s.st.turn, m.mv);
     if (!next) return this._bad();                                     // the rules refuse it: never applied
     s.mvs.push(m.mv);
@@ -782,9 +870,17 @@ export class Games {
         if (!host || s.step !== 'playing' || seated || !(s.watch || []).includes(from)) return;
         const back = s.players.indexOf(from);                  // a player who had left comes back, in the same place
         if (back < 0 && s.players.length >= (MULTI.has(s.g) ? MAX_MULTI : MAX_TABLE)) { this.core.sendTo(from, { t: 'game-gfull', gid: s.gid }); return; }
-        const m2 = { t: 'game-gadd', id: from, n: back >= 0 ? back : s.players.length };
+        const as = m.as === 'team' ? 'team' : MULTI.has(s.g) && m.as === 'swap' ? 'swap' : 'join';
+        if (as === 'join' && MULTI.has(s.g) && this._sitting(s) >= MAX_MULTI) { this.core.sendTo(from, { t: 'game-gfull', gid: s.gid }); return; }
+        let cap = -1;
+        if (as === 'team') {
+          cap = s.players.indexOf(m.cap);
+          // a side of a player in the queue (not itself on a side), not full, teams allowed in this group
+          if (!this.teamsOk(s) || cap < 0 || s.gone.includes(cap) || !(s.queue || []).includes(cap) || this.teamOf(s, cap, s.round + 1).length >= TEAM_MAX) { this.core.sendTo(from, { t: 'game-gfull', gid: s.gid }); return; }
+        }
+        const m2 = { t: 'game-gadd', id: from, n: back >= 0 ? back : s.players.length, as, cap: as === 'team' ? m.cap : undefined, r: s.round + 1 };
         this._gBroadcast(m2);                                // to the players (and passed on to the watchers)
-        this._added(from);
+        this._added(from, as, cap, s.round + 1);
         s.watch = s.watch.filter(x => x !== from);
         this.core.sendTo(from, { ...m2, gid: s.gid });
         return;
@@ -792,10 +888,17 @@ export class Games {
       case 'game-gadd':                                      // from the host: a new player, at the back of the queue
         if (from !== s.host || s.step !== 'playing' || !PEER_RE.test(m.id || '') || !inGroup(m.id) || this._isIn(s, m.id)) return;
         if (!(m.n === s.players.length && !s.players.includes(m.id) && s.players.length < MAX_TABLE) && !(s.players[m.n] === m.id)) return;
-        this._added(m.id);
+        if (m.as === 'team') {
+          const cap = s.players.indexOf(m.cap);
+          if (cap < 0 || !Number.isInteger(m.r) || m.r < s.round || m.r > s.round + 2 || !this.teamsOk(s)) return;
+          this._added(m.id, 'team', cap, m.r);
+          return;
+        }
+        this._added(m.id, m.as === 'swap' ? 'swap' : 'join');
         return;
       case 'game-gsit':                                      // a player gives back (or books again) a turn
-        if (seated && s.step === 'playing') { const i = s.players.indexOf(from); if (m.on ? (s.bench || []).includes(i) : !s.seats.includes(i) || s.st.over) this._sit(i, !!m.on); }
+        if (seated && s.step === 'playing' && m.team && !m.on) { const i = s.players.indexOf(from); if (Number.isInteger(m.r) && m.r >= s.round && m.r <= s.round + 2) this._leaveSide(i, m.r); return; }
+        if (seated && s.step === 'playing') { const i = s.players.indexOf(from); if (m.on ? (s.bench || []).includes(i) && !(s.wait || []).includes(i) : !s.seats.includes(i) || s.st.over) this._sit(i, !!m.on, m.as === 'swap' ? 'swap' : 'join'); }
         return;
       case 'game-gsnap':
         if (from === s.host && (s.step === 'ginvited' || s.step === 'lobby' || this.watching(s))) await this._fromSnap(from, m);
