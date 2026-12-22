@@ -1415,7 +1415,7 @@ function voicePlayer(m, d) {
   const state = () => {
     btn.replaceChildren(icon(audio.paused || audio.ended ? 'play' : 'pause')); paint();
     const going = !audio.paused || (audio.currentTime > 0 && !audio.ended);
-    sp.hidden = !going; knob.hidden = !going && !audio.currentTime; speedText();
+    sp.style.visibility = going ? '' : 'hidden'; knob.hidden = !going && !audio.currentTime; speedText();      // its place kept: the waves do not move
   };
   audio.playbackRate = vrate(); audio.defaultPlaybackRate = vrate();
   audio.addEventListener('timeupdate', paint);
@@ -1426,7 +1426,7 @@ function voicePlayer(m, d) {
   sp.onclick = e => {
     e.stopPropagation();
     const r = VRATES[(VRATES.indexOf(audio.playbackRate) + 1) % VRATES.length] || 1;
-    localStorage.setItem('sharik.vrate', String(r)); audio.playbackRate = r; audio.defaultPlaybackRate = r;
+    localStorage.setItem('sharik.vrate', String(r)); audio.playbackRate = r; audio.defaultPlaybackRate = r; speedText();
     for (const a of ui.sounds.values()) if (a !== audio) { a.playbackRate = r; a.defaultPlaybackRate = r; }
   };
   // a tap on the waves, or a finger drawn along them (2.4.4), moves to that moment; not yet loaded: it starts there
@@ -2278,7 +2278,7 @@ function albumGrid(g) {
     else { tile.classList.add('vid'); tile.append(icon('play'), h('span', { class: 'an', dir: 'auto', text: x.file ? x.file.name : '' })); }
     if (x.state === 'sending' || x.state === 'receiving') tile.append(h('div', { class: 'prog' }, h('i')));
     if (x.state === 'failed' || x.state === 'cancelled') tile.append(h('span', { class: 'afail' }, icon('error')));
-    if (k === 3 && n > 4) tile.append(h('span', { class: 'amore', text: '+' + (n - 4) }));
+    if (k === 3 && n > 4) tile.append(h('span', { class: 'amore', dir: 'ltr', text: '+' + (n - 4) }));
     grid.append(tile);
   });
   return grid;

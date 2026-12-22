@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), os = require('os');
 const DESK = process.argv[2], OUT = process.argv[3];
 const ELECTRON = require(path.join(DESK, 'node_modules', 'electron'));
 let fails = 0;
-const check = (what, ok) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fails++; };
+const check = (what, ok, extra = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + what + (!ok && extra ? ' — ' + extra : '')); if (!ok) fails++; };
 
 async function launch(name, home) {
   fs.mkdirSync(home, { recursive: true });

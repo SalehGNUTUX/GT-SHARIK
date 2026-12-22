@@ -7,6 +7,7 @@
 | | المحلية (LOCAL) | الشاملة (GLOBAL) |
 |---|---|---|
 | ملفات لينكس | `GT-SHARIK-X.AppImage` · `gt-sharik_X_amd64.deb` · `gt-sharik-X.x86_64.rpm` | `Sharik-Global-X.AppImage` · `sharik-global_X_amd64.deb` · `sharik-global-X.x86_64.rpm` |
+| لينكس ARM64 وFlatpak (منذ 2.4.4) | `gt-sharik_X_arm64.deb` · `GT-SHARIK-X-arm64.AppImage` · `GT-SHARIK-X-arm64.flatpak` · `GT-SHARIK-X-x64.flatpak` | `sharik-global_X_arm64.deb` · `Sharik-Global-X-arm64.AppImage` · `Sharik-Global-X-arm64.flatpak` · `Sharik-Global-X-x64.flatpak` |
 | ملف ويندوز (منذ 2.4.3) | `GT-SHARIK-Setup-X.exe` | `Sharik-Global-Setup-X.exe` |
 | ملف أندرويد | `GT-SHARIK-X.apk` | `Sharik-Global-X.apk` |
 | تعمل على | شبكة البيت والبلوتوث | كل ما في المحلية، وفوقه التواصل عن بعد (معطل حتى تفعّله) |
@@ -34,6 +35,27 @@ sudo dnf install ./gt-sharik-*.x86_64.rpm
 ```
 
 يظهر «شارك» بعدها في قائمة التطبيقات.
+
+### هواتف لينكس وأجهزة ARM (منذ 2.4.4)
+
+لهواتف لينكس (Mobian وPureOS وpostmarketOS وغيرها) ولوحات مثل Raspberry Pi:
+
+| الملف | لمن |
+|---|---|
+| `gt-sharik_X_arm64.deb` | Mobian وPureOS وDebian وUbuntu على ARM64 |
+| `gt-sharik-X.aarch64.rpm` | Fedora على ARM64 |
+| `GT-SHARIK-X-arm64.AppImage` | أي توزيعة على ARM64 (glibc) |
+| `GT-SHARIK-X-arm64.flatpak` | **postmarketOS** وأي توزيعة فيها Flatpak، على ARM64 |
+| `GT-SHARIK-X-x64.flatpak` | أي توزيعة فيها Flatpak، على x86-64 |
+
+```bash
+flatpak install --user ./GT-SHARIK-*-arm64.flatpak
+```
+
+- الواجهة نفسها التي على أندرويد تتكيّف مع شاشة الهاتف، وتظهر لوحة المفاتيح على الشاشة في حقول الكتابة (Phosh وPlasma Mobile).
+- postmarketOS مبني على musl، فلا تعمل عليه حزم deb وAppImage. استعمل Flatpak.
+- نسخة Flatpak لا تحدّث نفسها من داخل البرنامج: نزّل الملف الجديد وثبّته فوق القديم.
+- الملفات المستلمة في نسخة Flatpak تُحفظ في مجلد التنزيلات `GT-SHARIK` كالعادة.
 
 ### الجدار الناري
 

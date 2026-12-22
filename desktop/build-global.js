@@ -19,6 +19,9 @@ module.exports = {
   rpm: { ...(base.rpm || {}), artifactName: 'sharik-global-${version}.${arch}.${ext}' },
   appImage: { ...(base.appImage || {}), artifactName: 'Sharik-Global-${version}.${ext}' },
   nsis: { ...base.nsis, artifactName: 'Sharik-Global-Setup-${version}.${ext}' },
+  flatpak: { ...base.flatpak, artifactName: 'Sharik-Global-${version}-${arch}.flatpak' },
+  // ARM (phones, 2.4.4): its AppImage named apart from the x86 one
+  ...(process.arch === 'arm64' ? { appImage: { ...(base.appImage || {}), artifactName: 'Sharik-Global-${version}-arm64.${ext}' } } : {}),
   // Windows: the global edition's own iroh part, and no other system's
   ...(process.platform === 'win32' ? { files: [...base.files.filter(f => !f.includes('@number0')), 'iroh.js',
     '!node_modules/@number0/iroh/{src,test,build.rs,Cargo.toml,*.ts,tsconfig.json,typedoc.json}', '!node_modules/@number0/iroh-linux-*/**'] } : {}),

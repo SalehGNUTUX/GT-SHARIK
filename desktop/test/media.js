@@ -72,7 +72,8 @@ const fakeEar = page => page.evaluate(() => {
     check('a test video was made', webm.length > 1000, String(webm.length));
     const files = [{ name: 'clip.webm', mimeType: 'video/webm', buffer: webm }, { name: 'song.wav', mimeType: 'audio/wav', buffer: wav() },
       { name: 'old.avi', mimeType: 'video/x-msvideo', buffer: Buffer.alloc(4096, 7) }, { name: 'fake.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('#!/bin/sh\necho not a sound\n'.repeat(40)) }];
-    await P.setInputFiles('.composer input[type=file]', files);
+    // one at a time: two videos chosen together would be one album (2.4.4), shown as tiles
+    for (const f of files) { await P.setInputFiles('.composer input[type=file]', f); await sleep(300); }
     await waitMsgs(Q, n0 + 4);
     await Q.waitForFunction(() => [...document.querySelectorAll('#msgs .msg')].slice(-4).every(m => !m.querySelector('.prog')), null, { timeout: 60000 });
     await sleep(2500);

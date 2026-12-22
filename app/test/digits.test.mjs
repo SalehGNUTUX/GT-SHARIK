@@ -1,7 +1,7 @@
 // 2.4.4: Western digits (0-9) only, everywhere the app writes a number: no Eastern Arabic or Persian digits, in Arabic too.
 import fs from 'fs';
 globalThis.localStorage = { getItem: k => (k === 'sharik.lang' ? 'ar' : null), setItem() {} };
-globalThis.navigator = { language: 'ar' };
+Object.defineProperty(globalThis, 'navigator', { value: { language: 'ar' }, configurable: true, writable: true });   // newer Node has its own, read-only
 const I = await import('../js/i18n.js');
 let fails = 0;
 const check = (what, ok, extra = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + what + (ok ? '' : ' — ' + extra)); if (!ok) fails++; };

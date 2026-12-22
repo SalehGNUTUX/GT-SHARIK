@@ -59,6 +59,7 @@ const ver = s => { const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(s || ''); return m ?
 const newer = (a, b) => { for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] > b[i]; } return false; };
 
 function kind(app) {
+  if (process.env.FLATPAK_ID || fs.existsSync('/.flatpak-info')) return 'flatpak';     // updated by Flatpak itself, or by a new file from the page
   if (process.env.APPIMAGE) return 'appimage';
   if (!app.isPackaged) return 'dev';
   if (process.platform === 'win32') return 'win';
@@ -68,10 +69,16 @@ function kind(app) {
 }
 // each edition updates only to its own files: the global ones are named so that no pattern of the local edition
 // (nor of the versions before 1.4, which knew only the local one) can ever match them
-const ASSETS = {
+// phones and boards with ARM (2.4.4): their own files, never the x86 ones
+const ARM = {
+  local: { appimage: /^GT-SHARIK-\d[\d.]*-arm64\.AppImage$/, deb: /^gt-sharik_\d[\d.]*_arm64\.deb$/, rpm: /^gt-sharik-\d[\d.]*\.aarch64\.rpm$/ },
+  global: { appimage: /^Sharik-Global-\d[\d.]*-arm64\.AppImage$/, deb: /^sharik-global_\d[\d.]*_arm64\.deb$/, rpm: /^sharik-global-\d[\d.]*\.aarch64\.rpm$/ },
+};
+const X86 = {
   local: { appimage: /^GT-SHARIK-\d[\d.]*\.AppImage$/, deb: /^gt-sharik_\d[\d.]*_amd64\.deb$/, rpm: /^gt-sharik-\d[\d.]*\.x86_64\.rpm$/, win: /^GT-SHARIK-Setup-\d[\d.]*\.exe$/ },
   global: { appimage: /^Sharik-Global-\d[\d.]*\.AppImage$/, deb: /^sharik-global_\d[\d.]*_amd64\.deb$/, rpm: /^sharik-global-\d[\d.]*\.x86_64\.rpm$/, win: /^Sharik-Global-Setup-\d[\d.]*\.exe$/ },
 };
+const ASSETS = process.arch === 'arm64' ? ARM : X86;
 
 class Updater {
   constructor(app, edition) { this.app = app; this.found = null; this.edition = edition === 'global' ? 'global' : 'local'; this.asset = ASSETS[this.edition]; }

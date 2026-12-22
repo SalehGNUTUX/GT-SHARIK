@@ -35,6 +35,7 @@
 |---|---|
 | لينكس (x86_64) | AppImage و deb و rpm |
 | ويندوز 10 و11 (64 بت، منذ 2.4.3) | مثبّت exe |
+| هواتف لينكس وARM64 (منذ 2.4.4) | deb و rpm و AppImage و Flatpak (و Flatpak لـ x86-64 أيضاً) |
 | أندرويد 8 فأحدث | APK |
 | المتصفح | [أداة مشاركة الملفات](https://salehgnutux.github.io/GT-SHARIK/web/) فقط، وهي منفصلة عن التطبيق |
 

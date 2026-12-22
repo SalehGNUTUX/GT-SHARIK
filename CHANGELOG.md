@@ -1,5 +1,31 @@
 # سجل التغييرات / Changelog
 
+## 2026-12-23 — 2.4.4: عدة صور في رسالة واحدة، والروابط، وسرعة الرسائل الصوتية، وهواتف لينكس
+
+- **عدة صور ومقاطع في رسالة واحدة:** ما تختاره معاً من صور وفيديو (حتى 30) يصل في فقاعة واحدة، تظهر فيها أربع صور، وعلى الرابعة عدد الباقي.
+  - الضغط على صورة يفتحها، وتنتقل بين الصور بالسهمين أو بالسحب، ويظهر رقم الصورة (مثلاً 2/5).
+  - **«رد على هذه»** في العارض يرد على صورة أو مقطع بعينه.
+  - **الضغط المطوّل** على الفقاعة يحدد الكل، ومنه «رد على الكل» أو إعادة التوجيه أو الحذف.
+  - النسخ القديمة من «شارك» تعرض الصور نفسها كل واحدة وحدها.
+- **الروابط في الرسائل** صارت قابلة للنقر. قبل فتحها يظهر تنبيه بأنها ستُفتح خارج «شارك» في المتصفح أو التطبيق المناسب، مع اسم الموقع الحقيقي وزر تأكيد.
+  - لا تُفتح إلا روابط http وhttps، ولا يُعدّ رابطاً ما يحمل اسم مستخدم وكلمة مرور.
+- **الرسائل الصوتية:**
+  - **السرعة:** بعد بدء التشغيل يظهر زر ×1، وكل ضغطة تنقله إلى ×1.5 ثم ×2 ثم تعيده إلى ×1. تُحفظ السرعة لكل الرسائل، وتبقى عند الانتقال إلى سماعة الأذن.
+  - **السحب على الموجات:** مرّر إصبعك على الموجات لتختار الموضع، وتظهر نقطة تتبع إصبعك. ولم يعد السحب عليها يُفعّل الرد بالسحب.
+  - الضغط على موجات رسالة لم تُشغَّل بعد يشغّلها من ذلك الموضع.
+- **شريط «لعبة جارية»** وزر «شاهد» كانا يخرجان عن حدود الشاشة والهاتف قائم. صارا داخلها.
+- **الأذونات (أندرويد):** شاشة واحدة تعرض كل أذونات «شارك» وسبب كل منها وحالتها، وزر **«اسمح بها كلها»**.
+  - يطلب أندرويد الميكروفون والكاميرا والإشعارات والأجهزة القريبة في نافذة واحدة، ثم تُفتح صفحات الإعدادات الأخرى واحدة بعد الأخرى.
+  - تصل إليها من شريط الأذونات الناقصة، ومن الجولة التعريفية.
+- **الأرقام:** الأرقام 0-9 وحدها في كل مكان، ومنه عناوين الجولة التعريفية والتواريخ والأوقات والأحجام، مهما كانت لغة الجهاز.
+- **هواتف لينكس وأجهزة ARM:**
+  - حزم deb وrpm وAppImage لمعالج ARM64 (Mobian وPureOS وغيرهما).
+  - حزمة **Flatpak** لمعالجي x86-64 وARM64، تعمل على postmarketOS أيضاً.
+  - تظهر لوحة المفاتيح على الشاشة في حقول الكتابة على Phosh وPlasma Mobile.
+  - كل نسخة تحدّث نفسها من ملفات معالجها فقط.
+
+**English:** Several photos and videos chosen together arrive as one message (an album of up to 30): four tiles with "+N", a tap opens one, arrows or a swipe go through them, "Reply to this one" answers a single item, a long press picks the whole album to reply to all, forward or delete (older versions show them one by one). Links in messages can be tapped, after a note that they open outside Sharik, showing the real site (http and https only). Voice messages: a speed button (×1, ×1.5, ×2) once playing, kept for all and at the earpiece; a finger drawn along the waves moves in it; a tap on the waves of one never played starts it there. The "game going on" bar no longer leaves the screen on an upright phone. Android: one screen with every permission, what it is for and whether it is given, and "Allow them all". Western digits (0-9) only, everywhere. Linux phones and ARM boards: ARM64 deb, rpm and AppImage, a Flatpak for x86-64 and ARM64 (postmarketOS too), and the on-screen keyboard on Phosh and Plasma Mobile.
+
 ## 2026-12-22 — 2.4.3: الملف المرسل يبقى قابلاً للتشغيل، ونسخة ويندوز
 
 - **الملف الذي ترسله** (فيديو أو صوت أو أي ملف): كان البرنامج يحتفظ به في الذاكرة حتى ينتهي إرساله فقط، فلا يعود يُشغَّل عندك بعد ذلك أو بعد إعادة فتح البرنامج («لا يمكن تشغيله هنا»).

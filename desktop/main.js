@@ -22,6 +22,12 @@ try { fs.mkdirSync(app.getPath('userData'), { recursive: true, mode: 0o700 }); f
 const APP_DIR = path.join(__dirname, 'app'), RING_DIR = path.join(__dirname, 'ring');
 // calls stay on the local network: let WebRTC use the real LAN addresses instead of mDNS names
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
+// Linux phones (Phosh, Plasma Mobile…) and touch screens (2.4.4): the screen keyboard comes up in a text field
+// (Wayland's text input), and the window is drawn by Wayland itself where there is one
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('enable-wayland-ime');
+  app.commandLine.appendSwitch('wayland-text-input-version', '3');
+}
 // a release takes no debugger from the command line: whoever sits at the computer could walk around the app's lock with it
 if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe'].some(s => app.commandLine.hasSwitch(s))) app.exit(1);
 if (!app.isPackaged && process.env.SHARIK_FAKE_MEDIA) {   // automated tests only: a fake camera and microphone
