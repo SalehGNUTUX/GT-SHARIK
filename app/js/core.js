@@ -5,7 +5,7 @@ import { Socket, initiate, respond } from './channel.js';
 import * as S from './store.js';
 import * as A from './accounts.js';
 import { isAvatar, groupPic } from './avatars.js';
-import { Link } from './link.js';
+import { Link, keepsGone } from './link.js';
 import { isEmoji } from './emoji.js';
 
 const CHUNK = 256 * 1024;
@@ -32,7 +32,7 @@ export function cleanAlb(a) {
   return Number.isInteger(n) && Number.isInteger(i) && n >= 2 && n <= 30 && i >= 0 && i < n ? { id: a.id, i, n } : undefined;
 }
 /** "In reply to": a short copy of the quoted message, checked field by field (it comes from the other device). */
-function cleanRe(re) {
+export function cleanRe(re) {
   if (!re || typeof re !== 'object' || !MID_RE.test(re.id || '') || !(ID_RE.test(re.from || ''))) return undefined;
   const kind = RE_KINDS.includes(re.kind) ? re.kind : 'text', alb = kind === 'album' ? cleanAlb({ id: re.alb, i: 0, n: re.n }) : null;
   if (kind === 'album' && !alb) return undefined;
@@ -42,7 +42,8 @@ function cleanRe(re) {
 // reactions: an emoji per person on a message. One not yet confirmed by everyone is sent again when they are back
 const REACT_KINDS = ['text', 'image', 'voice', 'file'], REACT_KEEP = 14 * 86400000, REACT_MAX = 500;
 // a text of one's own may be changed for a day after it was sent; the change is sent again until each one has it
-const GONE_MAX = 2000;                       // deletions remembered, for the person's other devices
+const GONE_MAX = 2000;
+const DEL_MAX = 5000;                        // messages deleted, remembered so an old copy does not come back                       // deletions remembered, for the person's other devices
 export const EDIT_FOR = 86400000; const EDIT_MAX_LEN = 8000;
 /** A message's reactions, checked field by field: { person: { e: an emoji, or '' once taken back, at } } */
 export function cleanRx(rx) {
@@ -149,6 +150,7 @@ export class Core {
     for (const c of await S.contacts.all()) this.contacts.set(c.id, c);
     for (const g of await S.groups.all()) this.groups.set(g.id, g);
     this.gone = (await S.kv.get('gone')) || {};                // what was deleted, and when (see removeContact)
+    this.delIds = (await S.kv.get('delIds')) || {};             // messages deleted here: never taken again (2.4.5)
     this._reindex();
     this.rxOut = (await S.kv.get('rxOut')) || {};
     this.dmReqs = (await S.kv.get('dmReqs')) || {};     // asked by a member met in a group to talk privately: id → { at, g, ir, dev }
@@ -254,6 +256,7 @@ export class Core {
     if (c.accV && v.list.v <= c.accV) return v.list.v === c.accV;
     const cur = c.acc ? await this.link.verify(c.acc) : null;
     if (cur && cur.a !== v.a) return false;
+    if (cur && !keepsGone(cur.list, v.list)) return false;                  // a device taken off it, back on: refused (2.4.5)
     c.acc = acc; c.accDevs = v.list.devs.map(d => ({ id: d.id, k: d.k })); c.accV = v.list.v;
     // keys of devices no longer on the list are forgotten
     for (const f of ['irs', 'irv']) if (c[f]) { const o = Object.fromEntries(Object.entries(c[f]).filter(([id]) => c.accDevs.some(d => d.id === id))); if (Object.keys(o).length) c[f] = o; else delete c[f]; }
@@ -1038,7 +1041,8 @@ export class Core {
    *  saying nothing yet (a link just made) is not enough to be taken for one (2.1.2). */
   _beforeInvites(pid) {
     const c = this.contacts.get(pid), l = this._connsOf(pid);
-    return !(c && c.inv) && l.some(x => x.hi) && !l.some(x => x.inv);
+    // only a contact added in person (2.4.5): one met in a group can never put me in a group without asking
+    return this.isDirect(pid) && !(c && c.inv) && l.some(x => x.hi) && !l.some(x => x.inv);
   }
   /** Sends the invitation: the group's name and kind, who invites, and how many are in it; nobody's name or key. */
   _invite(g, pid) {
@@ -1260,14 +1264,17 @@ export class Core {
     // (or back in it after being removed: asked again too)
     const putsMeIn = gm.members.some(x => x && x.id === this.myId);
     if ((!prev || (prev.removed && putsMeIn)) && putsMeIn) { const inv = this.invites[gm.id]; if (!(inv && inv.ok) && (gm.kind === 'channel' || (prev && prev.kind === 'channel') || !this._beforeInvites(from))) return; }
+    // its version: a whole number, and a step forward of reasonable size (2.4.5): one far ahead would freeze the group,
+    // every later change of its owner then taken for an old one
     const v = Number(gm.v) || 1;
+    if (!Number.isSafeInteger(v) || v < 1 || v > (prev ? (Number.isSafeInteger(prev.v) ? prev.v : 0) + 1000 : 1000000)) return;
     if (prev && prev.v >= v) return;
     const list = x => Array.isArray(x) ? x.filter(id => ID_RE.test(id)).slice(0, CHANNEL_MAX) : [];
     const ids = [];
     for (const m of gm.members) if (m && ID_RE.test(m.id) && !ids.includes(m.id)) ids.push(m.id);
     const nu = {
       owner: prev ? prev.owner : (ID_RE.test(gm.owner || '') ? gm.owner : from),
-      admins: list(gm.admins).filter(id => ids.includes(id)), banned: list(gm.banned), posters: list(gm.posters).filter(id => ids.includes(id)),
+      admins: list(gm.admins).filter(id => ids.includes(id)), banned: [], posters: list(gm.posters).filter(id => ids.includes(id)),
       mode: ['all', 'admins', 'owner', 'list'].includes(gm.mode) ? gm.mode : 'all', closed: !!gm.closed, limits: {},
       invited: list(gm.invited).filter(id => !ids.includes(id)),
       // 2.4.0: a device before it sends neither, and keeps what was there
@@ -1275,6 +1282,7 @@ export class Core {
       callJoin: ['any', 'staff'].includes(gm.callJoin) ? gm.callJoin : prev ? prev.callJoin : undefined,
     };
     if (!nu.callJoin) delete nu.callJoin;
+    nu.banned = list(gm.banned).filter(id => id !== nu.owner);                           // the owner is never banned
     nu.teams = typeof gm.teams === 'boolean' ? gm.teams : prev ? prev.teams : undefined;      // a device before 2.4.2 sends nothing: kept
     if (nu.teams === undefined) delete nu.teams;
     const chan = prev ? prev.kind === 'channel' : gm.kind === 'channel';
@@ -1290,10 +1298,18 @@ export class Core {
         if (!same(nu.admins, prev.admins) || nu.mode !== (prev.mode || 'all') || !same(nu.posters, (prev.posters || []).filter(id => ids.includes(id))) || nu.closed !== !!prev.closed || cleanName(gm.name) !== prev.name) return;
         const removed = prev.members.filter(id => !ids.includes(id));
         if (removed.some(id => id === prev.owner || (prev.admins || []).includes(id))) return;
+        // bans: of plain members only (2.4.5); an admin banning the owner or another admin would silence them everywhere
+        const banNew = nu.banned.filter(id => !(prev.banned || []).includes(id));
+        if (banNew.some(id => id === prev.owner || (prev.admins || []).includes(id))) return;
         for (const id of [...new Set([...Object.keys(prev.limits || {}), ...Object.keys(nu.limits)])])
           if ((id === prev.owner || (prev.admins || []).includes(id)) && (prev.limits || {})[id] !== nu.limits[id]) return;
       }
     } else if (nu.owner !== from && !nu.admins.includes(from)) return;          // a new group: from its owner or an admin
+    const inIt = ids.includes(this.myId);
+    if (!prev && (!inIt || nu.closed)) return;
+    if (!ids.includes(nu.owner) && !nu.closed) return;
+    // members I don't know yet: only of a group I am in, and that this one may change (2.4.5: not before, so a group
+    // that does not concern me plants no contacts)
     for (const m of gm.members) {
       if (!m || !ID_RE.test(m.id) || m.id === this.myId || this.contacts.has(m.id)) continue;
       // a member I don't know yet: introduced by the group owner, a contact I added with a code
@@ -1302,9 +1318,6 @@ export class Core {
       const c = { id: m.id, spki: m.spki, name: cleanName(m.name) || '?', avatar: null, pv: 0, via: 'group', introducedBy: from, added: Date.now() };
       this.contacts.set(c.id, c); await this._keep(c);
     }
-    const inIt = ids.includes(this.myId);
-    if (!prev && (!inIt || nu.closed)) return;
-    if (!ids.includes(nu.owner) && !nu.closed) return;
     const g = { id: gm.id, name: cleanName(gm.name) || '…', members: inIt ? ids : (prev ? prev.members : ids), v, created: prev ? prev.created : Math.max(Date.now(), (this.gone[gm.id] || 0) + 1), ...nu };
     if (!inIt) { g.removed = true; g.members = prev.members.filter(id => id !== this.myId); }
     this.groups.set(g.id, g); await this._putGroup(g);
@@ -1698,6 +1711,11 @@ export class Core {
   async deleteForMe(mid) {
     const m = await S.messages.get(mid);
     if (!m) return;
+    // remembered (2.4.5): an old copy brought again (carried by another member, sent again) does not come back
+    this.delIds[mid] = Date.now();
+    const keys = Object.keys(this.delIds);
+    if (keys.length > DEL_MAX) for (const k of keys.sort((a, b) => this.delIds[a] - this.delIds[b]).slice(0, keys.length - DEL_MAX)) delete this.delIds[k];
+    await S.kv.set('delIds', this.delIds);
     await S.messages.del(mid);
     await S.blobs.del(mid);
     this.emit('deleted', m);
@@ -1850,6 +1868,7 @@ export class Core {
     let chat = from;
     if (m.g !== undefined) { if (!GID_RE.test(m.g) || !this._memberOf(m.g, from)) return; chat = m.g; }
     else if (!this.isDirect(from)) return;                     // privately: only someone I added with the code
+    if (this.delIds && this.delIds[m.id]) { this._send(conn, { t: 'ack', id: m.id }); return; }     // deleted here before
     const old = await S.messages.get(m.id);
     if (old) {
       // a file that was cut off on the way and is sent again: received anew; anything else we already have

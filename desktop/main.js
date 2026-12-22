@@ -221,7 +221,7 @@ function safeName(n) {
   return n;
 }
 
-const RISKY = /\.(desktop|sh|bash|zsh|csh|ksh|fish|run|bin|out|elf|service|appimage|exe|msi|bat|cmd|com|scr|ps1|vbs|js|jar|jnlp|hta|reg|url|py|pyw|pyz|pyc|pl|rb|php|phar|lua|tcl|deb|rpm|flatpak|flatpakref|flatpakrepo|snap|apk|lnk|html?|mht|mhtml|svg|xhtml|pif|cpl|msc|msp|mst|msix|msixbundle|appx|appxbundle|appinstaller|application|gadget|wsf|wsh|wsc|jse|vbe|psm1|psd1|ps1xml|scf|settingcontent-ms|library-ms|search-ms|searchconnector-ms|chm|hlp|inf|sys|dll|ocx|cab|iso|img|vhdx?|xll|website|diagcab|theme|themepack|webloc)$/i;
+const RISKY = /\.(desktop|sh|bash|zsh|csh|ksh|fish|run|bin|out|elf|service|appimage|exe|msi|bat|cmd|com|scr|ps1|vbs|js|jar|jnlp|hta|reg|url|py|pyw|pyz|pyc|pl|rb|php|phar|lua|tcl|deb|rpm|flatpak|flatpakref|flatpakrepo|snap|apk|lnk|html?|mht|mhtml|svg|xhtml|pif|cpl|msc|msp|mst|msix|msixbundle|appx|appxbundle|appinstaller|application|gadget|wsf|wsh|wsc|jse|vbe|psm1|psd1|ps1xml|scf|settingcontent-ms|library-ms|search-ms|searchconnector-ms|chm|hlp|inf|sys|dll|ocx|cab|iso|img|vhdx?|xll|website|diagcab|theme|themepack|webloc|appref-ms|sct|ws|shb|shs|mde|ade|adp|cer|crt|p7b|der|pfx|p12|ins|isp|vb|vbscript|mad|maf|mag|mam|maq|mar|mas|mat|mav|maw)$/i;
 // install packages: opened only after the person said yes, by the system's installer (which asks again)
 const INSTALL = WIN ? /\.(msi|msix|msixbundle|appx|appxbundle)$/i : /\.(deb|rpm|flatpakref|flatpak|snap)$/i;
 /** Windows: a received file is marked as come from elsewhere (the "mark of the web"), so Windows warns before running it. */
@@ -472,7 +472,9 @@ function createWindow() {
   win.loadURL('app://sharik/index.html');
   // never navigate away or open other windows; https links go to the real browser
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://sharik/')) e.preventDefault(); });
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  // no window of its own, ever; a link (even a middle click on one in a message) opens only through the app's question
+  // and "open:link" (2.4.5), never straight away
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.on('focus', () => { win.flashFrame(false); if (ringWin) ringDown(); });   // the app in front: its own call screen is enough
   // closing the window only puts it down to the taskbar (a click there, or on the tray icon, brings it back);
   // Sharik keeps running; "Quit" in the tray menu ends it

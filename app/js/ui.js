@@ -1104,7 +1104,7 @@ function stateIcon(m) {
 function bubble(m, mine) {
   const b = h('div', { class: 'bubble' });
   if (m.fw) b.append(h('div', { class: 'fwd' }, icon('forward'), t('forwarded')));
-  if (m.re) b.append(quoteBox(m.re));
+  if (m.re) b.append(quoteBox(m.re, m.chat));
   const emo = m.kind === 'text' && !m.re && !m.fw && onlyEmojis(m.text);   // the list of emojis, or false
   if (emo) { b.classList.add('emoonly'); b.append(bigEmojis(h, emo)); }
   else if (m.kind === 'text') b.append(h('div', { class: 'text', dir: 'auto' }, ...linkify(m.text)));
@@ -2016,12 +2016,16 @@ function takeReply(chat) {
   const bar = $('#replybar'); if (bar) bar.remove();
   return { re };
 }
-function quoteBox(re) {
+function quoteBox(re, chat = ui.chat) {
+  // who said it and what (2.4.5): from the message itself when it is here, not as the sender of the reply tells it;
+  // a quote of something not in this chat is shown as it came, with no picture (it may not show another chat's photo)
+  const here = ui.msgMap && ui.msgMap.get(re.id);
+  if (here && here.chat === chat) re = { ...re, from: here.from, kind: re.kind === 'album' ? 'album' : (here.kind === 'image' || here.kind === 'voice' || here.kind === 'file') ? here.kind : 'text', text: here.kind === 'text' ? String(here.text || '').slice(0, 200) : here.file ? String(here.file.name || '').slice(0, 200) : re.text };
   const k = { image: 'image', voice: 'mic', file: 'file', album: 'image' }[re.kind];
   const body = re.kind === 'text' ? re.text : re.kind === 'image' ? t('photo') : re.kind === 'voice' ? t('voiceMsg') : re.kind === 'album' ? t('albumN', re.n) : (re.text || t('file'));
   const q = h('div', { class: 'quote', onclick: () => jumpTo(re.id) },
     h('div', { class: 'qt' }, h('b', { dir: 'auto', text: whoName(re.from) }), h('span', { dir: 'auto' }, k ? icon(k) : null, String(body).split('\n')[0].slice(0, 160))));
-  if (re.kind === 'image' || re.kind === 'album') blobUrl(re.id).then(u => { if (u) q.append(h('img', { class: 'qimg', src: u, alt: '' })); });
+  if (re.kind === 'image' || re.kind === 'album') S.messages.get(re.id).then(o => o && o.chat === chat ? blobUrl(re.id) : null).then(u => { if (u) q.append(h('img', { class: 'qimg', src: u, alt: '' })); }).catch(() => {});
   return q;
 }
 /** Changing a text already sent, in the same box it was written in. */

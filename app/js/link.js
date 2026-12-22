@@ -14,7 +14,7 @@
 // goes to their devices only: with that password one of them can take over when the central device is lost.
 import * as C from './crypto.js';
 import * as S from './store.js';
-import { cleanRx, cleanAlb } from './core.js';
+import { cleanRx, cleanAlb, cleanRe } from './core.js';
 
 export const MAX_DEVICES = 4;
 export const HISTORY = ['all', 'year', 'month', 'week', 'none'];
@@ -41,6 +41,16 @@ function canon(x) {
   return JSON.stringify(x);
 }
 const facts = m => canon({ rx: m.rx || {}, state: m.state, acks: m.acks || {}, todo: [...(m.todo || [])].sort(), mt: m.mt });
+
+// devices taken off an account's list, remembered in the list itself (2.4.5)
+const MAX_GONE = 256;
+const goneWith = (list, id) => [...new Set([...(Array.isArray(list.gone) ? list.gone : []), id])].slice(-MAX_GONE);
+/** A newer list must still name every device an older one took off (unless the oldest were let go for room). */
+export function keepsGone(old, nu) {
+  const was = Array.isArray(old && old.gone) ? old.gone : [], now = new Set(Array.isArray(nu && nu.gone) ? nu.gone : []);
+  if (nu.devs.some(d => was.includes(d.id))) return false;
+  return was.length >= MAX_GONE || was.every(id => now.has(id));
+}
 
 export class Link {
   constructor(core) {
@@ -126,6 +136,8 @@ export class Link {
         d.t = d.t === 'phone' ? 'phone' : 'desktop';
       }
       if (!ids.has(list.central)) throw 0;
+      // devices taken off the list (2.4.5): never on it again, so one lost or stolen cannot come back with the password
+      if (list.gone !== undefined && (!Array.isArray(list.gone) || list.gone.length > MAX_GONE || !list.gone.every(id => ID_RE.test(id)) || list.gone.some(id => ids.has(id)))) throw 0;
       out = { p: acc.p, pk: acc.pk, a: acc.a, l: acc.l, list };
     } catch (e) { out = null; }
     if (this.checked.size > 200) this.checked.clear();
@@ -446,10 +458,11 @@ export class Link {
     if (!STATES.includes(x.state)) return false;
     if ((this.core.gone[x.chat] || 0) >= (Number(x.ts) || 0) && this.core.gone[x.chat]) return false;       // of a chat deleted since
     if (this.core._isGone(x.chat)) return false;
+    if (this.core.delIds && this.core.delIds[x.id]) return false;                 // deleted on this device (2.4.5)
     const m = {
       id: x.id, chat: x.chat, from: x.from, ts: Number(x.ts) || 0, kind: x.kind, state: x.state, mt: Number(x.mt) || 0,
       ...(typeof x.text === 'string' ? { text: x.text.slice(0, 8000) } : {}),
-      ...(x.re && typeof x.re === 'object' ? { re: x.re } : {}), ...(x.fw ? { fw: true } : {}),
+      ...(cleanRe(x.re) ? { re: cleanRe(x.re) } : {}), ...(x.fw ? { fw: true } : {}),
       ...(cleanAlb(x.alb) ? { alb: cleanAlb(x.alb) } : {}),
       ...(Array.isArray(x.to) ? { to: x.to.filter(id => ID_RE.test(id)).slice(0, 64) } : {}),
       ...(Array.isArray(x.todo) ? { todo: x.todo.filter(id => ID_RE.test(id)).slice(0, 64) } : {}),
@@ -626,6 +639,7 @@ export class Link {
     if (!this.acct) return;
     const v = await this.verify(acc);
     if (!v || v.p !== this.acct.p || v.a !== this.acct.a || v.list.v <= this.acct.list.v) return;
+    if (!keepsGone(this.acct.list, v.list)) return;
     const meIn = v.list.devs.some(d => d.id === this.core.devId);
     this.acct = { ...this.acct, as: acc.as, l: v.l, ls: acc.ls, list: v.list };
     if (!meIn) { await this.core.wipe('unlinked'); return; }
@@ -642,7 +656,7 @@ export class Link {
     if (!this.central || dev === this.core.devId) return false;
     const list = this.acct.list;
     if (!list.devs.some(d => d.id === dev)) return false;
-    await this._setList({}, { ...list, v: list.v + 1, devs: list.devs.filter(d => d.id !== dev) });
+    await this._setList({}, { ...list, v: list.v + 1, devs: list.devs.filter(d => d.id !== dev), gone: goneWith(list, dev) });
     this.pushList();
     const conn = this.mine.get(dev);
     if (conn) setTimeout(() => conn.channel.close(), 1500);
@@ -670,7 +684,7 @@ export class Link {
     this.key = key;
     await S.kv.set('acctKey', key);
     const list = this.acct.list, old = list.central;
-    await this._setList({}, { ...list, v: list.v + 1, central: this.core.devId, devs: dropOld ? list.devs.filter(d => d.id !== old) : list.devs });
+    await this._setList({}, { ...list, v: list.v + 1, central: this.core.devId, devs: dropOld ? list.devs.filter(d => d.id !== old) : list.devs, ...(dropOld ? { gone: goneWith(list, old) } : {}) });
     // contacts taken for older ones (reached through the lost device until now) are called at once, not in ten minutes
     for (const k of [...this.core.lastTry.keys()]) if (k.startsWith('old|')) this.core.lastTry.delete(k);
     this.pushList();
