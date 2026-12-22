@@ -17,6 +17,7 @@
 - **الأذونات (أندرويد):** شاشة واحدة تعرض كل أذونات «شارك» وسبب كل منها وحالتها، وزر **«اسمح بها كلها»**.
   - يطلب أندرويد الميكروفون والكاميرا والإشعارات والأجهزة القريبة في نافذة واحدة، ثم تُفتح صفحات الإعدادات الأخرى واحدة بعد الأخرى.
   - تصل إليها من شريط الأذونات الناقصة، ومن الجولة التعريفية.
+- **ويندوز:** صار المثبّت متاحاً بصيغتين، **exe** و**msi**. كلاهما يثبّت البرنامج لك وحدك دون صلاحيات المدير، ويحدّث نفسه من ملفات نوعه. ويمكن تثبيت msi بأمر صامت (`msiexec /i … /qn`) أو بأدوات الإدارة.
 - **الأرقام:** الأرقام 0-9 وحدها في كل مكان، ومنه عناوين الجولة التعريفية والتواريخ والأوقات والأحجام، مهما كانت لغة الجهاز.
 - **هواتف لينكس وأجهزة ARM:**
   - حزم deb وrpm وAppImage لمعالج ARM64 (Mobian وPureOS وغيرهما).
@@ -24,7 +25,7 @@
   - تظهر لوحة المفاتيح على الشاشة في حقول الكتابة على Phosh وPlasma Mobile.
   - كل نسخة تحدّث نفسها من ملفات معالجها فقط.
 
-**English:** Several photos and videos chosen together arrive as one message (an album of up to 30): four tiles with "+N", a tap opens one, arrows or a swipe go through them, "Reply to this one" answers a single item, a long press picks the whole album to reply to all, forward or delete (older versions show them one by one). Links in messages can be tapped, after a note that they open outside Sharik, showing the real site (http and https only). Voice messages: a speed button (×1, ×1.5, ×2) once playing, kept for all and at the earpiece; a finger drawn along the waves moves in it; a tap on the waves of one never played starts it there. The "game going on" bar no longer leaves the screen on an upright phone. Android: one screen with every permission, what it is for and whether it is given, and "Allow them all". Western digits (0-9) only, everywhere. Linux phones and ARM boards: ARM64 deb, rpm and AppImage, a Flatpak for x86-64 and ARM64 (postmarketOS too), and the on-screen keyboard on Phosh and Plasma Mobile.
+**English:** Several photos and videos chosen together arrive as one message (an album of up to 30): four tiles with "+N", a tap opens one, arrows or a swipe go through them, "Reply to this one" answers a single item, a long press picks the whole album to reply to all, forward or delete (older versions show them one by one). Links in messages can be tapped, after a note that they open outside Sharik, showing the real site (http and https only). Voice messages: a speed button (×1, ×1.5, ×2) once playing, kept for all and at the earpiece; a finger drawn along the waves moves in it; a tap on the waves of one never played starts it there. The "game going on" bar no longer leaves the screen on an upright phone. Android: one screen with every permission, what it is for and whether it is given, and "Allow them all". Windows: an .msi installer beside the .exe (per user, no administrator; each updates itself from files of its own kind). Western digits (0-9) only, everywhere. Linux phones and ARM boards: ARM64 deb, rpm and AppImage, a Flatpak for x86-64 and ARM64 (postmarketOS too), and the on-screen keyboard on Phosh and Plasma Mobile.
 
 ## 2026-12-22 — 2.4.3: الملف المرسل يبقى قابلاً للتشغيل، ونسخة ويندوز
 

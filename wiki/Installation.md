@@ -7,8 +7,8 @@
 | | المحلية (LOCAL) | الشاملة (GLOBAL) |
 |---|---|---|
 | ملفات لينكس | `GT-SHARIK-X.AppImage` · `gt-sharik_X_amd64.deb` · `gt-sharik-X.x86_64.rpm` | `Sharik-Global-X.AppImage` · `sharik-global_X_amd64.deb` · `sharik-global-X.x86_64.rpm` |
-| لينكس ARM64 وFlatpak (منذ 2.4.4) | `gt-sharik_X_arm64.deb` · `GT-SHARIK-X-arm64.AppImage` · `GT-SHARIK-X-arm64.flatpak` · `GT-SHARIK-X-x64.flatpak` | `sharik-global_X_arm64.deb` · `Sharik-Global-X-arm64.AppImage` · `Sharik-Global-X-arm64.flatpak` · `Sharik-Global-X-x64.flatpak` |
-| ملف ويندوز (منذ 2.4.3) | `GT-SHARIK-Setup-X.exe` | `Sharik-Global-Setup-X.exe` |
+| لينكس ARM64 وFlatpak (منذ 2.4.4) | `gt-sharik_X_arm64.deb` · `GT-SHARIK-X-arm64.AppImage` · `GT-SHARIK-X-aarch64.flatpak` · `GT-SHARIK-X-x86_64.flatpak` | `sharik-global_X_arm64.deb` · `Sharik-Global-X-arm64.AppImage` · `Sharik-Global-X-aarch64.flatpak` · `Sharik-Global-X-x86_64.flatpak` |
+| ملف ويندوز (منذ 2.4.3) | `GT-SHARIK-Setup-X.exe` · `GT-SHARIK-X.msi` (منذ 2.4.4) | `Sharik-Global-Setup-X.exe` · `Sharik-Global-X.msi` (منذ 2.4.4) |
 | ملف أندرويد | `GT-SHARIK-X.apk` | `Sharik-Global-X.apk` |
 | تعمل على | شبكة البيت والبلوتوث | كل ما في المحلية، وفوقه التواصل عن بعد (معطل حتى تفعّله) |
 
@@ -45,11 +45,11 @@ sudo dnf install ./gt-sharik-*.x86_64.rpm
 | `gt-sharik_X_arm64.deb` | Mobian وPureOS وDebian وUbuntu على ARM64 |
 | `gt-sharik-X.aarch64.rpm` | Fedora على ARM64 |
 | `GT-SHARIK-X-arm64.AppImage` | أي توزيعة على ARM64 (glibc) |
-| `GT-SHARIK-X-arm64.flatpak` | **postmarketOS** وأي توزيعة فيها Flatpak، على ARM64 |
-| `GT-SHARIK-X-x64.flatpak` | أي توزيعة فيها Flatpak، على x86-64 |
+| `GT-SHARIK-X-aarch64.flatpak` | **postmarketOS** وأي توزيعة فيها Flatpak، على ARM64 |
+| `GT-SHARIK-X-x86_64.flatpak` | أي توزيعة فيها Flatpak، على x86-64 |
 
 ```bash
-flatpak install --user ./GT-SHARIK-*-arm64.flatpak
+flatpak install --user ./GT-SHARIK-*-aarch64.flatpak
 ```
 
 - الواجهة نفسها التي على أندرويد تتكيّف مع شاشة الهاتف، وتظهر لوحة المفاتيح على الشاشة في حقول الكتابة (Phosh وPlasma Mobile).
@@ -80,6 +80,12 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
    Get-FileHash .\GT-SHARIK-Setup-*.exe -Algorithm SHA256
    ```
 3. عند أول تشغيل يسألك جدار الحماية: اسمح لشارك على **الشبكات الخاصة** (شبكة البيت) ليجد الأجهزة الأخرى. لا حاجة إلى السماح على الشبكات العامة.
+
+**ملف exe أو msi؟ (منذ 2.4.4)** الاثنان يثبّتان البرنامج نفسه لك وحدك، دون صلاحيات المدير، ويحدّث كل منهما نفسه من ملفات نوعه. اختر **msi** إن كنت تنشر البرنامج على عدة أجهزة بأدوات الإدارة، أو تريد التثبيت بأمر:
+```powershell
+msiexec /i GT-SHARIK-2.4.4.msi /qn
+```
+لا تثبّت الاثنين معاً. للانتقال من أحدهما إلى الآخر احذف الأول من «الإعدادات ← التطبيقات»، ولا تُحذف رسائلك.
 
 ## أندرويد (8 فأحدث)
 

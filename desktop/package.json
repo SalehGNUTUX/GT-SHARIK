@@ -16,8 +16,8 @@
     "start": "npm run sync-app && electron .",
     "dist": "npm run sync-app && electron-builder --linux deb rpm AppImage",
     "dist:global": "npm run sync-app && electron-builder --linux deb rpm AppImage -c build-global.js",
-    "dist:win": "npm run sync-app && electron-builder --win nsis --x64",
-    "dist:win:global": "npm run sync-app && electron-builder --win nsis --x64 -c build-global.js"
+    "dist:win": "npm run sync-app && electron-builder --win nsis msi --x64",
+    "dist:win:global": "npm run sync-app && electron-builder --win nsis msi --x64 -c build-global.js"
   },
   "build": {
     "appId": "io.github.salehgnutux.sharik",
@@ -60,6 +60,12 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "msi",
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "executableName": "GT-SHARIK"
@@ -77,6 +83,15 @@
         "en_US"
       ],
       "deleteAppDataOnUninstall": false
+    },
+    "msi": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "artifactName": "GT-SHARIK-${version}.${ext}",
+      "shortcutName": "Sharik - GT-SHARIK",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
     },
     "flatpak": {
       "runtime": "org.freedesktop.Platform",

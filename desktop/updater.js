@@ -62,7 +62,11 @@ function kind(app) {
   if (process.env.FLATPAK_ID || fs.existsSync('/.flatpak-info')) return 'flatpak';     // updated by Flatpak itself, or by a new file from the page
   if (process.env.APPIMAGE) return 'appimage';
   if (!app.isPackaged) return 'dev';
-  if (process.platform === 'win32') return 'win';
+  // Windows (2.4.4): put in by the .exe (it leaves "Uninstall …exe" beside the program) or by the .msi (it does not)
+  if (process.platform === 'win32') {
+    try { if (!fs.readdirSync(path.dirname(process.execPath)).some(f => /^Uninstall .*\.exe$/i.test(f))) return 'msi'; } catch (e) {}
+    return 'win';
+  }
   if (fs.existsSync('/var/lib/dpkg/info/gt-sharik.list')) return 'deb';
   try { execFileSync('rpm', ['-q', 'gt-sharik'], { stdio: 'ignore' }); return 'rpm'; } catch (e) {}
   return 'unknown';
@@ -75,8 +79,8 @@ const ARM = {
   global: { appimage: /^Sharik-Global-\d[\d.]*-arm64\.AppImage$/, deb: /^sharik-global_\d[\d.]*_arm64\.deb$/, rpm: /^sharik-global-\d[\d.]*\.aarch64\.rpm$/ },
 };
 const X86 = {
-  local: { appimage: /^GT-SHARIK-\d[\d.]*\.AppImage$/, deb: /^gt-sharik_\d[\d.]*_amd64\.deb$/, rpm: /^gt-sharik-\d[\d.]*\.x86_64\.rpm$/, win: /^GT-SHARIK-Setup-\d[\d.]*\.exe$/ },
-  global: { appimage: /^Sharik-Global-\d[\d.]*\.AppImage$/, deb: /^sharik-global_\d[\d.]*_amd64\.deb$/, rpm: /^sharik-global-\d[\d.]*\.x86_64\.rpm$/, win: /^Sharik-Global-Setup-\d[\d.]*\.exe$/ },
+  local: { appimage: /^GT-SHARIK-\d[\d.]*\.AppImage$/, deb: /^gt-sharik_\d[\d.]*_amd64\.deb$/, rpm: /^gt-sharik-\d[\d.]*\.x86_64\.rpm$/, win: /^GT-SHARIK-Setup-\d[\d.]*\.exe$/, msi: /^GT-SHARIK-\d[\d.]*\.msi$/ },
+  global: { appimage: /^Sharik-Global-\d[\d.]*\.AppImage$/, deb: /^sharik-global_\d[\d.]*_amd64\.deb$/, rpm: /^sharik-global-\d[\d.]*\.x86_64\.rpm$/, win: /^Sharik-Global-Setup-\d[\d.]*\.exe$/, msi: /^Sharik-Global-\d[\d.]*\.msi$/ },
 };
 const ASSETS = process.arch === 'arm64' ? ARM : X86;
 
@@ -147,6 +151,16 @@ class Updater {
     if (k === 'win') {
       // checked above against SHA256SUMS; "/S": no questions, "--force-run": Sharik opens again once it is in place
       spawn(file, ['/S', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      setTimeout(() => this.app.exit(0), 300);
+      return 'ok';
+    }
+    if (k === 'msi') {
+      // checked above against SHA256SUMS; Windows' own installer, no questions, once Sharik has closed; then Sharik again.
+      // Both paths are ours (the updates folder, the program itself) and a quote cannot be in a Windows file name.
+      if (/"/.test(file + process.execPath)) throw new Error('install failed');
+      const sys = process.env.SystemRoot || 'C:\\Windows';
+      spawn(path.join(sys, 'System32', 'cmd.exe'), ['/d', '/s', '/c', `"ping -n 3 127.0.0.1 >nul & "${path.join(sys, 'System32', 'msiexec.exe')}" /i "${file}" /qn /norestart & start "" "${process.execPath}""`],
+        { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
       setTimeout(() => this.app.exit(0), 300);
       return 'ok';
     }

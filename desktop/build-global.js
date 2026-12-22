@@ -19,6 +19,7 @@ module.exports = {
   rpm: { ...(base.rpm || {}), artifactName: 'sharik-global-${version}.${arch}.${ext}' },
   appImage: { ...(base.appImage || {}), artifactName: 'Sharik-Global-${version}.${ext}' },
   nsis: { ...base.nsis, artifactName: 'Sharik-Global-Setup-${version}.${ext}' },
+  msi: { ...base.msi, artifactName: 'Sharik-Global-${version}.${ext}' },
   flatpak: { ...base.flatpak, artifactName: 'Sharik-Global-${version}-${arch}.flatpak' },
   // ARM (phones, 2.4.4): its AppImage named apart from the x86 one
   ...(process.arch === 'arm64' ? { appImage: { ...(base.appImage || {}), artifactName: 'Sharik-Global-${version}-arm64.${ext}' } } : {}),

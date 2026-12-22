@@ -200,7 +200,7 @@ jobs:
         run: mkdir -p ../ci-out && NODE_PATH=$(cd ~/pw && pwd -W)/node_modules timeout 600 node test/windows.js "$(pwd -W)" "$(cd ../ci-out && pwd -W)" 2>&1 | tee ../ci-out/windows.log; exit ${PIPESTATUS[0]}
       - name: Packages
         working-directory: desktop
-        run: npm run dist:win -- --publish never && npm run dist:win:global -- --publish never && ls -la dist/*.exe dist-global/*.exe
+        run: npm run dist:win -- --publish never && npm run dist:win:global -- --publish never && ls -la dist/*.exe dist-global/*.exe dist/*.msi dist-global/*.msi
       - name: Installed and started
         shell: pwsh
         working-directory: desktop
@@ -217,8 +217,30 @@ jobs:
             Get-Process -Name GT-SHARIK -ErrorAction SilentlyContinue | Stop-Process -Force
             Start-Sleep -Seconds 3
           }
+          # the .msi (2.4.4): the .exe one taken away first, then Windows' own installer, for this user alone, no questions
+          $un = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Uninstall *.exe' | Select-Object -First 1
+          if ($un) { Start-Process -FilePath $un.FullName -ArgumentList '/S' -Wait; Start-Sleep -Seconds 5 }
+          foreach ($msi in @((Get-Item dist/GT-SHARIK-*.msi).FullName, (Get-Item dist-global/Sharik-Global-*.msi).FullName)) {
+            $r = Start-Process -FilePath msiexec.exe -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "`"$msi.log`"" -Wait -PassThru
+            if ($r.ExitCode -ne 0) { Get-Content "$msi.log" -Tail 40; throw "msi install failed ($($r.ExitCode)): $msi" }
+            Get-Process -Name GT-SHARIK -ErrorAction SilentlyContinue | Stop-Process -Force    # "run after finish"
+            $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter GT-SHARIK.exe | Select-Object -First 1
+            if (-not $app) { throw "not installed: $msi" }
+            Write-Output "installed by msi: $($app.FullName)"
+            if (Get-ChildItem $app.DirectoryName -Filter 'Uninstall *.exe') { throw "an 'Uninstall' beside it: the updater would take it for the .exe one" }
+            $p = Start-Process -FilePath $app.FullName -PassThru
+            Start-Sleep -Seconds 20
+            if ($p.HasExited) { throw "it stopped at once (exit $($p.ExitCode)): $msi" }
+            Write-Output "running after 20 s: $msi"
+            Get-Process -Name GT-SHARIK -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep -Seconds 3
+            $r = Start-Process -FilePath msiexec.exe -ArgumentList '/x', "`"$msi`"", '/qn', '/norestart' -Wait -PassThru
+            if ($r.ExitCode -ne 0) { throw "msi uninstall failed ($($r.ExitCode)): $msi" }
+            if (Test-Path $app.FullName) { throw "still there after uninstall: $msi" }
+            Write-Output "uninstalled: $msi"
+          }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: windows-packages, path: "desktop/dist*/*.exe", retention-days: 14 }
+        with: { name: windows-packages, path: "desktop/dist*/*.[em][xs][ei]", retention-days: 14 }
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: out-windows, path: ci-out, retention-days: 7, if-no-files-found: ignore }
