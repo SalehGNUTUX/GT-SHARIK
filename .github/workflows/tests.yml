@@ -257,7 +257,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq flatpak flatpak-builder > /dev/null
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08 org.electronjs.Electron2.BaseApp//24.08 > /dev/null
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 org.electronjs.Electron2.BaseApp//25.08 > /dev/null
       - working-directory: desktop
         run: |
           npm ci --no-audit --no-fund && npm run sync-app
@@ -270,7 +270,9 @@ jobs:
           sudo apt-get install -y -qq xvfb > /dev/null
           f=$(ls dist/*.flatpak | head -1); flatpak install --user -y --noninteractive "$f"
           flatpak info --user io.github.salehgnutux.sharik
-          timeout 25 xvfb-run -a flatpak run --user io.github.salehgnutux.sharik > run.log 2>&1; r=$?; tail -20 run.log
+          sudo apt-get install -y -qq dbus-x11 > /dev/null
+          set +e; timeout 25 dbus-run-session -- xvfb-run -a flatpak run --user io.github.salehgnutux.sharik > run.log 2>&1; r=$?; set -e
+          tail -40 run.log
           [ $r = 124 ] && echo "still running after 25 s: ok" || { echo "it stopped (exit $r)"; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: "flatpak-${{ matrix.arch }}", path: "desktop/dist*/*.flatpak", retention-days: 14 }
