@@ -7,6 +7,7 @@
 | | المحلية (LOCAL) | الشاملة (GLOBAL) |
 |---|---|---|
 | ملفات لينكس | `GT-SHARIK-X.AppImage` · `gt-sharik_X_amd64.deb` · `gt-sharik-X.x86_64.rpm` | `Sharik-Global-X.AppImage` · `sharik-global_X_amd64.deb` · `sharik-global-X.x86_64.rpm` |
+| ملف ويندوز (منذ 2.4.3) | `GT-SHARIK-Setup-X.exe` | `Sharik-Global-Setup-X.exe` |
 | ملف أندرويد | `GT-SHARIK-X.apk` | `Sharik-Global-X.apk` |
 | تعمل على | شبكة البيت والبلوتوث | كل ما في المحلية، وفوقه التواصل عن بعد (معطل حتى تفعّله) |
 
@@ -49,6 +50,15 @@ sudo ufw allow 53530/tcp
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
+## ويندوز (10 و11، 64 بت، منذ 2.4.3)
+
+1. نزّل ملف `Setup` وافتحه. يُثبَّت لك وحدك، ولا يطلب صلاحيات المدير، ويضع اختصاراً في قائمة ابدأ وعلى سطح المكتب.
+2. المثبّت غير موقّع بشهادة تجارية، فقد يظهر تنبيه SmartScreen: اضغط «مزيد من المعلومات» ثم «تشغيل على أي حال». للتحقق من الملف قارن بصمته بما في `SHA256SUMS.txt`:
+   ```powershell
+   Get-FileHash .\GT-SHARIK-Setup-*.exe -Algorithm SHA256
+   ```
+3. عند أول تشغيل يسألك جدار الحماية: اسمح لشارك على **الشبكات الخاصة** (شبكة البيت) ليجد الأجهزة الأخرى. لا حاجة إلى السماح على الشبكات العامة.
+
 ## أندرويد (8 فأحدث)
 
 1. نزّل ملف APK على الهاتف وافتحه.
@@ -66,5 +76,6 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
 - deb: `sudo apt remove gt-sharik`، والشاملة `sudo apt remove sharik-global`
 - rpm: `sudo dnf remove gt-sharik`، والشاملة `sudo dnf remove sharik-global`
 - AppImage: احذف الملف.
+- ويندوز: من «الإعدادات ← التطبيقات» احذف GT-SHARIK. البيانات في `%APPDATA%\gt-sharik\`، والملفات المستلمة في مجلد التنزيلات `GT-SHARIK`.
 - البيانات (المحادثات والمفاتيح) في `~/.config/gt-sharik/`، فاحذف المجلد إن أردت محوها.
 - الملفات المستلمة في `~/Downloads/GT-SHARIK/` (أو `~/التنزيلات/GT-SHARIK/`).

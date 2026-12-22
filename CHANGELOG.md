@@ -1,5 +1,20 @@
 # سجل التغييرات / Changelog
 
+## 2026-12-22 — 2.4.3: الملف المرسل يبقى قابلاً للتشغيل، ونسخة ويندوز
+
+- **الملف الذي ترسله** (فيديو أو صوت أو أي ملف): كان البرنامج يحتفظ به في الذاكرة حتى ينتهي إرساله فقط، فلا يعود يُشغَّل عندك بعد ذلك أو بعد إعادة فتح البرنامج («لا يمكن تشغيله هنا»).
+  - **الآن:** تُحفظ نسخة منه في مجلد البرنامج (التنزيلات/GT-SHARIK)، فيبقى تشغيله في المحادثة ممكناً، ومعه «افتحه في مشغّل آخر» و«أظهره في مجلده».
+  - إن لم تكفِ المساحة يُرسل الملف كالعادة بلا نسخة.
+  - الملفات المرسلة قبل هذا الإصدار لا نسخة لها.
+- **نسخة ويندوز** (10 و11، 64 بت)، بنسختيها المحلية والشاملة:
+  - مثبّت للمستخدم وحده، لا يطلب صلاحيات المدير، مع اختصار في قائمة ابدأ وسطح المكتب.
+  - التشغيل مع الحاسوب من إعدادات البرنامج، والتحديث الذاتي بعد التحقق من بصمة الملف.
+  - الملفات المستلمة تحمل علامة «من مصدر خارجي» فيحذّرك ويندوز قبل تشغيل أي برنامج منها، والبرامج والسكربتات المستلمة تُعرض في مجلدها ولا تُشغَّل.
+  - عند أول تشغيل يسألك جدار الحماية: اسمح لشارك على **الشبكات الخاصة** ليجد أجهزة البيت.
+  - المثبّت غير موقّع بشهادة تجارية، فقد يظهر تنبيه SmartScreen: «مزيد من المعلومات» ثم «تشغيل على أي حال».
+
+**English:** A file you send (video, sound, any file) is now also kept in the app's folder (Downloads/GT-SHARIK), so it still plays in the chat after it went and after a restart, with "another player" and "show in its folder"; no room: it is sent as before, without a copy. Files sent before this version have none. **Windows** (10 and 11, 64-bit), both editions: a per-user installer (no administrator), start with Windows, self-update checked against the release's SHA-256 sums; received files carry the "mark of the web" and programs or scripts received are only shown in their folder. On first start, allow Sharik on private networks in the firewall prompt. The installer is not signed with a commercial certificate, so SmartScreen may warn: "More info", then "Run anyway".
+
 ## 2026-12-22 — 2.4.2: رسائل المجموعة لكل الأعضاء، وطلب تواصل خاص، واللعب في فريق
 
 - **عضو لا يصله جهازك مباشرة:**
