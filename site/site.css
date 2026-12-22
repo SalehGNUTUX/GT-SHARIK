@@ -68,6 +68,7 @@ div.dlcard > b span { color: var(--text); }
 .pkg.fedora .logo .ic { color: #51a2da; }
 .pkg.linux .logo .ic { color: #1f2937; }
 .pkg.android .logo .ic { color: #3ddc84; }
+.pkg.windows .logo .ic { color: #0078d4; }
 .pkg .pn { display: flex; flex-direction: column; min-width: 0; }
 .pkg .pn b { font-size: .95rem; }
 .pkg .pn small { color: #d6e4fb; font-size: .78rem; overflow-wrap: anywhere; text-align: start; }
