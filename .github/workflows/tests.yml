@@ -37,6 +37,7 @@ jobs:
           node app/test/echo-guard.test.mjs
           node app/test/games-ai-resign.test.mjs
           node app/test/games-teams.test.mjs
+          node app/test/digits.test.mjs
       - name: Known vulnerabilities in what is shipped
         run: cd desktop && npm audit --omit=dev --audit-level=moderate
 

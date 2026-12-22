@@ -127,6 +127,37 @@ const NAME = 'vnext';
     await A.page.mouse.move(nb.x + nb.width / 2, nb.y + nb.height / 2); await A.page.mouse.down(); await A.page.waitForSelector('#recsheet'); await A.page.mouse.up();
     check('on a narrow screen the panel fits', await ev(A, () => { const r = document.querySelector('#recsheet .sheet').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight + 1; }));
     await A.page.screenshot({ path: path.join(OUT, 'vnext-narrow.png') });
+
+    // ---- 2.4.4: the speed (×1, ×1.5, ×2, kept), and a finger or the mouse drawn along the waves moves in it
+    await ev(A, () => window.__sharikBack()); await sleep(300);
+    const long = await clip(B, a, 6000); if (!await arrived(long)) throw new Error('long voice not there');
+    await reset();
+    const W = `#msgs .voice[data-v="${long}"]`;
+    await A.page.locator(W).scrollIntoViewIfNeeded();
+    check('no speed button before it plays', await ev(A, w => document.querySelector(w + ' .vspeed').hidden, W));
+    // a tap on the waves of one never played: it starts there
+    const wb = await (await A.page.$(W + ' .wave')).boundingBox();
+    const rtl = await ev(A, w => getComputedStyle(document.querySelector(w + ' .wave')).direction === 'rtl', W);
+    const xAt = f => wb.x + wb.width * (rtl ? 1 - f : f);
+    await A.page.mouse.click(xAt(0.5), wb.y + wb.height / 2);
+    const tapped = await waitFor(() => ev(A, () => { const p = window.__sharik.ui.playing; return p && !p.paused && p.currentTime > 2.4; }), 6000);
+    check('a tap on the waves of one not yet played starts it there', tapped, JSON.stringify(await ev(A, () => { const p = window.__sharik.ui.playing; return p && [p.paused, p.currentTime]; })));
+    check('…and its speed button shows, at ×1', await ev(A, w => { const b = document.querySelector(w + ' .vspeed'); return !b.hidden && b.textContent === '×1'; }, W));
+    const sp = async () => { await A.page.click(W + ' .vspeed'); return ev(A, w => [document.querySelector(w + ' .vspeed').textContent, window.__sharik.ui.playing && window.__sharik.ui.playing.playbackRate, localStorage.getItem('sharik.vrate')], W); };
+    const s1 = await sp(), s2 = await sp(), s3 = await sp();
+    check('the speed goes ×1.5, ×2, back to ×1, and is kept', s1.join() === '×1.5,1.5,1.5' && s2.join() === '×2,2,2' && s3.join() === '×1,1,1', JSON.stringify([s1, s2, s3]));
+    await sp();                                                                  // ×1.5 for what follows
+    await ev(A, () => window.__sharik.ui.playing.pause());
+    await A.page.mouse.move(xAt(0.1), wb.y + wb.height / 2); await A.page.mouse.down();
+    await A.page.mouse.move(xAt(0.4), wb.y + wb.height / 2, { steps: 6 }); await A.page.mouse.move(xAt(0.8), wb.y + wb.height / 2, { steps: 6 });
+    const mid = await ev(A, () => window.__sharik.ui.playing.currentTime);
+    await A.page.mouse.up(); await sleep(200);
+    const drag = await ev(A, w => { const p = window.__sharik.ui.playing, k = document.querySelector(w + ' .knob'); return { t: p.currentTime, sel: !!document.querySelector('.head.selbar'), knob: k && !k.hidden }; }, W);
+    check('drawn along the waves: it follows to where it stops', drag.t > 4.3 && drag.t < 5.3 && mid > 4.3 && !drag.sel && drag.knob, JSON.stringify({ mid, drag }));
+    await A.page.screenshot({ path: path.join(OUT, 'vnext-speed.png') });
+    const next = await ev(A, w => { const a = window.__sharik.ui.sounds; return [...a.values()].map(x => x.playbackRate); }, W);
+    check('…the speed chosen is the same for every voice message', next.length > 1 && next.every(r => r === 1.5), JSON.stringify(next));
+    await ev(A, () => localStorage.removeItem('sharik.vrate'));
   } catch (e) { console.log('ERR', e.stack); failures++; for (const d of all()) await d.page.screenshot({ path: path.join(OUT, NAME + '-err-' + d.name + '.png') }).catch(() => {}); }
   finally { for (const d of all()) await quit(d).catch(() => {}); fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 }); }
   console.log(failures ? failures + ' FAILED' : 'ALL OK'); process.exit(failures ? 1 : 0);

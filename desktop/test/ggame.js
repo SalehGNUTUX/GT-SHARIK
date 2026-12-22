@@ -76,6 +76,14 @@ const play = (d, i) => ev(d, i => window.__sharik.games.play({ i }), i);
     check('C left: out of the game', await waitFor(async () => (await G(C)) === null, 5000));
     check('the chat shows the game going on, and who plays', await waitFor(() => C.page.isVisible('#ggbarwatch'), 30000) && (await C.page.textContent('#ggbar')).includes('Bee'));
     await shot(C, 'bar');
+    // 2.4.4: a phone held upright: the bar and its button inside the screen (it went off its edge)
+    { const cdp = await C.page.context().newCDPSession(C.page);
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+      await sleep(500);
+      const r = await C.page.evaluate(() => { const a = document.querySelector('#ggbar').getBoundingClientRect(), b = document.querySelector('#ggbarwatch').getBoundingClientRect(), w = document.documentElement.clientWidth; return { bar: [Math.round(a.left), Math.round(a.right)], btn: [Math.round(b.left), Math.round(b.right)], w }; });
+      check('…on a phone upright, the bar and its Watch button stay inside the screen', r.bar[0] >= -1 && r.bar[1] <= r.w + 1 && r.btn[0] >= -1 && r.btn[1] <= r.w + 1 && r.btn[1] > r.btn[0], JSON.stringify(r));
+      await shot(C, 'bar-phone');
+      await cdp.send('Emulation.clearDeviceMetricsOverride'); await sleep(400); }
     await C.page.click('#ggbarwatch');
     check('watching again, from the bar', await waitFor(async () => (await G(C))?.watching === true && (await G(C)).b[0] === 1, 10000));
 

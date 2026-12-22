@@ -14,7 +14,7 @@
 // goes to their devices only: with that password one of them can take over when the central device is lost.
 import * as C from './crypto.js';
 import * as S from './store.js';
-import { cleanRx } from './core.js';
+import { cleanRx, cleanAlb } from './core.js';
 
 export const MAX_DEVICES = 4;
 export const HISTORY = ['all', 'year', 'month', 'week', 'none'];
@@ -450,6 +450,7 @@ export class Link {
       id: x.id, chat: x.chat, from: x.from, ts: Number(x.ts) || 0, kind: x.kind, state: x.state, mt: Number(x.mt) || 0,
       ...(typeof x.text === 'string' ? { text: x.text.slice(0, 8000) } : {}),
       ...(x.re && typeof x.re === 'object' ? { re: x.re } : {}), ...(x.fw ? { fw: true } : {}),
+      ...(cleanAlb(x.alb) ? { alb: cleanAlb(x.alb) } : {}),
       ...(Array.isArray(x.to) ? { to: x.to.filter(id => ID_RE.test(id)).slice(0, 64) } : {}),
       ...(Array.isArray(x.todo) ? { todo: x.todo.filter(id => ID_RE.test(id)).slice(0, 64) } : {}),
       ...(x.acks && typeof x.acks === 'object' ? { acks: Object.fromEntries(Object.entries(x.acks).filter(([k, v]) => ID_RE.test(k) && (v === 'delivered' || v === 'read'))) } : {}),

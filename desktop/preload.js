@@ -73,6 +73,8 @@ contextBridge.exposeInMainWorld('sharikNative', {
     status: () => ipcRenderer.invoke('bg:status'),
     set: (k, v) => ipcRenderer.invoke('bg:set', String(k), !!v),
   },
+  // a link of a message, after the person said yes: only http(s), in the computer's browser (2.4.4)
+  openLink: url => ipcRenderer.invoke('open:link', String(url).slice(0, 4000)),
   share: {
     installer: () => ipcRenderer.invoke('share:installer'),
     text: t => ipcRenderer.invoke('share:text', String(t).slice(0, 4000)),

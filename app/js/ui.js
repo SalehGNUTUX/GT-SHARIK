@@ -133,6 +133,7 @@ function wire() {
   core.on('reacted', (m, from, e) => onReacted(m, from, e));
   core.on('deleted', m => {
     const el = document.getElementById('m-' + m.id); if (el) el.remove();
+    if (ui.msgMap) { const was = ui.msgMap.get(m.id); ui.msgMap.delete(m.id); if (was && was.alb) redrawAlbum(was); }
     if (ui.playing && ui.playing.mid === m.id) quiet();
     ui.sounds.delete(m.id);
     for (const v of document.querySelectorAll('.viewer')) if (v.dataset.mid === m.id) v.remove();
@@ -150,7 +151,7 @@ function wire() {
   drafts.on(chat => { if (ui.chat === chat && !ui.rec) renderComposer(); });
   core.on('cleared', chat => { if (ui.playing && ui.playing.chat === chat) quiet(); if (ui.chat === chat) renderMessages(); renderList(); });
   core.on('unread', () => { renderList(); updateTitle(); });
-  core.on('progress', (id, p) => { const el = document.querySelector(`#m-${id} .prog i`); if (el) el.style.width = Math.round(p * 100) + '%'; });
+  core.on('progress', (id, p) => { const el = document.querySelector(`#m-${id} .prog i, .atile[data-mid="${id}"] .prog i`); if (el) el.style.width = Math.round(p * 100) + '%'; });
   core.on('typing', (chat, from) => {
     ui.typing.set(chat, { from, until: Date.now() + 5000 });
     renderList(); if (ui.chat === chat) renderTyping();
@@ -425,7 +426,12 @@ function tour(at = 0, fromSettings = false) {
       media.append(row('mic', 'mic', 'tourMic', 'tourMicHint', () => micStream().then(stopAll)),
         row('cam', 'video', 'tourCam', 'tourCamHint', () => navigator.mediaDevices.getUserMedia({ video: true }).then(stopAll)));
       const rest = native.background ? SECTION_BODY.background()[0] : null;
-      return [h('p', { text: t(phone ? 'tourPermsPhone' : 'tourPermsPc') }), media, ...[rest].flat(3).filter(Boolean)];
+      // 2.4.4: on the phone, one button for all of them (then the step is drawn again, each with what it now is)
+      const all = phone && native.background ? h('button', { class: 'btn primary wide', id: 'tourpermall', type: 'button', onclick: async () => {
+        all.disabled = true; await askAllPerms(); all.replaceWith(h('p', { class: 'okl', text: t('permAllAsked') }));
+        media.querySelectorAll('button[data-perm]').forEach(b => b.click());
+      } }, icon('circleCheck'), t('permAllGo')) : null;
+      return [h('p', { text: t(phone ? 'tourPermsPhone' : 'tourPermsPc') }), all, media, ...[rest].flat(3).filter(Boolean)];
     } },
     // three ways, each under its own heading (2.4.0): someone near (the home network or Bluetooth), someone far (by key,
     // the GLOBAL edition), and this same account on another device of yours
@@ -1046,6 +1052,7 @@ async function renderMessages() {
   clear(el);
   el.append(h('div', { class: 'sys' }, icon('lock'), t(core.iroh ? 'e2eNet' : core.overlay ? 'e2eVpn' : 'e2e')));
   let prev = null;
+  for (const m of list) ui.msgMap.set(m.id, m);                   // an album's parts are all known before its first is drawn
   for (const m of list) { el.append(...msgNodes(m, prev)); prev = m; }
   ui.lastMsg = prev;
   el.scrollTop = el.scrollHeight;
@@ -1055,6 +1062,8 @@ function msgNodes(m, prev) {
   const out = [];
   if (!prev || day(prev.ts) !== day(m.ts)) out.push(h('div', { class: 'daysep', text: day(m.ts) }));
   if (m.kind === 'sys') { out.push(h('div', { class: 'sys', id: 'm-' + m.id }, icon('shield'), sysText(m))); return out; }
+  if (ui.msgMap) ui.msgMap.set(m.id, m);
+  if (m.alb) { const g = albumOf(m); if (g.length > 1 && g[0].id !== m.id) return [h('div', { class: 'msg albpart', id: 'm-' + m.id, hidden: true })]; }
   const mine = m.from === core.myId;
   const first = !prev || prev.from !== m.from || prev.kind === 'sys' || m.ts - prev.ts > 5 * 60000 || day(prev.ts) !== day(m.ts);
   const wrap = h('div', { class: `msg ${mine ? 'out' : 'in'}${first ? ' first' : ''}`, id: 'm-' + m.id, 'data-from': m.from });
@@ -1092,7 +1101,15 @@ function bubble(m, mine) {
   if (m.re) b.append(quoteBox(m.re));
   const emo = m.kind === 'text' && !m.re && !m.fw && onlyEmojis(m.text);   // the list of emojis, or false
   if (emo) { b.classList.add('emoonly'); b.append(bigEmojis(h, emo)); }
-  else if (m.kind === 'text') b.append(h('div', { class: 'text', dir: 'auto', text: m.text }));
+  else if (m.kind === 'text') b.append(h('div', { class: 'text', dir: 'auto' }, ...linkify(m.text)));
+  else if (m.alb && albumOf(m).length > 1) {
+    const g = albumOf(m);
+    b.classList.add('media', 'albumb'); b.append(albumGrid(g));
+    const order = ['failed', 'cancelled', 'pending', 'sending', 'receiving', 'sent', 'unread', 'delivered', 'read'];
+    const least = g.map(x => x.state).sort((a, c) => order.indexOf(a) - order.indexOf(c))[0];
+    b.append(meta({ ...m, state: least }, mine));
+    return b;
+  }
   else if (m.kind === 'image' && (m.state !== 'receiving' && m.state !== 'failed' && m.state !== 'cancelled' || mine)) {
     b.classList.add('media');
     const img = h('img', { class: 'photo', alt: m.file.name, onclick: () => { if (img.src) viewer(m, img.src); } });
@@ -1304,6 +1321,41 @@ function dropMedia() { if (!ui.media) return; for (const b of ui.media.values())
 
 /** The sound of a voice message: one for all the places it is drawn in, so that drawing it again (a reaction, a read mark,
  *  the chat opened again, the chat of a game) neither stops it nor leaves it playing without a button. */
+// ------------------------------------------------------------------ links in messages (2.4.4)
+// A web address in a message is a link; a tap asks first, showing where it really goes (its site apart, in Latin letters
+// when the name was written in others), then it opens outside Sharik: the browser, or the app the phone has for it.
+// Only http and https: nothing that could run something here, or reach a file of this device.
+const LINK_RE = /\b(?:https?:\/\/|www\.)[^\s<>"'«»]+/gi;
+function linkify(text) {
+  const out = []; let last = 0;
+  for (const mm of String(text).matchAll(LINK_RE)) {
+    let raw = mm[0];
+    raw = raw.replace(/[.,;:!?،؛؟)\]}]+$/u, '');                 // the sentence's own marks after it
+    if (!raw) continue;
+    const href = cleanLink(/^www\./i.test(raw) ? 'https://' + raw : raw);
+    if (mm.index > last) out.push(document.createTextNode(text.slice(last, mm.index)));
+    if (href) out.push(h('a', { class: 'mlink', href, dir: 'ltr', text: raw, rel: 'noopener noreferrer', onclick: e => { e.preventDefault(); e.stopPropagation(); openLink(href); } }));
+    else out.push(document.createTextNode(raw));
+    last = mm.index + raw.length;
+  }
+  if (last < text.length) out.push(document.createTextNode(text.slice(last)));
+  return out;
+}
+/** The address as the browser would read it, only when it is http(s) without a name and password in it; else null. */
+function cleanLink(s) {
+  try { const u = new URL(s); return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password && u.hostname ? u.href : null; } catch (e) { return null; }
+}
+async function openLink(href) {
+  const u = new URL(href);
+  const more = h('div', { class: 'linkask' },
+    h('b', { class: 'linkhost', dir: 'ltr', text: u.hostname }),
+    h('code', { class: 'linkurl', dir: 'ltr', text: href.length > 300 ? href.slice(0, 300) + '…' : href }),
+    u.protocol === 'http:' ? h('p', { class: 'muted', dir: 'auto', text: t('linkPlain') }) : null);
+  if (!await ask(t('linkAsk'), { ok: t('linkOpen'), more })) return;
+  const r = native.openLink ? await native.openLink(href).catch(() => false) : (window.open(href, '_blank', 'noopener'), true);
+  if (!r) toast(t('linkFailed'), 5000);
+}
+
 function voiceSound(m) {
   let a = ui.sounds.get(m.id);
   if (!a) { a = new Audio(); ear.hook(a, () => S.blobs.get(m.id)); a.mid = m.id; a.chat = m.chat; a.addEventListener('ended', () => voiceAfter(a)); a.addEventListener('error', () => voiceAfter(a)); ui.sounds.set(m.id, a); }
@@ -1340,25 +1392,62 @@ const mayPlayNext = () => playNext() && !lock.locked && !inCall() && !ui.rec && 
 function quiet(keep) { const a = ui.playing; ui.playing = null; if (a) a.pause(); if (ear.state.handed && ear.state.handed !== keep) ear.takeBack(); gui.hush(); hushMedia(keep); }
 
 /** d: one not sent yet (its sound is in d.url). */
+// 2.4.4: the speed of voice messages (×1, ×1.5, ×2), the same for all of them, kept on this device
+const VRATES = [1, 1.5, 2];
+const vrate = () => { const r = Number(localStorage.getItem('sharik.vrate')); return VRATES.includes(r) ? r : 1; };
 function voicePlayer(m, d) {
-  const bars = 32, wave = h('div', { class: 'wave' });
+  const bars = 32, wave = h('div', { class: 'wave', role: 'slider', 'aria-label': t('vSeek'), tabindex: '0' });
   let seed = 0; for (const c of m.id) seed = (seed * 31 + c.charCodeAt(0)) >>> 0;
   for (let i = 0; i < bars; i++) { seed = (seed * 1103515245 + 12345) >>> 0; const bar = h('i'); bar.style.height = (25 + (seed % 75)) + '%'; wave.append(bar); }
+  const knob = h('b', { class: 'knob' }); wave.append(knob);
   const audio = d ? new Audio() : voiceSound(m); if (d) d.auds.push(audio);
   const len = () => Number.isFinite(audio.duration) && audio.duration || m.file.dur || 0;        // a recording does not say its own length
   const btn = h('button', { class: 'play', title: '▶' });
   const dur = h('span', { class: 'dur' });
+  const sp = h('button', { class: 'vspeed', type: 'button', title: t('vSpeed'), 'aria-label': t('vSpeed') });
+  const rtl = () => getComputedStyle(wave).direction === 'rtl';
   const paint = () => {
-    const p = len() ? audio.currentTime / len() : 0, rest = audio.ended || !audio.currentTime;
-    [...wave.children].forEach((b, i) => b.classList.toggle('on', i / bars < p)); dur.textContent = duration(rest ? m.file.dur || 0 : audio.currentTime);
+    const p = len() ? Math.min(1, audio.currentTime / len()) : 0, rest = audio.ended || !audio.currentTime;
+    [...wave.children].forEach((b, i) => b.tagName === 'I' && b.classList.toggle('on', i / bars < p)); dur.textContent = duration(rest ? m.file.dur || 0 : audio.currentTime);
+    knob.style.insetInlineStart = (p * 100) + '%';
   };
-  const state = () => { btn.replaceChildren(icon(audio.paused || audio.ended ? 'play' : 'pause')); paint(); };
+  const speedText = () => { sp.textContent = '×' + audio.playbackRate; };
+  const state = () => {
+    btn.replaceChildren(icon(audio.paused || audio.ended ? 'play' : 'pause')); paint();
+    const going = !audio.paused || (audio.currentTime > 0 && !audio.ended);
+    sp.hidden = !going; knob.hidden = !going && !audio.currentTime; speedText();
+  };
+  audio.playbackRate = vrate(); audio.defaultPlaybackRate = vrate();
   audio.addEventListener('timeupdate', paint);
-  for (const e of ['play', 'pause', 'ended']) audio.addEventListener(e, state);
+  for (const e of ['play', 'pause', 'ended', 'ratechange']) audio.addEventListener(e, state);
   state();
-  btn.onclick = () => { if (audio.paused) voicePlay(audio, async () => d ? d.url : blobUrl(m.id)); else audio.pause(); };
-  wave.onclick = e => { if (!audio.src) return; const r = wave.getBoundingClientRect(); let x = (e.clientX - r.left) / r.width; if (getLang() === 'ar') x = 1 - x; audio.currentTime = x * len(); };
-  return h('div', { class: 'voice', 'data-v': d ? null : m.id }, btn, wave, dur);
+  const start = () => { audio.playbackRate = vrate(); return voicePlay(audio, async () => d ? d.url : blobUrl(m.id)); };
+  btn.onclick = () => { if (audio.paused) start(); else audio.pause(); };
+  sp.onclick = e => {
+    e.stopPropagation();
+    const r = VRATES[(VRATES.indexOf(audio.playbackRate) + 1) % VRATES.length] || 1;
+    localStorage.setItem('sharik.vrate', String(r)); audio.playbackRate = r; audio.defaultPlaybackRate = r;
+    for (const a of ui.sounds.values()) if (a !== audio) { a.playbackRate = r; a.defaultPlaybackRate = r; }
+  };
+  // a tap on the waves, or a finger drawn along them (2.4.4), moves to that moment; not yet loaded: it starts there
+  const at = x => { const r = wave.getBoundingClientRect(); let f = Math.min(1, Math.max(0, (x - r.left) / r.width)); if (rtl()) f = 1 - f; return f; };
+  const seek = async f => {
+    if (!audio.src) { await start(); if (!audio.src) return; if (!Number.isFinite(audio.duration) && !m.file.dur) await new Promise(r => audio.addEventListener('loadedmetadata', r, { once: true })); }
+    const L = len(); if (L) { audio.currentTime = Math.min(L - 0.05, f * L); paint(); }
+  };
+  let drag = null;
+  wave.addEventListener('pointerdown', e => { if (e.button) return; drag = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false }; });
+  wave.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.on) { if (Math.abs(e.clientX - drag.x) < 6 || Math.abs(e.clientX - drag.x) < Math.abs(e.clientY - drag.y)) return; drag.on = true; wave.setPointerCapture(e.pointerId); wave.classList.add('drag'); }
+    e.preventDefault(); seek(at(e.clientX));
+  });
+  const end = e => { if (!drag || e.pointerId !== drag.id) return; const was = drag; drag = null; wave.classList.remove('drag'); if (was.on) { ui.waveDragAt = Date.now(); paint(); } };
+  // a tap (the message's own rules first: while selecting, or just after a long press, it picks the message instead)
+  wave.addEventListener('click', e => { if (Date.now() - (ui.waveDragAt || 0) < 300) return; seek(at(e.clientX)); });
+  wave.addEventListener('pointerup', end); wave.addEventListener('pointercancel', end);
+  wave.addEventListener('keydown', e => { const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!k || !audio.src) return; e.preventDefault(); const L = len(); audio.currentTime = Math.max(0, Math.min(L, audio.currentTime + k * (rtl() ? -1 : 1) * 2)); });
+  return h('div', { class: 'voice', 'data-v': d ? null : m.id }, btn, wave, sp, dur);
 }
 
 function callLabel(m) {
@@ -1429,6 +1518,7 @@ function onMessage(m, notify) {
       if (near || m.from === core.myId) el.scrollTop = el.scrollHeight;
       if (m.from !== core.myId && document.hasFocus() && !document.hidden) markRead(m.chat);
     }
+    if (m.alb) redrawAlbum(m);
   }
   if (notify && m.from !== core.myId && !core.isQuiet(m.chat) && (ui.chat !== m.chat || !document.hasFocus() || lock.locked)) {
     const who = core.displayName(m.from);
@@ -1684,11 +1774,21 @@ function refusedText(may) {
   return t({ closed: 'groupClosed', removed: 'youRemoved', mode: 'onlyPosters', channel: 'channelOnlyStaff', muted: 'youMuted', pairFirst: 'pairFirst' }[may.why] || 'stFailed');
 }
 
+// several photos and videos chosen together go as one message (2.4.4): an album of up to 30, the others one by one
+const ALBUM_MAX = 30;
+const isPhotoFile = f => /^image\/(jpeg|png|webp|gif)$/.test(f.type);
+const isAlbumItem = f => isPhotoFile(f) || /^video\//.test(f.type) || VIDEO_EXT.test(f.name || '');
 function sendFiles(files) {
   let meta = takeReply(ui.chat);                                  // a reply: on the first of them
-  for (const f of files) {
-    const kind = /^image\/(jpeg|png|webp|gif)$/.test(f.type) ? 'image' : 'file';
-    core.sendFile(ui.chat, f, kind, f.name, {}, meta);
+  const media = files.filter(isAlbumItem), alb = new Map();
+  for (let k = 0; k < media.length; k += ALBUM_MAX) {
+    const part = media.slice(k, k + ALBUM_MAX);
+    if (part.length < 2) continue;
+    const id = [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
+    part.forEach((f, i) => alb.set(f, { id, i, n: part.length }));
+  }
+  for (const f of [...media, ...files.filter(f => !isAlbumItem(f))]) {
+    core.sendFile(ui.chat, f, isPhotoFile(f) ? 'image' : 'file', f.name, {}, { ...meta, ...(alb.has(f) ? { alb: alb.get(f) } : {}) });
     meta = {};
   }
 }
@@ -1804,6 +1904,8 @@ const renderComposerSoon = () => { if (ui.rec) renderComposer(); };
 function msgMenu(e, m) {
   closeMenu();
   m = (ui.msgMap && ui.msgMap.get(m.id)) || m;                  // as it is now (a reaction may have come since it was drawn)
+  const g = albumOf(m);
+  if (g.length > 1) return albumMenu(e, m, g);
   const items = [];
   if (canReply(m)) items.push(['reply', t('reply'), () => startReply(m)]);
   if (m.kind === 'text') items.push(['copy', t('copy'), () => { navigator.clipboard.writeText(m.text).then(() => toast(t('copied'))); }]);
@@ -1850,8 +1952,8 @@ function layer(el, onClose) { el.classList.add('layer'); el.__close = onClose ||
 function closeTopLayer() { const all = document.querySelectorAll('.layer'); const top = all[all.length - 1]; if (!top) return false; closeMenu(); top.__close(); return true; }
 
 /** A yes / no question in the app's own design (never the browser's box). */
-function ask(text, { ok = t('ok'), danger = false, guard = false } = {}) {
-  if (guard) return ask(text, { ok, danger }).then(y => y && guardDel());
+function ask(text, { ok = t('ok'), danger = false, guard = false, more = null } = {}) {
+  if (guard) return ask(text, { ok, danger, more }).then(y => y && guardDel());
   return new Promise(res => {
     closeMenu();
     let lay = null;
@@ -1859,7 +1961,7 @@ function ask(text, { ok = t('ok'), danger = false, guard = false } = {}) {
     const okBtn = h('button', { class: 'btn ' + (danger ? 'dangerfill' : 'primary'), id: 'cfmok', onclick: () => done(true) }, ok);
     lay = layer(h('div', { class: 'overlay askov', onclick: e => { if (e.target === e.currentTarget) done(false); } },
       h('div', { class: 'dialog ask', role: 'alertdialog', 'aria-modal': 'true' },
-        h('div', { class: 'content' }, h('p', { dir: 'auto', text })),
+        h('div', { class: 'content' }, h('p', { dir: 'auto', text }), more),
         h('footer', {}, h('button', { class: 'btn', id: 'cfmno', onclick: () => done(false) }, t('cancel')), okBtn))), () => done(false));
     okBtn.focus();
   });
@@ -1894,8 +1996,8 @@ function canCompose(id) {
   return !!c && !c.needsRepair && core.isDirect(id);
 }
 function canReply(m) { return REPLYABLE.has(m.kind) && m.chat === ui.chat && canCompose(m.chat); }
-function startReply(m) {
-  const re = core.quote(m); if (!re) return;
+function startReply(m, whole = false) {
+  const re = core.quote(m, whole ? albumOf(m).length : 0); if (!re) return;
   exitSelect();
   ui.reply = { chat: m.chat, re };
   renderComposer();
@@ -1909,11 +2011,11 @@ function takeReply(chat) {
   return { re };
 }
 function quoteBox(re) {
-  const k = { image: 'image', voice: 'mic', file: 'file' }[re.kind];
-  const body = re.kind === 'text' ? re.text : re.kind === 'image' ? t('photo') : re.kind === 'voice' ? t('voiceMsg') : (re.text || t('file'));
+  const k = { image: 'image', voice: 'mic', file: 'file', album: 'image' }[re.kind];
+  const body = re.kind === 'text' ? re.text : re.kind === 'image' ? t('photo') : re.kind === 'voice' ? t('voiceMsg') : re.kind === 'album' ? t('albumN', re.n) : (re.text || t('file'));
   const q = h('div', { class: 'quote', onclick: () => jumpTo(re.id) },
     h('div', { class: 'qt' }, h('b', { dir: 'auto', text: whoName(re.from) }), h('span', { dir: 'auto' }, k ? icon(k) : null, String(body).split('\n')[0].slice(0, 160))));
-  if (re.kind === 'image') blobUrl(re.id).then(u => { if (u) q.append(h('img', { class: 'qimg', src: u, alt: '' })); });
+  if (re.kind === 'image' || re.kind === 'album') blobUrl(re.id).then(u => { if (u) q.append(h('img', { class: 'qimg', src: u, alt: '' })); });
   return q;
 }
 /** Changing a text already sent, in the same box it was written in. */
@@ -1943,7 +2045,7 @@ function jumpTo(id) {
 // Phone: a long press selects; swiping right replies, left shares. Computer: the right button opens the menu;
 // Ctrl + click selects. While selecting, a tap picks the message instead of what it would otherwise do.
 function msgGestures(wrap, m) {
-  let press = null, fired = false, sx = 0, sy = 0, dx = 0, mode = null, hint = null, pressAt = 0;
+  let press = null, fired = false, sx = 0, sy = 0, dx = 0, mode = null, hint = null, pressAt = 0, onWave = false;
   const longPress = () => {
     clearTimeout(press); press = null;
     if (fired) return;
@@ -1951,7 +2053,7 @@ function msgGestures(wrap, m) {
     if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
     toggleSel(m);
     closeMenu();
-    if (ui.sel && ui.sel.size === 1 && ui.sel.has(m.id)) msgMenu(null, m);
+    if (ui.sel && ui.sel.has(m.id) && ui.sel.size === albumOf(m).length) msgMenu(null, m);
   };
   wrap.addEventListener('contextmenu', e => {
     e.preventDefault();
@@ -1968,7 +2070,7 @@ function msgGestures(wrap, m) {
   wrap.addEventListener('touchstart', e => {
     clearTimeout(press); press = null;
     if (e.touches.length !== 1) return;
-    sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; mode = null; fired = false;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; mode = null; fired = false; onWave = !!e.target.closest('.voice .wave');
     press = setTimeout(longPress, 500);
   }, { passive: true });
   wrap.addEventListener('touchmove', e => {
@@ -1979,7 +2081,7 @@ function msgGestures(wrap, m) {
     if (!mode) {
       if (Math.abs(x) < 10 && Math.abs(y) < 10) return;
       clearTimeout(press); press = null;
-      mode = !ui.sel && Math.abs(x) > Math.abs(y) * 1.4 ? 'swipe' : 'scroll';
+      mode = !ui.sel && !onWave && Math.abs(x) > Math.abs(y) * 1.4 ? 'swipe' : 'scroll';     // along a voice message's waves: moving in it (2.4.4)
       if (mode === 'swipe') { hint = h('span', { class: 'swipehint' }); wrap.append(hint); }
     }
     if (mode !== 'swipe') return;
@@ -1992,7 +2094,7 @@ function msgGestures(wrap, m) {
   // a finger's, to reply or to share; the browser's own drag of the picture would drop it back into the chat as a new file
   wrap.addEventListener('dragstart', e => e.preventDefault());
   wrap.addEventListener('mousedown', e => {
-    if (e.button !== 0 || ui.sel || !e.target.closest('img, video, canvas, .filecard, .voice, .vnote, .media, .thumb')) return;
+    if (e.button !== 0 || ui.sel || e.target.closest('.voice .wave') || !e.target.closest('img, video, canvas, .filecard, .voice, .vnote, .media, .thumb')) return;
     e.preventDefault();
     sx = e.clientX; sy = e.clientY; dx = 0; mode = null;
     const mv = ev => { if (!(ev.buttons & 1)) { up(); return; } slide(ev.clientX - sx, ev.clientY - sy); };
@@ -2018,9 +2120,10 @@ function msgGestures(wrap, m) {
 function enterSelect(m) { closeMenu(); ui.sel = new Set([m.id]); markSel(); renderHead(); }
 function exitSelect() { if (!ui.sel) return; ui.sel = null; closeMenu(); markSel(); renderHead(); }
 function toggleSel(m) {
-  if (!ui.sel) { enterSelect(m); return; }
+  const g = albumOf(m);                                           // an album: all of it, at once
+  if (!ui.sel) { enterSelect(m); for (const x of g) ui.sel.add(x.id); markSel(); renderHead(); return; }
   closeMenu();
-  if (ui.sel.has(m.id)) ui.sel.delete(m.id); else ui.sel.add(m.id);
+  if (ui.sel.has(m.id)) g.forEach(x => ui.sel.delete(x.id)); else g.forEach(x => ui.sel.add(x.id));
   if (!ui.sel.size) { exitSelect(); return; }
   markSel(); renderHead();
 }
@@ -2155,17 +2258,63 @@ async function saveCopy(m) {
 // ------------------------------------------------------------------ the photo viewer
 // Full screen, the whole photo in sight; ✕ closes, ⋮ offers reply, forward, share, save and delete. Double tap / double
 // click, pinch or the wheel zoom around the pointer; when zoomed, the photo is dragged (finger or mouse) to look around.
-function viewer(m, src) {
+// ------------------------------------------------------------------ albums (2.4.4)
+/** The album a message is part of, as far as this chat shows it: in its order (just itself when it is no album). */
+function albumOf(m) {
+  if (!m || !m.alb || !ui.msgMap) return m ? [m] : [];
+  const g = [...ui.msgMap.values()].filter(x => x.alb && x.alb.id === m.alb.id && x.from === m.from && x.chat === m.chat);
+  return g.length ? g.sort((a, c) => a.alb.i - c.alb.i || a.ts - c.ts) : [m];
+}
+function redrawAlbum(m) {
+  const g = albumOf(m), lead = g[0]; if (!lead) return;
+  for (const x of g) { const el = document.getElementById('m-' + x.id); if (el) el.replaceWith(...msgNodes(x, x === lead ? x : lead).filter(n => !n.classList.contains('daysep'))); }
+}
+/** Up to four tiles, the fourth telling how many more; a tap opens that one, to go through all of them. */
+function albumGrid(g) {
+  const n = g.length, grid = h('div', { class: 'album a' + Math.min(n, 4) });
+  g.slice(0, 4).forEach((x, k) => {
+    const tile = h('button', { class: 'atile', type: 'button', 'data-mid': x.id, 'aria-label': x.file ? x.file.name : t('photo'), onclick: () => openAlbumItem(g, k) });
+    if (x.kind === 'image') { const img = h('img', { alt: '', draggable: 'false' }); blobUrl(x.id).then(u => { if (u) img.src = u; }); tile.append(img); }
+    else { tile.classList.add('vid'); tile.append(icon('play'), h('span', { class: 'an', dir: 'auto', text: x.file ? x.file.name : '' })); }
+    if (x.state === 'sending' || x.state === 'receiving') tile.append(h('div', { class: 'prog' }, h('i')));
+    if (x.state === 'failed' || x.state === 'cancelled') tile.append(h('span', { class: 'afail' }, icon('error')));
+    if (k === 3 && n > 4) tile.append(h('span', { class: 'amore', text: '+' + (n - 4) }));
+    grid.append(tile);
+  });
+  return grid;
+}
+async function openAlbumItem(g, k) {
+  const x = g[k]; if (!x) return;
+  if (x.kind === 'image') { const u = await blobUrl(x.id); if (u) viewer(x, u, g); else toast(t('fileGone')); return; }
+  viewer(x, null, g);
+}
+/** The menu of an album: reply to all of it, forward or share all of it, delete all of it. */
+function albumMenu(e, m, g) {
+  const items = [];
+  if (canReply(m)) items.push(['reply', t('replyAlbum'), () => startReply(m, true)]);
+  if (g.every(shareable)) items.push(['forward', t('forward'), () => forwardDialog(g)], ['share', t('shareMsg'), () => shareSheet(g)]);
+  items.push(['image', t('albumOpen'), () => openAlbumItem(g, 0)]);
+  if (!ui.sel) items.push(['selectAll', t('select'), () => { enterSelect(m); g.forEach(x => ui.sel.add(x.id)); markSel(); renderHead(); }]);
+  items.push(['trash', t('delete'), async () => { if (await ask(t('confirmDeleteN', g.length), { ok: t('delete'), danger: true, guard: true })) { exitSelect(); for (const x of g) await core.deleteForMe(x.id); } }, 'danger']);
+  if (ui.sel) for (const it of items) if (it[3] !== 'danger') { const fn = it[2]; it[2] = () => { exitSelect(); fn(); }; }
+  popMenu(e ? e.clientX : 0, e ? e.clientY : 0, items, null);
+  if (!e) { besideMsg($('#menu'), m); untilLifted($('#menu')); }
+}
+
+function viewer(m, src, album = null) {
   closeMenu();
+  const at = album ? album.findIndex(x => x.id === m.id) : -1;
+  const go = d => { const k = at + d; if (!album || k < 0 || k >= album.length) return; if (lay) lay.remove(); openAlbumItem(album, k); };
   let z = 1, lay = null, lastTap = 0, pinch = null, drag = null;
-  const img = h('img', { src, alt: m.file ? m.file.name : '', draggable: 'false' });
-  const stage = h('div', { class: 'vstage' }, img);
+  const img = h('img', { src: src || BLANK, alt: m.file ? m.file.name : '', draggable: 'false' });
+  // a video of an album: its own player, in the middle
+  const stage = h('div', { class: 'vstage' + (src ? '' : ' vmedia') }, src ? img : (mediaKind(m) ? mediaBox(m, m.from === core.myId) : fileCard(m, m.from === core.myId)));
   const close = () => { if (lay) lay.remove(); };
   const more = h('button', { class: 'iconbtn', id: 'vmore', title: t('more'), 'aria-label': t('more'), onclick: e => {
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();
     popMenu(r.left, r.bottom + 4, [
-      canReply(m) ? ['reply', t('reply'), () => { close(); startReply(m); }] : null,
+      canReply(m) ? ['reply', t(album ? 'replyThis' : 'reply'), () => { close(); startReply(m); }] : null,
       ['forward', t('forward'), () => { close(); forwardDialog([m]); }],
       native.platform === 'phone' && native.share && native.share.outSend ? ['share', t('shareOutApp'), () => shareOut([m])] : null,
       native.platform !== 'phone' && native.share && native.share.image ? ['copy', t('copyImage'), () => copyImage(m)] : null,
@@ -2176,9 +2325,14 @@ function viewer(m, src) {
   lay = layer(h('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true', 'data-mid': m.id },
     h('header', {},
       h('button', { class: 'iconbtn', id: 'vclose', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close')),
-      h('div', { class: 'vwho' }, h('b', { dir: 'auto', text: whoName(m.from) }), h('small', { text: day(m.ts) + ' · ' + time(m.ts) })),
+      h('div', { class: 'vwho' }, h('b', { dir: 'auto', text: whoName(m.from) }), h('small', { text: day(m.ts) + ' · ' + time(m.ts) + (album ? ' · ' + (at + 1) + '/' + album.length : '') })),
+      album && canReply(m) ? h('button', { class: 'iconbtn', id: 'vreply', title: t('replyThis'), 'aria-label': t('replyThis'), onclick: () => { close(); startReply(m); } }, icon('reply')) : null,
       more),
-    stage), close);
+    stage,
+    album && at > 0 ? h('button', { class: 'vnav vprev', id: 'vprev', type: 'button', 'aria-label': t('prevItem'), onclick: e => { e.stopPropagation(); go(-1); } }, icon('chevron')) : null,
+    album && at < album.length - 1 ? h('button', { class: 'vnav vnext', id: 'vnext', type: 'button', 'aria-label': t('nextItem'), onclick: e => { e.stopPropagation(); go(1); } }, icon('chevron')) : null), close);
+  if (album) lay.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d && z === 1) { e.preventDefault(); go(document.documentElement.dir === 'rtl' ? -d : d); } });
+  if (!src) return;                                               // a video: nothing to zoom
   const zoom = (nz, cx, cy) => {
     const r = stage.getBoundingClientRect();
     cx = cx === undefined ? r.width / 2 : cx - r.left; cy = cy === undefined ? r.height / 2 : cy - r.top;
@@ -2196,7 +2350,7 @@ function viewer(m, src) {
   const dist = t2 => Math.hypot(t2[0].clientX - t2[1].clientX, t2[0].clientY - t2[1].clientY);
   stage.addEventListener('touchstart', e => {
     if (e.touches.length === 2) pinch = { d: dist(e.touches), z };
-    else if (e.touches.length === 1) drag = { x: e.touches[0].clientX, y: e.touches[0].clientY, moved: false };
+    else if (e.touches.length === 1) drag = { x: e.touches[0].clientX, y: e.touches[0].clientY, x0: e.touches[0].clientX, y0: e.touches[0].clientY, moved: false };
   }, { passive: true });
   stage.addEventListener('touchmove', e => {
     if (pinch && e.touches.length === 2) {
@@ -2211,6 +2365,11 @@ function viewer(m, src) {
   stage.addEventListener('touchend', e => {
     if (e.touches.length) return;
     if (pinch) { pinch = null; drag = null; return; }
+    // an album, not zoomed: a swipe goes to the next one or back (the way of the reading direction)
+    if (album && drag && drag.moved && z === 1 && e.changedTouches.length === 1) {
+      const dx = e.changedTouches[0].clientX - drag.x0, dy = e.changedTouches[0].clientY - drag.y0;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { const rtl = document.documentElement.dir === 'rtl'; go((dx < 0) !== rtl ? 1 : -1); drag = null; return; }
+    }
     if (drag && !drag.moved && e.changedTouches.length === 1) {
       const now = Date.now();
       if (now - lastTap < 320) { lastTap = now; e.preventDefault(); zoom(z > 1 ? 1 : 2.5, e.changedTouches[0].clientX, e.changedTouches[0].clientY); lastTap = now + 400; }
@@ -3265,7 +3424,48 @@ async function renderPermBar() {
     h('div', { class: 'permhead' }, icon('warn'), h('b', { text: t('permTitle') }),
       h('button', { class: 'iconbtn', title: t('later'), 'aria-label': t('later'), onclick: () => { localStorage.setItem('sharik.permLater', String(Date.now() + 86400000)); clear(el); } }, icon('close'))),
     h('div', { class: 'permchips' }, missing.map(([k, ic, label]) => h('button', { class: 'chip', 'data-perm': k, type: 'button',
-      onclick: async () => { await native.background.ask(k); renderPermBar(); } }, icon(ic), t(label))))));
+      onclick: async () => { await native.background.ask(k); renderPermBar(); } }, icon(ic), t(label)))),
+    h('button', { class: 'btn primary wide', id: 'permallopen', type: 'button', onclick: () => permsDialog() }, icon('shield'), t('permSeeAll'))));
+}
+
+// 2.4.4: every permission the phone's Sharik uses, on one screen: what each is for, whether it is given, and one button
+// that asks for all of them. Android asks those of its own window together, at once; the others each have a page of
+// Android's settings, which open one after the other (a switch to turn on there, then Back).
+const PERMS_ALL = [
+  ['mic', 'mic', 'permMic', 'permMicWhy', 'runtime'], ['cam', 'video', 'permCam', 'permCamWhy', 'runtime'],
+  ['notifications', 'bell', 'permNotif', 'permNotifWhy', 'runtime'], ['nearby', 'smartphone', 'permNearby', 'permNearbyWhy', 'runtime'],
+  ['overlay', 'window', 'permOverlay', 'permOverlayWhy'], ['battery', 'bolt', 'permBattery', 'permBatteryWhy'], ['fullScreen', 'phone', 'permFull', 'permFullWhy'],
+];
+/** Asks for every permission still missing: Android's window first (all of its kind at once), then its pages one by one. */
+async function askAllPerms(after = async () => {}, still = () => true) {
+  const missing = async () => { let st; try { st = await native.background.status(); } catch (e) { st = {}; } return PERMS_ALL.filter(([k]) => st[k] === false); };
+  let left = await missing();
+  if (left.some(x => x[4] === 'runtime')) { await native.background.ask('runtime').catch(() => {}); await after(); left = await missing(); }
+  for (const [k] of left) { if (!still()) break; await native.background.ask(k).catch(() => {}); await after(); }
+}
+async function permsDialog() {
+  if (native.platform !== 'phone' || !native.background) return;
+  const list = h('div', { class: 'permall', id: 'permall' }), go = h('button', { class: 'btn primary wide', id: 'permallgo', type: 'button' }, icon('circleCheck'), t('permAllGo'));
+  const note = h('p', { class: 'muted', id: 'permallnote' });
+  let busy = false;
+  const draw = async () => {
+    let st; try { st = await native.background.status(); } catch (e) { st = {}; }
+    const items = PERMS_ALL.filter(([k]) => typeof st[k] === 'boolean');
+    list.replaceChildren(...items.map(([k, ic, title, why]) => h('div', { class: 'perm' + (st[k] ? ' given' : ''), 'data-perm': k },
+      h('span', { class: 'pi' }, icon(ic)), h('div', { class: 'pt' }, h('b', { text: t(title) }), h('span', { text: t(why) })),
+      h('span', { class: st[k] ? 'okl' : 'nol', text: t(st[k] ? 'bgAllowed' : 'permMissing') }))));
+    const left = items.filter(([k]) => !st[k]);
+    go.disabled = busy || !left.length; go.hidden = !left.length;
+    note.textContent = left.length ? t('permAllNote') : t('permAllDone');
+    if (!left.length) renderPermBar();
+    return { st, left };
+  };
+  go.onclick = async () => {
+    if (busy) return; busy = true; go.disabled = true;
+    try { await askAllPerms(draw, () => !!document.getElementById('permall')); } finally { busy = false; await draw(); }
+  };
+  dialog('perms', t('permAllT'), [h('p', { text: t('permAllIntro') }), list, note, go]);
+  await draw();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) renderPermBar(); });
 

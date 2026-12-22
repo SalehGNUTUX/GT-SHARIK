@@ -430,6 +430,12 @@ function setupIpc() {
     shell.openExternal(RELEASES); return 'opened';
   });
   handle('share:text', t => { clipboard.writeText(String(t)); return 'copied'; });
+  // a link of a message (2.4.4): the page asked the person first; here only http(s), no name and password in it
+  handle('open:link', async url => {
+    let u; try { u = new URL(String(url)); } catch (e) { return false; }
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || !u.hostname) return false;
+    return shell.openExternal(u.href).then(() => true, () => false);
+  });
   // "paste" in the add-by-key field: only a device key found on the clipboard goes to the page, never the rest
   handle('clip:key', () => { const m = clipboard.readText().slice(0, 4000).toLowerCase().replace(/\s+/g, '').match(/[0-9a-f]{64}/); return m ? m[0] : ''; });
   // a photo from the chat to the clipboard, to paste in another program (decoded by Electron: a bad image is just refused)

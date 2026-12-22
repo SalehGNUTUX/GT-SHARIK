@@ -33,6 +33,7 @@ class EarPlayer(private val ctx: Context, private val route: () -> CallRoute, pr
     private var file: File? = null
     private var lock: PowerManager.WakeLock? = null
     private var routed = false
+    private var speed = 1f                                     // the voice message's speed (2.4.4): ×1, ×1.5 or ×2
     private val tick = object : Runnable { override fun run() { val p = player ?: return; if (p.isPlaying) say(ev("earpos").put("t", p.currentPosition / 1000.0)); main.postDelayed(this, 500) } }
     private val giveUp = Runnable { say(ev("earstop")); stop() }
 
@@ -78,7 +79,7 @@ class EarPlayer(private val ctx: Context, private val route: () -> CallRoute, pr
         near = n
         say(ev("ear").put("near", n))
         val p = player ?: return
-        if (n) { main.removeCallbacks(giveUp); toEar(); runCatching { p.start() }; main.removeCallbacks(tick); main.post(tick) }
+        if (n) { main.removeCallbacks(giveUp); toEar(); go(p); main.removeCallbacks(tick); main.post(tick) }
         else if (p.isPlaying) {
             // away from the ear: paused where it was; back within two minutes and it goes on
             runCatching { p.pause() }
@@ -96,8 +97,15 @@ class EarPlayer(private val ctx: Context, private val route: () -> CallRoute, pr
      * Go on at the ear from `at` seconds: a sound file this app received (a content address), or the bytes of a voice
      * message (written to the app's own cache for the time it plays). Returns false when it cannot.
      */
-    fun play(uri: Uri?, bytes: ByteArray?, at: Double): Boolean {
+    /** Starts it at its speed (setting a speed other than 0 also starts a prepared player). */
+    private fun go(p: MediaPlayer) {
+        runCatching { p.start() }
+        if (speed != 1f) runCatching { p.playbackParams = p.playbackParams.setSpeed(speed) }
+    }
+
+    fun play(uri: Uri?, bytes: ByteArray?, at: Double, rate: Double = 1.0): Boolean {
         stopPlayer()
+        speed = rate.toFloat().coerceIn(0.5f, 2f)
         val mp = MediaPlayer()
         return try {
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
@@ -113,7 +121,7 @@ class EarPlayer(private val ctx: Context, private val route: () -> CallRoute, pr
             player = mp
             if (!watching) watch(true)                     // after the sound before it, the sensor is asked again
             toEar()
-            if (near) { mp.start(); main.post(tick) } else say(ev("earpaused").put("t", at))
+            if (near) { go(mp); main.post(tick) } else say(ev("earpaused").put("t", at))
             true
         } catch (e: Exception) { runCatching { mp.release() }; file?.delete(); file = null; false }
     }

@@ -170,6 +170,31 @@ input, textarea { font: inherit; color: inherit; }
 .voice .wave { flex: 1; height: 28px; display: flex; align-items: center; gap: 2px; cursor: pointer; }
 .voice .wave i { flex: 1; background: currentColor; opacity: .35; border-radius: 2px; min-height: 3px; }
 .voice .wave i.on { opacity: 1; }
+/* links in messages (2.4.4) */
+.text a.mlink { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.in .text a.mlink { color: var(--accent); }
+.album { display: grid; gap: 3px; width: min(300px, 64vw); border-radius: 12px; overflow: hidden; }
+.album.a2 { grid-template-columns: 1fr 1fr; } .album.a3 { grid-template-columns: 1fr 1fr; } .album.a3 .atile:first-child { grid-column: span 2; } .album.a4 { grid-template-columns: 1fr 1fr; }
+.album .atile { position: relative; aspect-ratio: 1; padding: 0; border: 0; background: rgba(0,0,0,.35); overflow: hidden; display: grid; place-items: center; color: #fff; cursor: pointer; }
+.album.a3 .atile:first-child { aspect-ratio: 2 / 1; }
+.album .atile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.album .atile.vid { gap: .3rem; align-content: center; } .album .atile .an { font-size: .7rem; max-width: 90%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.album .atile .amore { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.55); font-size: 1.6rem; font-weight: 700; }
+.album .atile .prog { position: absolute; inset-inline: 6px; bottom: 6px; } .album .atile .afail { position: absolute; top: 6px; inset-inline-end: 6px; color: var(--danger); }
+.viewer .vnav { position: absolute; top: 50%; width: 44px; height: 44px; margin-top: -22px; border-radius: 50%; background: rgba(0,0,0,.5); color: #fff; display: grid; place-items: center; z-index: 2; }
+.viewer .vprev { inset-inline-start: 10px; } .viewer .vnext { inset-inline-end: 10px; }
+/* the chevron points to the start: back is it as it is, next turned (the other way round in Arabic) */
+.viewer .vnext .ic, [dir=rtl] .viewer .vprev .ic { transform: scaleX(-1); } [dir=rtl] .viewer .vnext .ic { transform: none; }
+.viewer .vstage.vmedia { display: grid; place-items: center; padding: 1rem; } .viewer .vstage.vmedia .mbox { width: min(720px, 100%); }
+.permall { display: flex; flex-direction: column; gap: .45rem; margin: .6rem 0; } .permall .perm.given { opacity: .7; }
+.linkask { display: flex; flex-direction: column; gap: .35rem; margin-top: .5rem; text-align: start; }
+.linkask .linkhost { font-size: 1.05rem; } .linkask .linkurl { font-size: .8rem; opacity: .85; overflow-wrap: anywhere; white-space: pre-wrap; background: rgba(127,127,127,.15); padding: .35rem .5rem; border-radius: 8px; }
+.voice .wave { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.voice .wave .knob { position: absolute; top: 50%; width: 12px; height: 12px; margin-inline-start: -6px; margin-top: -6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px rgba(255,255,255,.85); pointer-events: none; }
+.voice .wave.drag .knob { transform: scale(1.35); }
+.out .voice .wave .knob { background: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.voice .vspeed { flex: none; min-width: 2.6em; height: 24px; padding: 0 .45rem; border-radius: 12px; font-size: .75rem; font-weight: 700; background: rgba(255,255,255,.18); color: inherit; }
+.in .voice .vspeed { background: var(--accent); color: var(--on-accent); }
 .voice .dur { font-size: .75rem; opacity: .85; min-width: 2.6em; }
 .callrow { display: flex; align-items: center; gap: .6rem; padding: .2rem .1rem; min-width: 190px; }
 .callrow .ci { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.18); }
@@ -1309,6 +1334,8 @@ html[dir=rtl] .composer textarea:placeholder-shown { direction: rtl; }
 .gcask > span { flex: 1; min-width: 0; }
 .pick.off { opacity: .5; }
 .head:has(.gcbar) { flex-wrap: wrap; }
+/* a phone held upright (2.4.4): the header is a column; wrapping it put the bar in a second column, off the screen */
+@media (max-width: 760px) { .head:has(.gcbar) { flex-wrap: nowrap; } .head .gcbar { flex-basis: auto; margin-top: .15rem; } }
 .applist { display: flex; flex-direction: column; gap: .4rem; margin: .6rem 0; } .applist .btn { justify-content: flex-start; }
 .gcask .btn:not(.primary) { background: rgba(255,255,255,.14); color: #fff; border-color: rgba(255,255,255,.3); }
 .gwatch { display: flex; align-items: center; justify-content: center; gap: .6rem; flex-wrap: wrap; margin: .3rem 0; } .gwatch .gnote { margin: 0; }

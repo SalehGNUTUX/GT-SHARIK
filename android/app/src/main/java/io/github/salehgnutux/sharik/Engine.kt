@@ -154,6 +154,7 @@ object Engine {
         o.optInt("n") > 0 && System.currentTimeMillis() - o.optLong("last") < 24 * 3600_000L
     }.getOrDefault(false)
     fun freezes(): JSONObject? = prefs().getString("freeze", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+    private fun has(p: String) = app.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED
     fun diag(): JSONObject? = prefs().getString("diag", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     lateinit var ringer: Ringer; private set
     /** a call is ringing or in progress: only then may the app show over the lock screen */
@@ -436,10 +437,10 @@ object Engine {
                 // a sound at the ear (2.4.1): the sensor while one plays; the sound handed over; taken back
                 "earWatch" -> main.post { answer(id, !Stay.inCall && ear().watch(a.optBoolean(0))) }
                 "earPlay" -> fileIo.execute {
-                    val src = a.optString(0); val at = a.optDouble(1, 0.0).coerceAtLeast(0.0)
+                    val src = a.optString(0); val at = a.optDouble(1, 0.0).coerceAtLeast(0.0); val rate = a.optDouble(2, 1.0).let { if (it.isFinite()) it.coerceIn(0.5, 2.0) else 1.0 }
                     val uri = if (src.startsWith("/__media/")) downloads.uriOf(src) else null
                     val bytes = if (uri == null && src.startsWith("b64:") && src.length < 48_000_000) runCatching { android.util.Base64.decode(src.substring(4), android.util.Base64.DEFAULT) }.getOrNull() else null
-                    main.post { answer(id, !Stay.inCall && (uri != null || bytes != null) && ear().play(uri, bytes, at)) }
+                    main.post { answer(id, !Stay.inCall && (uri != null || bytes != null) && ear().play(uri, bytes, at, rate)) }
                 }
                 "earStop" -> main.post { answer(id, earPlayer?.stop() ?: -1.0) }
                 "attention" -> if (!foreground) Notifier.show(app, a.optString(0), a.optString(1))
@@ -500,8 +501,18 @@ object Engine {
                 }
                 "bgSet" -> { if (a.optString(0) == "awake") setAwake(a.optBoolean(1)); answer(id, null) }
                 "bgStatus" -> answer(id, JSONObject().put("awake", awakeWanted()).put("battery", Background.battery(app)).put("fullScreen", Notifier.canFullScreen(app)).put("notifications", Notifier.enabled(app))
-                    .put("overlay", Settings.canDrawOverlays(app)).put("diag", diag() ?: JSONObject.NULL).put("freeze", freezes() ?: JSONObject.NULL).put("maker", Build.MANUFACTURER.lowercase()).put("stay", Stay.status(app)))
+                    .put("overlay", Settings.canDrawOverlays(app)).put("diag", diag() ?: JSONObject.NULL).put("freeze", freezes() ?: JSONObject.NULL).put("maker", Build.MANUFACTURER.lowercase()).put("stay", Stay.status(app))
+                    .put("mic", has(android.Manifest.permission.RECORD_AUDIO)).put("cam", has(android.Manifest.permission.CAMERA))
+                    .put("nearby", Build.VERSION.SDK_INT < 31 || has(android.Manifest.permission.BLUETOOTH_CONNECT)))
                 "bgAsk" -> { val act = activity ?: return answer(id, null); act.askBackground(a.optString(0)) { answer(id, null) } }
+                // a link of a message (2.4.4): the page asked the person first; only http(s), no name and password in it,
+                // and only to an app that says it opens web addresses (a browser, or the app of that site)
+                "openLink" -> {
+                    val u = runCatching { Uri.parse(a.optString(0)) }.getOrNull()
+                    val ok = u != null && (u.scheme == "https" || u.scheme == "http") && !u.host.isNullOrEmpty() && u.userInfo == null &&
+                        runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
+                    answer(id, ok)
+                }
                 "shareInstaller" -> {
                     val text = a.optString(0)
                     io.execute { call(id) { val u = Share.prepareApk(app); main.post { activity?.share(Share.apkIntent(u, text)) }; "shared" } }

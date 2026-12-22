@@ -103,7 +103,7 @@
     // a sound at the ear (2.4.1): the sensor while one plays on the speaker; handed over at the ear; taken back
     ear: {
       watch: function (on) { return call('earWatch', !!on); },
-      play: function (src, at) { return call('earPlay', String(src), +at || 0); },
+      play: function (src, at, rate) { return call('earPlay', String(src), +at || 0, +rate || 1); },
       stop: function () { return call('earStop'); },
       on: function (fn) { L.ear.push(fn); }
     },
@@ -158,6 +158,8 @@
       ask: function (k) { return call('bgAsk', k); },
       set: function (k, v) { return call('bgSet', k, !!v); },
     },
+    // a link of a message, after the person said yes: only http(s), to the phone's browser or the app for it (2.4.4)
+    openLink: function (url) { return call('openLink', String(url).slice(0, 4000)); },
     share: {
       installer: function (text) { return call('shareInstaller', text); },
       text: function (text) { return call('shareText', text); },

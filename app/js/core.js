@@ -23,11 +23,20 @@ const SLOW_MS = 5 * 60000;
 const GROUP_MAX = 64, CHANNEL_MAX = 256;    // members of a group; followers of a channel (each post is sent to each one)
 const INVITES_MAX = 50;                 // a member on "slow" posts once every 5 minutes
 const ID_RE = /^[0-9a-f]{32}$/, MID_RE = /^[0-9a-f]{24}$/, GID_RE = /^g:[0-9a-f]{24}$/;
-const RE_KINDS = ['text', 'image', 'voice', 'file', 'call', 'game'];
+const RE_KINDS = ['text', 'image', 'voice', 'file', 'call', 'game', 'album'];
+/** Several photos and videos sent as one message (2.4.4): each stays a message of its own (so an older version shows them
+ *  one by one), with the album's id, its place in it and how many there are. */
+export function cleanAlb(a) {
+  if (!a || typeof a !== 'object' || !/^[0-9a-f]{12}$/.test(a.id || '')) return undefined;
+  const n = Number(a.n), i = Number(a.i);
+  return Number.isInteger(n) && Number.isInteger(i) && n >= 2 && n <= 30 && i >= 0 && i < n ? { id: a.id, i, n } : undefined;
+}
 /** "In reply to": a short copy of the quoted message, checked field by field (it comes from the other device). */
 function cleanRe(re) {
   if (!re || typeof re !== 'object' || !MID_RE.test(re.id || '') || !(ID_RE.test(re.from || ''))) return undefined;
-  return { id: re.id, from: re.from, kind: RE_KINDS.includes(re.kind) ? re.kind : 'text', text: typeof re.text === 'string' ? re.text.slice(0, 200) : '' };
+  const kind = RE_KINDS.includes(re.kind) ? re.kind : 'text', alb = kind === 'album' ? cleanAlb({ id: re.alb, i: 0, n: re.n }) : null;
+  if (kind === 'album' && !alb) return undefined;
+  return { id: re.id, from: re.from, kind, text: typeof re.text === 'string' ? re.text.slice(0, 200) : '', ...(alb ? { alb: alb.id, n: alb.n } : {}) };
 }
 
 // reactions: an emoji per person on a message. One not yet confirmed by everyone is sent again when they are back
@@ -1342,10 +1351,11 @@ export class Core {
     return this._newOutgoing(chat, { kind: 'text', text, ...this._meta(meta) });
   }
 
-  _meta(meta) { const o = {}; const re = cleanRe(meta && meta.re); if (re) o.re = re; if (meta && meta.fw) o.fw = true; return o; }
+  _meta(meta) { const o = {}; const re = cleanRe(meta && meta.re); if (re) o.re = re; if (meta && meta.fw) o.fw = true; const alb = cleanAlb(meta && meta.alb); if (alb) o.alb = alb; return o; }
 
   /** The short copy of a message that a reply carries. */
-  quote(m) {
+  quote(m, album = 0) {
+    if (album > 1 && m.alb) return cleanRe({ id: m.id, from: m.from, kind: 'album', text: '', alb: m.alb.id, n: album });   // the whole album
     const text = m.kind === 'text' ? m.text : m.file ? m.file.name : '';
     return cleanRe({ id: m.id, from: m.from, kind: m.kind, text: String(text || '').slice(0, 200) });
   }
@@ -1469,6 +1479,7 @@ export class Core {
     const head = { t: 'msg', id: m.id, ts: m.ts, kind: m.kind, g };
     if (m.re) head.re = m.re;
     if (m.fw) head.fw = true;
+    if (m.alb) head.alb = m.alb;
     if (m.kind === 'text') {
       head.text = m.text;
       await this._send(conn, head);
@@ -1970,6 +1981,7 @@ export class Core {
     if (!m || m.from !== this.myId || !GID_RE.test(m.chat) || m.state === 'cancelled' || !(m.todo || []).length) return;
     const o = { t: 'msg', id: m.id, ts: m.ts, kind: m.kind, g: m.chat };
     if (m.re) o.re = m.re;
+    if (m.alb) o.alb = m.alb;
     if (m.fw) o.fw = true;
     if (m.kind === 'text') o.text = m.text;
     else if ((m.kind === 'voice' || m.kind === 'image') && m.file && m.file.inApp && m.file.size <= CARRY_FILE) {

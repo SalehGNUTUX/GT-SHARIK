@@ -256,6 +256,16 @@ class MainActivity : ComponentActivity() {
         val pkg = Uri.parse("package:$packageName")
         val after: () -> Unit = { KeepAliveService.start(this); done() }
         when (what) {
+            // 2.4.4: every permission Android asks in its own window, together in one (microphone, camera, notifications,
+            // nearby devices); those it has already, or refused for good, are not asked again here
+            "runtime" -> {
+                val want = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                if (Build.VERSION.SDK_INT >= 33) want += Manifest.permission.POST_NOTIFICATIONS
+                if (Build.VERSION.SDK_INT >= 31) { want += Manifest.permission.BLUETOOTH_CONNECT; want += Manifest.permission.BLUETOOTH_ADVERTISE }
+                val missing = want.filter { !granted(it) }
+                if (Manifest.permission.POST_NOTIFICATIONS in missing) getSharedPreferences("perm", MODE_PRIVATE).edit().putBoolean("notifAsked", true).apply()
+                return if (missing.isEmpty()) done() else askRuntime(missing.toTypedArray(), done)
+            }
             "bluetooth" -> {
                 if (Build.VERSION.SDK_INT >= 31 && !granted(Manifest.permission.BLUETOOTH_CONNECT)) return askRuntime(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), done)
                 @Suppress("MissingPermission")

@@ -30,7 +30,7 @@ export const STR = {
     cancel: 'إلغاء', sendVoice: 'إرسال',
     // message states
     stPending: 'بانتظار الاتصال', stSent: 'أُرسلت', stDelivered: 'وصلت', stRead: 'قُرئت', stFailed: 'فشل الإرسال',
-    permTitle: 'ليصلك كل شيء، ينقص «شارك»:', permNotif: 'الإشعارات', permOverlay: 'النوافذ فوق التطبيقات', permBattery: 'العمل بلا قيود', permFull: 'المكالمة على قفل الشاشة', later: 'لاحقاً',
+    permTitle: 'ليصلك كل شيء، ينقص «شارك»:', permSeeAll: 'اعرضها كلها واسمح بها', permAllT: 'أذونات «شارك»', permAllIntro: 'هذه كل الأذونات التي يستعملها «شارك» على هاتفك، ولماذا. لا يُرسل شيء منها إلى أي خادم.', permAllGo: 'اسمح بها كلها', albumN: n => n + ' صور ومقاطع', replyAlbum: 'رد على الكل', replyThis: 'رد على هذه', albumOpen: 'تصفّحها', prevItem: 'السابق', nextItem: 'التالي', confirmDeleteN: n => `حذف هذه العناصر (${n}) من جهازك؟`, permAllAsked: 'طُلبت كل الأذونات.', permAllNote: 'يسألك أندرويد أولاً في نافذة واحدة عن الميكروفون والكاميرا والإشعارات والأجهزة القريبة. ثم تُفتح صفحات الإعدادات الأخرى واحدة بعد الأخرى: فعّل المفتاح في كل صفحة ثم ارجع.', permAllDone: 'أُعطي «شارك» كل ما يحتاجه.', permMissing: 'غير مسموح', permMic: 'الميكروفون', permMicWhy: 'للمكالمات والرسائل الصوتية.', permCam: 'الكاميرا', permCamWhy: 'لمكالمات الفيديو والصور ومسح رمز الربط.', permNotifWhy: 'لتعرف بوصول رسالة أو مكالمة والتطبيق مغلق.', permNearby: 'الأجهزة القريبة', permNearbyWhy: 'للتواصل عبر البلوتوث حين لا توجد شبكة.', permOverlayWhy: 'لتظهر المكالمة ودعوة اللعب فوق التطبيقات الأخرى.', permBatteryWhy: 'كي لا يوقف أندرويد «شارك» فتفوتك الرسائل والمكالمات.', permFullWhy: 'لترى المكالمة الواردة والهاتف مقفل.', permNotif: 'الإشعارات', permOverlay: 'النوافذ فوق التطبيقات', permBattery: 'العمل بلا قيود', permFull: 'المكالمة على قفل الشاشة', later: 'لاحقاً',
     btPairTitle: 'لستما على شبكة واحدة؟ اقترنا بالبلوتوث', btPairHint: 'على الهاتف الآخر: «اجعل هاتفي مرئياً»، وعلى هذا: «ابحث عن هاتف»، ثم أكّدا رقم الاقتران على الهاتفين.',
     btVisible: 'اجعل هاتفي مرئياً', btFind: 'ابحث عن هاتف', btFinding: 'اختر الهاتف من القائمة، ثم أكّد الرقم على الهاتفين…', btPaired: n => `تم الاقتران بـ«${n}». سيظهر في القائمة أعلاه بعد لحظات إن كان «شارك» يعمل عليه.`,
     btVisibleOn: 'هاتفك مرئي دقيقتين: ابحث عنه الآن من الهاتف الآخر.', btCancelled: 'أُلغي الاقتران.', btDenied: 'يحتاج إذن البلوتوث.', btOff: 'شغّل البلوتوث أولاً.', btFailed: 'لم يتم الاقتران، حاول مرة أخرى وأبقِ الهاتفين متقاربين.',
@@ -51,7 +51,7 @@ export const STR = {
     groupPic: 'صورة المجموعة', channelPic: 'صورة القناة', groupPicHint: 'شعار جاهز أو صورة من جهازك، وتبقى عليها علامة صغيرة تميّزها عن جهة الاتصال', picNone: 'بلا صورة', picBad: 'تعذّرت قراءة هذه الصورة', groupPicNote: n => `غيّر ${n} صورة المجموعة`,
     callJoinWho: 'من يوافق على الانضمام إلى مكالمة جارية', callJoin: { any: 'أي مشارك في المكالمة', staff: 'المالك والمشرفون' }, callJoinHint: 'يرى الأعضاء المكالمة الجارية ومن فيها، ويطلبون الانضمام إليها',
     gameOn: w => `لعبة جارية: ${w}`, gameWatch: 'شاهد', gameBusyHere: 'أنهِ ما أنت فيه أولاً', gameOver: 'انتهت اللعبة', gameFull: 'لا مكان لمزيد من اللاعبين في هذه اللعبة',
-    vPlay: 'تشغيل', vPause: 'إيقاف مؤقت', vSeek: 'موضع المقطع', vVolume: 'مستوى الصوت', vMute: 'كتم الصوت', vUnmute: 'إعادة الصوت', vFull: 'تكبير', vFullExit: 'تصغير',
+    vPlay: 'تشغيل', vPause: 'إيقاف مؤقت', vSeek: 'موضع المقطع', vSpeed: 'سرعة التشغيل', linkAsk: 'سيُفتح هذا الرابط خارج «شارك»، في المتصفح أو في التطبيق المناسب له. تأكد من الموقع قبل أن تفتحه:', linkOpen: 'افتح الرابط', linkPlain: 'هذا الرابط غير مشفّر (http)، فقد يرى غيرك ما تفعله فيه.', linkFailed: 'لم يُفتح الرابط: لا تطبيق على هذا الجهاز يفتحه', vVolume: 'مستوى الصوت', vMute: 'كتم الصوت', vUnmute: 'إعادة الصوت', vFull: 'تكبير', vFullExit: 'تصغير',
     openWithApp: 'افتحه بتطبيق', defaultApp: 'الافتراضي', installAsk: n => `«${n}» ملف تثبيت. لا تثبّته إلا إن كنت تثق بمن أرسله. هل تفتحه بأداة التثبيت؟`, installOpen: 'افتح أداة التثبيت',
     riskyShown: 'هذا الملف قد يشغّل برامج بنفسه: عرضناه في مجلده بدل فتحه، حمايةً لجهازك', fileGone: 'لم يعد الملف في مجلده', noAppFor: 'لا يوجد على الجهاز تطبيق يفتح هذا الملف',
     openOutside: 'افتحه في مشغّل آخر', cantPlay: 'لا يمكن تشغيل هذه الصيغة هنا: افتحه في مشغّل آخر', cantPlayHere: 'لا يمكن تشغيله هنا',
@@ -134,9 +134,9 @@ export const STR = {
     tourMic: 'الميكروفون', tourMicHint: 'للمكالمات والرسائل الصوتية', tourCam: 'الكاميرا', tourCamHint: 'للمكالمات المرئية والصور', tourRefused: 'مرفوض: يمكنك السماح به لاحقاً',
     tourAddT: 'أضف أول جهة اتصال', tourAdd: 'افتح شارك على الجهاز الآخر وهما على نفس الشبكة.', tourAddG: 'افتح شارك على الجهاز الآخر: على نفس الشبكة، أو بالمفتاح إن كان بعيداً.',
     tourAdd1: 'اضغط زر الإضافة (الشخص مع علامة +).', tourAdd2: 'اختر الجهاز من القائمة؛ يصله طلبك.', tourAdd3: 'قارنا الرقم الظاهر على الجهازين، ثم وافقا.',
-    tourWays: 'ثلاث طرق، اختر ما يناسبك:', tourWayLocalT: '١. الربط المحلي: شخص قريب منك', tourWayLocal: 'على نفس الشبكة (واي فاي أو سلك)، أو بالبلوتوث بين هاتفين بلا شبكة مشتركة.',
-    tourWayFarT: '٢. الربط عن بُعد: شخص بعيد', tourWayFar: 'عبر الإنترنت، بمفتاح جهاز كل منكما، بلا خوادم.', tourWayFarLocal: 'هذه النسخة المحلية تعمل على شبكة البيت فقط. للتواصل مع البعيد استعمل نسخة GLOBAL على الجهازين.', tourWayFarGo: 'التواصل عن بُعد',
-    tourWayLinkT: '٣. ربط حسابك بجهاز آخر لك', tourWayLink: 'حسابك نفسه، بجهات اتصاله ومحادثاته، على هاتفك وحاسوبك معاً (حتى 4 أجهزة). ليس لإضافة شخص آخر.',
+    tourWays: 'ثلاث طرق، اختر ما يناسبك:', tourWayLocalT: '1. الربط المحلي: شخص قريب منك', tourWayLocal: 'على نفس الشبكة (واي فاي أو سلك)، أو بالبلوتوث بين هاتفين بلا شبكة مشتركة.',
+    tourWayFarT: '2. الربط عن بُعد: شخص بعيد', tourWayFar: 'عبر الإنترنت، بمفتاح جهاز كل منكما، بلا خوادم.', tourWayFarLocal: 'هذه النسخة المحلية تعمل على شبكة البيت فقط. للتواصل مع البعيد استعمل نسخة GLOBAL على الجهازين.', tourWayFarGo: 'التواصل عن بُعد',
+    tourWayLinkT: '3. ربط حسابك بجهاز آخر لك', tourWayLink: 'حسابك نفسه، بجهات اتصاله ومحادثاته، على هاتفك وحاسوبك معاً (حتى 4 أجهزة). ليس لإضافة شخص آخر.',
     tourWayLink1: 'على الجهاز الجديد: عند أول تشغيل اختر «لديّ حساب على جهاز آخر: اربطه هنا».', tourWayLink2: 'على هذا الجهاز: الإعدادات ← الأجهزة المرتبطة ← «ربط جهاز جديد».', tourWayLink3: 'امسح الرمز بالكاميرا، أو اختر الجهاز وطابق الرقم على الجهازين.', tourWayLinkGo: 'الأجهزة المرتبطة',
     tourAddSafe: 'مطابقة الرقم تضمن أنك أضفت الجهاز الصحيح ولا أحد بينكما.', tourAddNow: 'إضافة جهة اتصال الآن',
     tourLockT: 'احمِ التطبيق', tourLock: 'يمكنك قفل شارك بكلمة مرور أو نقش، وبالبصمة على الهاتف، فلا يقرأ أحد محادثاتك إن أُخذ جهازك.', tourLockNow: 'تعيين قفل الآن', tourLockChange: 'إعدادات القفل',
@@ -310,7 +310,7 @@ export const STR = {
     writeMsg: 'Write a message', send: 'Send', attach: 'Send a file or photo', record: 'Voice message', recHold: 'hold for the recording options', voiceMsgs: 'Voice messages', recListen: 'Stop and listen', confirmDelRec: 'Delete this recording? It cannot be brought back.', recording: 'Recording…',
     cancel: 'Cancel', sendVoice: 'Send',
     stPending: 'Waiting for connection', stSent: 'Sent', stDelivered: 'Delivered', stRead: 'Read', stFailed: 'Not sent',
-    permTitle: 'For everything to reach you, Sharik still needs:', permNotif: 'Notifications', permOverlay: 'Pop-ups over apps', permBattery: 'No battery limits', permFull: 'Calls on the lock screen', later: 'Later',
+    permTitle: 'For everything to reach you, Sharik still needs:', permSeeAll: 'See them all and allow them', permAllT: 'Sharik\'s permissions', permAllIntro: 'These are all the permissions Sharik uses on your phone, and what for. None of them sends anything to any server.', permAllGo: 'Allow them all', albumN: n => n + ' photos and videos', replyAlbum: 'Reply to all of them', replyThis: 'Reply to this one', albumOpen: 'Go through them', prevItem: 'Previous', nextItem: 'Next', confirmDeleteN: n => `Delete these ${n} items from your device?`, permAllAsked: 'All the permissions were asked for.', permAllNote: 'Android first asks, in one window, for the microphone, the camera, notifications and nearby devices. Then the other settings pages open one after the other: turn on the switch on each, then go back.', permAllDone: 'Sharik has everything it needs.', permMissing: 'Not allowed', permMic: 'Microphone', permMicWhy: 'For calls and voice messages.', permCam: 'Camera', permCamWhy: 'For video calls, photos and scanning the pairing code.', permNotifWhy: 'To know when a message or a call arrives with the app closed.', permNearby: 'Nearby devices', permNearbyWhy: 'To talk over Bluetooth when there is no network.', permOverlayWhy: 'So a call or a game invitation shows over other apps.', permBatteryWhy: 'So Android does not stop Sharik and you miss messages and calls.', permFullWhy: 'To see an incoming call while the phone is locked.', permNotif: 'Notifications', permOverlay: 'Pop-ups over apps', permBattery: 'No battery limits', permFull: 'Calls on the lock screen', later: 'Later',
     btPairTitle: 'Not on the same network? Pair over Bluetooth', btPairHint: 'On the other phone: "Make my phone visible"; on this one: "Find a phone"; then confirm the pairing number on both.',
     btVisible: 'Make my phone visible', btFind: 'Find a phone', btFinding: 'Pick the phone in the list, then confirm the number on both…', btPaired: n => `Paired with ${n}. It shows in the list above in a moment if Sharik runs on it.`,
     btVisibleOn: 'Your phone is visible for two minutes: find it now from the other phone.', btCancelled: 'Pairing cancelled.', btDenied: 'Bluetooth permission is needed.', btOff: 'Turn Bluetooth on first.', btFailed: 'Not paired; try again with the phones close together.',
@@ -331,7 +331,7 @@ export const STR = {
     groupPic: 'Group picture', channelPic: 'Channel picture', groupPicHint: 'A ready emblem or a photo of yours; a small mark on it tells it apart from a contact', picNone: 'No picture', picBad: 'This picture could not be read', groupPicNote: n => `${n} changed the group picture`,
     callJoinWho: 'Who lets someone into a call going on', callJoin: { any: 'Anyone in the call', staff: 'The owner and the admins' }, callJoinHint: 'Members see the call going on and who is in it, and ask to join',
     gameOn: w => `A game going on: ${w}`, gameWatch: 'Watch', gameBusyHere: 'Finish what you are in first', gameOver: 'The game is over', gameFull: 'No room for more players in this game',
-    vPlay: 'Play', vPause: 'Pause', vSeek: 'Position', vVolume: 'Volume', vMute: 'Mute', vUnmute: 'Unmute', vFull: 'Enlarge', vFullExit: 'Make smaller',
+    vPlay: 'Play', vPause: 'Pause', vSeek: 'Position', vSpeed: 'Playback speed', linkAsk: 'This link opens outside Sharik, in the browser or the app made for it. Check the site before you open it:', linkOpen: 'Open the link', linkPlain: 'This link is not encrypted (http): others may see what you do there.', linkFailed: 'The link did not open: no app on this device opens it', vVolume: 'Volume', vMute: 'Mute', vUnmute: 'Unmute', vFull: 'Enlarge', vFullExit: 'Make smaller',
     openWithApp: 'Open with an app', defaultApp: 'default', installAsk: n => `“${n}” installs software. Install it only if you trust who sent it. Open it with the installer?`, installOpen: 'Open the installer',
     riskyShown: 'This file could run programs by itself: it is shown in its folder instead of opened, to keep your device safe', fileGone: 'The file is no longer in its folder', noAppFor: 'No app on this device opens this file',
     openOutside: 'Open in another player', cantPlay: 'This format cannot be played here: open it in another player', cantPlayHere: 'It cannot be played here',
@@ -568,20 +568,20 @@ export const getLang = () => lang;
 export function setLang(l) { lang = l; localStorage.setItem('sharik.lang', l); applyDir(); }
 export function applyDir() { document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; }
 
-const nf = () => new Intl.NumberFormat(lang === 'ar' ? 'ar' : 'en', { maximumFractionDigits: 1 });
+const nf = () => new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : 'en', { maximumFractionDigits: 1 });
 export function size(n) {
   const u = lang === 'ar' ? ['بايت', 'ك.ب', 'م.ب', 'ج.ب'] : ['B', 'KB', 'MB', 'GB'];
   let i = 0; while (n >= 1024 && i < 3) { n /= 1024; i++; }
   return `${nf().format(n)} ${u[i]}`;
 }
-export function time(ts) { return new Date(ts).toLocaleTimeString(lang === 'ar' ? 'ar' : 'en', { hour: 'numeric', minute: '2-digit' }); }
+export function time(ts) { return new Date(ts).toLocaleTimeString(lang === 'ar' ? 'ar-u-nu-latn' : 'en', { hour: 'numeric', minute: '2-digit' }); }
 export function day(ts) {
   const d = new Date(ts), now = new Date();
   const start = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((start(now) - start(d)) / 86400000);
   if (diff === 0) return t('today');
   if (diff === 1) return t('yesterday');
-  return d.toLocaleDateString(lang === 'ar' ? 'ar' : 'en', { weekday: diff < 7 ? 'long' : undefined, day: 'numeric', month: 'long', year: diff > 300 ? 'numeric' : undefined });
+  return d.toLocaleDateString(lang === 'ar' ? 'ar-u-nu-latn' : 'en', { weekday: diff < 7 ? 'long' : undefined, day: 'numeric', month: 'long', year: diff > 300 ? 'numeric' : undefined });
 }
 export function shortWhen(ts) { const diff = Date.now() - ts; return diff < 86400000 && new Date(ts).getDate() === new Date().getDate() ? time(ts) : day(ts); }
 export function duration(s) { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return `${m}:${String(s % 60).padStart(2, '0')}`; }

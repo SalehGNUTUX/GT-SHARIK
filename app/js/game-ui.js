@@ -1141,7 +1141,7 @@ export function initGameUi(x) {
     const old = document.getElementById('ghist'); if (old) old.remove();
     const list = await games.history(withId);
     const close = () => lay.remove();
-    const when = ts => new Date(ts).toLocaleString(lang === 'ar' ? 'ar-MA' : 'en-GB', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const when = ts => new Date(ts).toLocaleString(lang === 'ar' ? 'ar-MA-u-nu-latn' : 'en-GB', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     const t = tally(list);
     // per game: rounds and the tally, the most played first
     const per = new Map();

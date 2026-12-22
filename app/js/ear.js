@@ -47,7 +47,7 @@ export function initEar({ native, inCall }) {
     st.taking = true; el.pause(); st.taking = false;
     const at = Math.max(0, (el.currentTime || 0) - 1.5);       // a little before: the first words are not lost on the way
     const src = await srcOf(el);
-    const ok = src && st.handed === el && await E.play(src, at).catch(() => false);
+    const ok = src && st.handed === el && await E.play(src, at, el.playbackRate || 1).catch(() => false);
     if (ok) return;
     if (st.handed === el) st.handed = null;
     st.failed.add(el);                                          // it plays on the speaker, as before

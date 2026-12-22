@@ -164,6 +164,47 @@ const PNG = (() => {
     await B.page.screenshot({ path: path.join(OUT, 'msgs-phone-select.png') });
     await B.page.evaluate(() => window.__sharikBack());
     check('Back ends selecting', !(await B.page.$('.head.selbar')));
+
+    // ---- links (2.4.4): a tap asks first, showing the real site; only http(s) become links
+    await send(A, 'الموقع: https://salehgnutux.github.io/GT-SHARIK/#global، والمصدر www.github.com/SalehGNUTUX. لا: javascript:alert(1) https://u:p@evil.example/x');
+    await B.page.waitForSelector('.msg.in a.mlink', { timeout: 20000 });
+    const links = await B.page.evaluate(() => [...document.querySelectorAll('.msg.in a.mlink')].map(a => [a.textContent, a.getAttribute('href')]));
+    check('web addresses in a message are links (the comma after one left out)', links.length === 2 && links[0][1] === 'https://salehgnutux.github.io/GT-SHARIK/#global' && links[1][1] === 'https://www.github.com/SalehGNUTUX', JSON.stringify(links));
+    check('…never javascript:, nor an address with a name and password in it', !links.some(l => /javascript|evil/.test(l[1])), JSON.stringify(links));
+    await B.page.click('.msg.in a.mlink >> nth=0');
+    check('a tap on a link asks first, showing its site', await B.page.waitForSelector('.dialog.ask .linkhost', { timeout: 5000 }).then(async e => (await e.textContent()) === 'salehgnutux.github.io', () => false));
+    await B.page.screenshot({ path: path.join(OUT, 'msgs-link-ask.png') });
+    await B.page.click('#cfmno');
+    check('…and "Cancel" opens nothing', !(await B.page.$('.dialog.ask')) && !(await B.page.$('.head.selbar')));
+
+    // ---- an album (2.4.4): five photos chosen together are one message; each can be looked at, and answered
+    await A.page.setInputFiles('.composer input[type=file]', [1, 2, 3, 4, 5].map(i => ({ name: `al${i}.png`, mimeType: 'image/png', buffer: PNG })));
+    await B.page.waitForFunction(() => { const a = document.querySelector('.msg.in .album'); return a && a.querySelectorAll('.atile img[src]').length === 4; }, null, { timeout: 30000 }).catch(() => {});
+    const al = await B.page.evaluate(() => { const a = [...document.querySelectorAll('.msg.in .album')].pop(); return a && { tiles: a.querySelectorAll('.atile').length, more: (a.querySelector('.amore') || {}).textContent, parts: document.querySelectorAll('.msg.albpart[hidden]').length, imgs: a.querySelectorAll('.atile img[src]').length }; });
+    check('five photos sent together: one bubble, four shown and "+1"', al && al.tiles === 4 && al.more === '+1' && al.parts === 4 && al.imgs === 4, JSON.stringify(al));
+    const stored = await B.page.evaluate(async () => { const all = await window.__sharik.S.messages.all(); return all.filter(m => m.alb).map(m => [m.alb.i, m.alb.n]).sort((a, b) => a[0] - b[0]); });
+    check('…each a message of its own, with its place in the album (older versions show them one by one)', JSON.stringify(stored) === '[[0,5],[1,5],[2,5],[3,5],[4,5]]', JSON.stringify(stored));
+    await B.page.screenshot({ path: path.join(OUT, 'msgs-album.png') });
+    await B.page.click('.msg.in .album .atile >> nth=1');
+    const vtxt = () => B.page.textContent('.viewer .vwho small').catch(() => '');
+    check('a tap opens that one, with where it is in the album', await B.page.waitForSelector('.viewer', { timeout: 5000 }).then(async () => (await vtxt()).endsWith('2/5'), () => false), await vtxt());
+    await B.page.click('#vnext');
+    check('…"next" goes to the third', (await vtxt()).endsWith('3/5'), await vtxt());
+    await B.page.click('#vreply');
+    check('"reply to this one" answers that photo alone', await B.page.isVisible('#replybar') && !(await B.page.$('.viewer')) && !(await B.page.textContent('#replybar')).includes('5'));
+    await B.page.fill('.composer textarea', 'جميلة هذه'); await B.page.keyboard.press('Enter');
+    const q1 = await A.page.waitForFunction(() => { const q = [...document.querySelectorAll('.msg.in .quote')].pop(); return q && q.closest('.msg').textContent.includes('جميلة هذه') && !!q.querySelector('.qimg'); }, null, { timeout: 20000 }).then(() => true, () => false);
+    check('…and the other one sees which photo was answered', q1);
+    const ab = await box('.msg.in .album');
+    await touch('touchStart', ab.x, ab.y); await B.page.waitForTimeout(800); await touch('touchEnd'); await B.page.waitForTimeout(300);
+    const selN = (await B.page.$$('.msg.sel')).length;
+    check('a long press on an album picks all of it, with its menu', selN === 5 && await B.page.isVisible('#menu'), String(selN));
+    await B.page.click('#menu button:has-text("رد على الكل")');
+    check('"reply to all of them"', await B.page.isVisible('#replybar') && (await B.page.textContent('#replybar')).includes('5'), await B.page.textContent('#replybar').catch(() => ''));
+    await B.page.fill('.composer textarea', 'كلها جميلة'); await B.page.keyboard.press('Enter');
+    const q2 = await A.page.waitForFunction(() => { const q = [...document.querySelectorAll('.msg.in .quote')].pop(); return q && q.closest('.msg').textContent.includes('كلها جميلة') && q.textContent.includes('5'); }, null, { timeout: 20000 }).then(() => true, () => false);
+    check('…the other one sees the whole album answered', q2);
+    await A.page.screenshot({ path: path.join(OUT, 'msgs-album-replies.png') });
   } catch (e) { console.log('ERROR', e); fails++; }
   finally { await A.app.close().catch(() => {}); await B.app.close().catch(() => {}); }
   console.log(fails ? `${fails} FAILED` : 'ALL OK');
