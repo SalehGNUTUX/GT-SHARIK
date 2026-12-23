@@ -1494,4 +1494,9 @@ html[dir=ltr] .composer .tawrap textarea { padding-right: 4.6rem; }
 .msheet .msvid.rec { background: #ef4444; animation: msblink 1.2s infinite; }
 @keyframes msblink { 50% { opacity: .65; } }
 .msheet:not(.full) .msgrid { touch-action: pan-x; }
-.msheet .mspanel { touch-action: pan-x pan-y; }
+.msheet .mspanel { touch-action: pan-x pan-y; will-change: transform, max-height; }
+/* 2.4.8: the full panel no taller than the screen (a flex item is as tall as its content otherwise), so its list scrolls */
+.msheet .mspanel, .msheet.full .mspanel { min-height: 0; overflow: hidden; }
+.msheet.full .msgrid { overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+/* the gallery: wide rows (sounds, files) do not leave holes among the pictures */
+.filegal .galgrid { grid-auto-flow: row dense; }

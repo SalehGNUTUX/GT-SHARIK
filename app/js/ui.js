@@ -106,7 +106,7 @@ async function boot() {
   games = new Games(core);
   ear = initEar({ native, inCall: () => !!(calls.call || gcalls.call) });
   gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall, holdMic: btn => holdMic(btn, () => true), recorded, dropRecording, draftBox, quiet: () => quiet(), mayPlayNext: () => mayPlayNext() });
-  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams, ask, earTest: n => { ear = initEar({ native: n, inCall: () => !!(calls.call || gcalls.call) }); return ear; } };
+  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams, ask, camSheet: chat => cameraSheet(chat), earTest: n => { ear = initEar({ native: n, inCall: () => !!(calls.call || gcalls.call) }); return ear; } };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
   wire();
@@ -1290,9 +1290,11 @@ function fileGallery() {
     c.addEventListener('pointerdown', () => { long = false; lt = setTimeout(() => { long = true; lt = 0; galMenu(m); }, 500); });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave', 'pointermove']) c.addEventListener(ev, e => { if (ev !== 'pointermove' || e.movementX * e.movementX + e.movementY * e.movementY > 64) { clearTimeout(lt); lt = 0; } });
     c.addEventListener('contextmenu', e => { e.preventDefault(); if (!long) { long = true; galMenu(m); } });
-    c.addEventListener('click', () => { if (long) { long = false; return; } galOpen(m, k); });
+    c.addEventListener('click', () => { if (long) { long = false; return; } galOpen(m, k, photosShown()); });
     return c;
   };
+  // the photos of the tab shown, in its order: a swipe in the photo view goes through them (2.4.8)
+  const photosShown = () => (kind === 'all' || kind === 'photo' ? list : []).filter(x => x.k === 'photo' && x.m.kind === 'image').map(x => x.m);
   const draw = () => {
     const l = kind === 'all' ? list : list.filter(x => x.k === kind);
     grid.replaceChildren(...(l.length ? l.slice(0, shown).map(cell) : [h('p', { class: 'muted', text: t('galEmpty') })]));
@@ -1310,8 +1312,8 @@ function fileGallery() {
   return box;
 }
 /** A tap in the gallery: a photo in the photo view, a video or a sound in the app's player, a document as ever. */
-async function galOpen(m, k) {
-  if (k === 'photo' && m.kind === 'image') { const u = await blobUrl(m.id).catch(() => null); if (u) { viewer(m, u); return; } }
+async function galOpen(m, k, photos = null) {
+  if (k === 'photo' && m.kind === 'image') { const g = photos && photos.some(x => x.id === m.id) ? photos : [m]; const u = await blobUrl(m.id).catch(() => null); if (u) { viewer(m, u, g.length > 1 ? g : null, { gal: true }); return; } }
   if (k === 'audio' && m.kind === 'voice') {
     const u = await blobUrl(m.id).catch(() => null); if (!u) { toast(t('fileGone')); return; }
     const a = h('audio', { class: 'mplay', controls: '', src: u, autoplay: '' }); ear.hook(a);
@@ -2501,6 +2503,12 @@ function albumGrid(g) {
   });
   return grid;
 }
+/** A photo of the file gallery, with the others to swipe through (2.4.8). */
+async function galPhotoAt(g, k) {
+  const x = g[k]; if (!x) return;
+  const u = await blobUrl(x.id).catch(() => null);
+  if (u) viewer(x, u, g, { gal: true }); else toast(t('fileGone'));
+}
 async function openAlbumItem(g, k) {
   const x = g[k]; if (!x) return;
   if (x.kind === 'image') { const u = await blobUrl(x.id); if (u) viewer(x, u, g); else toast(t('fileGone')); return; }
@@ -2519,10 +2527,12 @@ function albumMenu(e, m, g) {
   if (!e) { besideMsg($('#menu'), m); untilLifted($('#menu')); }
 }
 
-function viewer(m, src, album = null) {
+// opts.gal (2.4.8): opened from the file gallery — album is then the gallery's photos (a swipe goes through them all)
+// and there is a way to the chat the photo came from
+function viewer(m, src, album = null, opts = {}) {
   closeMenu();
   const at = album ? album.findIndex(x => x.id === m.id) : -1;
-  const go = d => { const k = at + d; if (!album || k < 0 || k >= album.length) return; if (lay) lay.remove(); openAlbumItem(album, k); };
+  const go = d => { const k = at + d; if (!album || k < 0 || k >= album.length) return; if (lay) lay.remove(); (opts.gal ? galPhotoAt : openAlbumItem)(album, k); };
   let z = 1, lay = null, lastTap = 0, pinch = null, drag = null;
   const img = h('img', { src: src || BLANK, alt: m.file ? m.file.name : '', draggable: 'false' });
   // a video of an album: its own player, in the middle
@@ -2532,6 +2542,7 @@ function viewer(m, src, album = null) {
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();
     popMenu(r.left, r.bottom + 4, [
+      opts.gal ? ['comments', t('galInChat'), () => { close(); galToChat(m); }] : null,
       canReply(m) ? ['reply', t(album ? 'replyThis' : 'reply'), () => { close(); startReply(m); }] : null,
       ['forward', t('forward'), () => { close(); forwardDialog([m]); }],
       native.platform === 'phone' && native.share && native.share.outSend ? ['share', t('shareOutApp'), () => shareOut([m])] : null,
@@ -2543,8 +2554,9 @@ function viewer(m, src, album = null) {
   lay = layer(h('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true', 'data-mid': m.id },
     h('header', {},
       h('button', { class: 'iconbtn', id: 'vclose', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close')),
-      h('div', { class: 'vwho' }, h('b', { dir: 'auto', text: whoName(m.from) }), h('small', { text: day(m.ts) + ' · ' + time(m.ts) + (album ? ' · ' + (at + 1) + '/' + album.length : '') })),
-      album && canReply(m) ? h('button', { class: 'iconbtn', id: 'vreply', title: t('replyThis'), 'aria-label': t('replyThis'), onclick: () => { close(); startReply(m); } }, icon('reply')) : null,
+      h('div', { class: 'vwho' }, h('b', { dir: 'auto', text: opts.gal ? chatTitle(m.chat) + ' · ' + whoName(m.from) : whoName(m.from) }), h('small', { text: day(m.ts) + ' · ' + time(m.ts) + (album ? ' · ' + (at + 1) + '/' + album.length : '') })),
+      opts.gal ? h('button', { class: 'iconbtn', id: 'vinchat', title: t('galInChat'), 'aria-label': t('galInChat'), onclick: () => { close(); galToChat(m); } }, icon('comments')) : null,
+      album && canReply(m) && !opts.gal ? h('button', { class: 'iconbtn', id: 'vreply', title: t('replyThis'), 'aria-label': t('replyThis'), onclick: () => { close(); startReply(m); } }, icon('reply')) : null,
       more),
     stage,
     album && at > 0 ? h('button', { class: 'vnav vprev', id: 'vprev', type: 'button', 'aria-label': t('prevItem'), onclick: e => { e.stopPropagation(); go(-1); } }, icon('chevron')) : null,

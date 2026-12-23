@@ -136,29 +136,71 @@ export function openMediaSheet(o) {
   const panel = h('div', { class: 'mspanel' }, handle, head, grid, bar);
   lay.append(cam, panel);
 
-  function setFull(on) {
-    lay.classList.toggle('full', on);
-    if (on) { stopRec(true); stopCam(); } else startCam();
+  // 2.4.8: the panel follows the finger. Up from the small panel, it grows with it; let go past a quarter of the way and
+  // it fills the screen (else it goes back). Down from the top of the full list, it comes down with the finger; let go
+  // past 90 px and the camera comes back. Both glide to their place. The list itself scrolls as any list.
+  const SMALL = () => Math.round(window.innerHeight * 0.34);
+  let anim = 0;
+  function glide(on, from) {
+    clearTimeout(anim);
+    const full = lay.classList.contains('full'), H = window.innerHeight;
+    panel.style.transition = 'none';
+    if (on && !full) {
+      panel.style.maxHeight = (from || SMALL()) + 'px'; panel.getBoundingClientRect();
+      panel.style.transition = 'max-height .22s ease-out'; panel.style.maxHeight = H + 'px';
+      stopRec(true);
+      anim = setTimeout(() => { lay.classList.add('full'); panel.style.transition = panel.style.maxHeight = ''; stopCam(); }, 230);
+    } else if (!on && full) {
+      const y = from || 0;
+      panel.style.transform = 'translateY(' + y + 'px)'; panel.getBoundingClientRect();
+      panel.style.transition = 'transform .2s ease-in'; panel.style.transform = 'translateY(' + (H - SMALL()) + 'px)';
+      anim = setTimeout(() => {
+        lay.classList.remove('full'); panel.style.transition = 'none'; panel.style.transform = ''; panel.style.maxHeight = '';
+        grid.scrollTop = 0; grid.scrollLeft = 0; startCam();
+      }, 210);
+    } else { panel.style.transition = 'transform .18s, max-height .18s'; panel.style.transform = ''; panel.style.maxHeight = ''; anim = setTimeout(() => { panel.style.transition = ''; }, 200); }
   }
-  // dragging the panel up shows all of them; down (from the top of the list) gives the camera back. 2.4.7: decided
-  // while the finger moves, by touches alone — the row that scrolls sideways used to take the swipe (its pointer events
-  // are cancelled as the page starts to scroll, which also forgot where the finger began)
-  let t0 = null;
-  const decide = (dx, dy) => {
-    if (Math.abs(dy) < 40 || Math.abs(dy) < Math.abs(dx) * 1.2) return false;
-    if (dy < 0 && !lay.classList.contains('full')) { setFull(true); return true; }
-    if (dy > 0 && lay.classList.contains('full') && t0.top && grid.scrollTop <= 0) { setFull(false); return true; }
-    return false;
+  function setFull(on) { glide(on); }
+  let t0 = null, skipTap = 0;
+  panel.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) { t0 = null; return; }
+    const p = e.touches[0];
+    t0 = { x: p.clientX, y: p.clientY, full: lay.classList.contains('full'), top: grid.scrollTop <= 0, h: panel.getBoundingClientRect().height, mode: null, dy: 0 };
+  }, { passive: true });
+  panel.addEventListener('touchmove', e => {
+    if (!t0 || e.touches.length !== 1) return;
+    const p = e.touches[0], dx = p.clientX - t0.x, dy = p.clientY - t0.y;
+    if (!t0.mode) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      const vertical = Math.abs(dy) > Math.abs(dx) * 1.2;
+      // up from the small panel, or down from the top of the full list (else: the list's own scroll)
+      t0.mode = vertical && ((!t0.full && dy < 0) || (t0.full && dy > 0 && t0.top && grid.scrollTop <= 0)) ? 'drag' : 'scroll';
+      if (t0.mode === 'drag') { clearTimeout(anim); panel.style.transition = 'none'; }
+    }
+    if (t0.mode !== 'drag') return;
+    if (e.cancelable) e.preventDefault();
+    t0.dy = dy;
+    if (!t0.full) panel.style.maxHeight = Math.min(window.innerHeight, t0.h - dy) + 'px';
+    else panel.style.transform = 'translateY(' + Math.max(0, dy) + 'px)';
+  }, { passive: false });
+  const endTouch = cancel => {
+    if (!t0) return; const d = t0; t0 = null;
+    if (d.mode !== 'drag') return;
+    skipTap = Date.now();
+    if (!d.full) glide(!cancel && -d.dy > (window.innerHeight - d.h) / 4, d.h - d.dy);
+    else glide(!(!cancel && d.dy > 90), Math.max(0, d.dy));
   };
-  panel.addEventListener('touchstart', e => { const p = e.touches[0]; t0 = e.touches.length === 1 ? { x: p.clientX, y: p.clientY, top: grid.scrollTop <= 0 } : null; }, { passive: true });
-  panel.addEventListener('touchmove', e => { if (!t0) return; const p = e.touches[0]; if (decide(p.clientX - t0.x, p.clientY - t0.y)) { t0 = null; skipTap = Date.now(); } }, { passive: true });
-  panel.addEventListener('touchend', () => { t0 = null; }, { passive: true });
-  panel.addEventListener('touchcancel', () => { t0 = null; }, { passive: true });
-  // a mouse (computer): the same with the pointer
+  panel.addEventListener('touchend', () => endTouch(false), { passive: true });
+  panel.addEventListener('touchcancel', () => endTouch(true), { passive: true });
+  // a mouse (computer): a drag on the panel, decided when let go
   let m0 = null;
-  panel.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') m0 = { x: e.clientX, y: e.clientY, top: grid.scrollTop <= 0 }; }, true);
-  panel.addEventListener('pointerup', e => { if (!m0) return; const s0 = m0; m0 = null; t0 = s0; if (decide(e.clientX - s0.x, e.clientY - s0.y)) skipTap = Date.now(); t0 = null; }, true);
-  let skipTap = 0;                                             // the tap that ends a drag is not a choice
+  panel.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') m0 = { y: e.clientY, x: e.clientX, top: grid.scrollTop <= 0 }; }, true);
+  panel.addEventListener('pointerup', e => {
+    if (!m0) return; const d = m0; m0 = null; const dy = e.clientY - d.y, dx = e.clientX - d.x;
+    if (Math.abs(dy) < 40 || Math.abs(dy) < Math.abs(dx) * 1.2) return;
+    const full = lay.classList.contains('full');
+    if (dy < 0 && !full) { skipTap = Date.now(); glide(true); } else if (dy > 0 && full && d.top) { skipTap = Date.now(); glide(false); }
+  }, true);
   panel.addEventListener('click', e => { if (Date.now() - skipTap < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
 
   const byTok = new Map();

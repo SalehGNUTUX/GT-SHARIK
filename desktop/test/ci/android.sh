@@ -97,6 +97,28 @@ print(grey)
 PY
 )
   check "a video with no picture yet: no grey frame (default poster clear)" $([ "${PV:-999}" -lt 5 ] && echo 1 || echo 0) "$PV light points"
+  # ---- 2.4.8: the camera panel with many photos: a finger drags it up (it follows), the full list scrolls, down again
+  for k in $(seq 1 45); do adb shell cp /sdcard/Pictures/sharik-test.png /sdcard/Pictures/sharik-t$k.png; done
+  adb shell content call --uri content://media/ --method scan_volume --arg external_primary > /dev/null 2>&1; sleep 4
+  js "window.__sharik.camSheet('test'); 1" > /dev/null
+  for i in $(seq 20); do n=$(js "document.querySelectorAll('#msgrid .mscell').length"); [ "${n:-0}" -ge 30 ] && break; sleep 1; done
+  echo "     panel cells: $n"
+  # screen points of the panel (CSS pixels times the screen's ratio)
+  read PX PY <<<"$(js "(()=>{const r=document.querySelector('#msheet .mspanel').getBoundingClientRect(),d=devicePixelRatio;return Math.round((r.left+r.width/2)*d)+' '+Math.round((r.top+r.height*0.6)*d)})()" | tr -d '"')"
+  SH=$(adb shell wm size | tr -d '\r' | sed 's/.*x//' | tail -1)
+  adb shell input swipe $PX $PY $PX $((SH/5)) 600; sleep 1
+  F1=$(js "!!document.querySelector('#msheet.full')")
+  check "a finger dragging the panel up shows all the photos" $([ "$F1" = true ] && echo 1 || echo 0) "$F1"
+  adb exec-out screencap -p > "$OUT/panel-full-$L.png" 2>/dev/null
+  adb shell input swipe $PX $((SH*3/4)) $PX $((SH/4)) 400; sleep 1
+  ST=$(js "Math.round(document.querySelector('#msgrid').scrollTop)")
+  check "the full list scrolls to more photos" $([ "${ST:-0}" -gt 50 ] && echo 1 || echo 0) "scrollTop $ST"
+  js "document.querySelector('#msgrid').scrollTop=0; 1" > /dev/null; sleep 0.5
+  read GX GY <<<"$(js "(()=>{const r=document.querySelector('#msgrid').getBoundingClientRect(),d=devicePixelRatio;return Math.round((r.left+r.width/2)*d)+' '+Math.round((r.top+20)*d)})()" | tr -d '"')"
+  adb shell input swipe $GX $GY $GX $((GY+SH/3)) 500; sleep 1
+  F2=$(js "!!document.querySelector('#msheet.full')")
+  check "dragging down from the top gives the camera back" $([ "$F2" = false ] && echo 1 || echo 0) "$F2"
+  js "document.querySelector('#msclose').click(); 1" > /dev/null
 fi
 for i in $(seq 60); do adb shell dumpsys wifi | grep -q "mWifiInfo.*COMPLETED" && break; sleep 1; done; net "[0-9]+"
 js "window.__net=0; sharikNative.net.onNetChange && sharikNative.net.onNetChange(()=>{window.__net++}); 1" > /dev/null

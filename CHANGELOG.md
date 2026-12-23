@@ -1,5 +1,17 @@
 # سجل التغييرات / Changelog
 
+## 2026-12-23 — 2.4.8: تصفح الصور في معرض الملفات، ولوحة كاميرا تتبع الإصبع
+
+- **معرض الملفات:**
+  - عند فتح صورة يمكنك الانتقال بين صور المعرض كلها بالسحب يميناً ويساراً، أو بالأسهم على الحاسوب، ويظهر رقمها بينها (مثل 2/37).
+  - صار في عرض الصورة زر «اعرضها في المحادثة»، وهو أيضاً في قائمة الخيارات، ويظهر فوق الصورة اسم المحادثة.
+  - في تبويب «الكل» لم تعد صفوف الأصوات والملفات تترك فراغات بين الصور.
+- **لوحة الكاميرا:**
+  - تتبع اللوحة إصبعك وأنت تسحبها للأعلى. إن تركتها بعد ربع المسافة تملأ الشاشة بانسياب، وإلا تعود مكانها. والسحب للأسفل من أعلى القائمة ينزلها مع إصبعك ثم تعود الكاميرا.
+  - إصلاح: لم تكن قائمة الصور الكاملة تتمرر لرؤية المزيد. كانت اللوحة تطول بطول كل محتواها فتخرج أسفل الشاشة، وصارت بطول الشاشة فتتمرر القائمة.
+
+**English:** File gallery: in the photo view, swipe (or use the arrows) through all the gallery's photos, numbered; a button and a menu item show the photo in its chat, and the chat's name is shown; sounds and files no longer leave gaps among the pictures. Camera panel: it follows the finger when dragged up, then glides full or back; dragging down from the top of the full list brings it down with the finger. Fixed: the full list of photos did not scroll (the panel grew as tall as its content, off the screen).
+
 ## 2026-12-23 — 2.4.7: حقل كتابة كبير، وتنسيق Markdown، وتحسين لوحة الكاميرا
 
 - **حقل كتابة كبير:** عند بدء الكتابة على الهاتف يكبر الحقل إلى مساحة مربعة فوق لوحة المفاتيح، فتكتب وتراجع براحة. في الحقل الكبير يضيف Enter سطراً جديداً، ويرسل الزر. زر في زاوية الحقل يصغّره إلى حجمه العادي، أو يكبّره متى شئت، على الهاتف والحاسوب.
