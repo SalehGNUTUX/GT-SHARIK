@@ -390,7 +390,11 @@ class MainActivity : ComponentActivity() {
     /** 2.4.6: the app's folder itself (Download/GT-SHARIK) in the phone's files app; its Downloads list where none can. */
     fun showFolder() {
         val doc = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:" + android.os.Environment.DIRECTORY_DOWNLOADS + "/" + Downloads.FOLDER)
-        val tries = listOf(
+        // Android 10+ shows Download/ through its Downloads provider, which names a folder by its path ("raw:")
+        val dl = android.provider.DocumentsContract.buildDocumentUri("com.android.providers.downloads.documents",
+            "raw:" + java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), Downloads.FOLDER).path)
+        val dir = android.provider.DocumentsContract.Document.MIME_TYPE_DIR
+        val tries = (if (Build.VERSION.SDK_INT >= 29) listOf(Intent("android.provider.action.BROWSE").setDataAndType(dl, dir)) else emptyList()) + listOf(
             // Android's files app opens a folder by "browse" (its FilesActivity); other file managers by "view"
             Intent("android.provider.action.BROWSE").setDataAndType(doc, android.provider.DocumentsContract.Document.MIME_TYPE_DIR),
             Intent(Intent.ACTION_VIEW).setDataAndType(doc, android.provider.DocumentsContract.Document.MIME_TYPE_DIR),
@@ -398,7 +402,9 @@ class MainActivity : ComponentActivity() {
             Intent(Intent.ACTION_VIEW).setDataAndType(doc, "vnd.android.cursor.dir/*"))
         for (i in tries) {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            if (runCatching { startActivity(i) }.isSuccess) return      // none for it: ActivityNotFoundException, the next way
+            val r = runCatching { startActivity(i) }                   // none for it: ActivityNotFoundException, the next way
+            android.util.Log.i("Sharik", "folder: ${i.action} ${i.type} -> " + (r.exceptionOrNull()?.javaClass?.simpleName ?: "started"))
+            if (r.isSuccess) return
         }
         showDownloads()
     }

@@ -64,6 +64,7 @@ PY
   TOP=$(adb shell dumpsys activity activities | tr -d '\r' | grep -E "topResumedActivity|mResumedActivity" | head -2)
   echo "     $TOP"
   adb exec-out screencap -p > "$OUT/folder-$L.png" 2>/dev/null
+  adb logcat -d | grep -E "Sharik *: folder|START u0|ActivityTaskManager.*(documentsui|Exception)" | tail -12 | sed 's/^/       /'
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; UI=$(adb shell cat /sdcard/ui.xml 2>/dev/null)
   check "open the folder: the app's folder itself in the files app" $([[ $TOP != *ViewDownloadsActivity* && $UI == *GT-SHARIK* ]] && echo 1 || echo 0) "$TOP"
   adb shell am start -n $P/.MainActivity > /dev/null; sleep 3
