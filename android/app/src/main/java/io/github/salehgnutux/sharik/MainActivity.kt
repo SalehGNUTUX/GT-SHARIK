@@ -394,14 +394,14 @@ class MainActivity : ComponentActivity() {
         val dl = android.provider.DocumentsContract.buildDocumentUri("com.android.providers.downloads.documents",
             "raw:" + java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), Downloads.FOLDER).path)
         val dir = android.provider.DocumentsContract.Document.MIME_TYPE_DIR
-        val tries = (if (Build.VERSION.SDK_INT >= 29) listOf(Intent("android.provider.action.BROWSE").setDataAndType(dl, dir)) else emptyList()) + listOf(
-            // Android's files app opens a folder by "browse" (its FilesActivity); other file managers by "view"
-            Intent("android.provider.action.BROWSE").setDataAndType(doc, android.provider.DocumentsContract.Document.MIME_TYPE_DIR),
-            Intent(Intent.ACTION_VIEW).setDataAndType(doc, android.provider.DocumentsContract.Document.MIME_TYPE_DIR),
-            Intent(Intent.ACTION_VIEW).setDataAndType(doc, "resource/folder"),
-            Intent(Intent.ACTION_VIEW).setDataAndType(doc, "vnd.android.cursor.dir/*"))
+        // no read grant: the folder is not this app's to give (Android refuses the whole request); the files app reads it itself
+        val tries = listOf(
+            Intent(Intent.ACTION_VIEW).setDataAndType(doc, dir),
+            Intent(Intent.ACTION_VIEW).setDataAndType(dl, dir),
+            Intent("android.provider.action.BROWSE").setDataAndType(doc, dir),
+            Intent(Intent.ACTION_VIEW).setDataAndType(doc, "resource/folder"))
         for (i in tries) {
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val r = runCatching { startActivity(i) }                   // none for it: ActivityNotFoundException, the next way
             android.util.Log.i("Sharik", "folder: ${i.action} ${i.type} -> " + (r.exceptionOrNull()?.javaClass?.simpleName ?: "started"))
             if (r.isSuccess) return
