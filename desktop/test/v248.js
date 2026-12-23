@@ -79,12 +79,20 @@ function png(file, r, g, b) {
     await sleep(300);
     check('a swipe goes to the next photo of the gallery', await colour() === 'red' && /3\/3/.test(await Q.textContent('.viewer .vwho small')));
     // the menu of the view has it too
-    await Q.click('#vmore');
-    check('the menu of the view: "see it in its chat"', await Q.evaluate(() => [...document.querySelectorAll('.menu button, .popmenu button, [role=menu] button')].some(b => /اعرضها في المحادثة|Show it in the chat/.test(b.textContent))));
-    await Q.keyboard.press('Escape'); await sleep(200);
     const mid = await Q.getAttribute('.viewer', 'data-mid');
+    await Q.click('#vmore');
+    const item = Q.locator('.menu button', { hasText: /اعرضها في المحادثة|Show it in the chat/ });
+    check('the menu of the view: "see it in its chat"', await item.count() === 1);
+    await item.click();
+    const atMsg = id => Q.waitForFunction(id => { const m = document.getElementById('m-' + id); return m && !document.querySelector('.viewer') && !document.querySelector('#overlay'); }, id, { timeout: 8000 }).then(() => true, () => false);
+    check('…it opens the chat at that photo', await atMsg(mid));
+    // and the button at the top of the view
+    await Q.click('#me > button:first-child'); await Q.waitForSelector('.tile[data-sec=files]'); await Q.click('.tile[data-sec=files]');
+    await Q.waitForSelector('#filegal .galcell.gphoto'); await Q.click('#filegal .galcell.gphoto >> nth=1');
+    await Q.waitForSelector('.viewer #vinchat');
+    const mid2 = await Q.getAttribute('.viewer', 'data-mid');
     await Q.click('#vinchat');
-    check('…it opens the chat at that photo', await Q.waitForFunction(id => { const m = document.getElementById('m-' + id); return m && !document.querySelector('.viewer') && !document.querySelector('#overlay'); }, mid, { timeout: 8000 }).then(() => true, () => false));
+    check('the button at the top of the view does the same', mid2 !== mid && await atMsg(mid2));
 
     // ---------------------------------------------------------------- the camera panel follows the finger
     await P.click('#cambtn'); await P.waitForSelector('#msheet .mspanel');

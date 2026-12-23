@@ -136,8 +136,8 @@ export function openMediaSheet(o) {
   const panel = h('div', { class: 'mspanel' }, handle, head, grid, bar);
   lay.append(cam, panel);
 
-  // 2.4.8: the panel follows the finger. Up from the small panel, it grows with it; let go past a quarter of the way and
-  // it fills the screen (else it goes back). Down from the top of the full list, it comes down with the finger; let go
+  // 2.4.8: the panel follows the finger. Up from the small panel, it grows with it; let go past a quarter of the way (or
+  // 120 px) and it fills the screen (else it goes back). Down from the top of the full list, it comes down with the finger; let go
   // past 90 px and the camera comes back. Both glide to their place. The list itself scrolls as any list.
   const SMALL = () => Math.round(window.innerHeight * 0.34);
   let anim = 0;
@@ -187,7 +187,7 @@ export function openMediaSheet(o) {
     if (!t0) return; const d = t0; t0 = null;
     if (d.mode !== 'drag') return;
     skipTap = Date.now();
-    if (!d.full) glide(!cancel && -d.dy > (window.innerHeight - d.h) / 4, d.h - d.dy);
+    if (!d.full) glide(!cancel && -d.dy > Math.min(120, (window.innerHeight - d.h) / 4), d.h - d.dy);   // a quarter of the way, or 120 px
     else glide(!(!cancel && d.dy > 90), Math.max(0, d.dy));
   };
   panel.addEventListener('touchend', () => endTouch(false), { passive: true });
