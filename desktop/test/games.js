@@ -421,7 +421,8 @@ const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);
   } catch (e) { console.log('ERROR', e.stack); failures++; }
   finally {
     for (const d of [A, B]) await d.app.evaluate(({ app }) => app.exit(0)).catch(() => {});
-    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    await new Promise(r => setTimeout(r, 800));                 // the apps' last writes, after they are gone
+    try { fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch (e) { console.log('(temp folder left: ' + e.code + ')'); }
     process.exit(failures ? 1 : 0);
   }
 })();

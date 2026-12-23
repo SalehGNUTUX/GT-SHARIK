@@ -146,19 +146,26 @@ export function openMediaSheet(o) {
     const full = lay.classList.contains('full'), H = window.innerHeight;
     panel.style.transition = 'none';
     if (on && !full) {
-      panel.style.maxHeight = (from || SMALL()) + 'px'; panel.getBoundingClientRect();
-      panel.style.transition = 'max-height .22s ease-out'; panel.style.maxHeight = H + 'px';
+      panel.style.maxHeight = 'none'; panel.style.height = (from || panel.getBoundingClientRect().height) + 'px'; panel.getBoundingClientRect();
+      panel.style.transition = 'height .22s ease-out'; panel.style.height = H + 'px';
       stopRec(true);
-      anim = setTimeout(() => { lay.classList.add('full'); panel.style.transition = panel.style.maxHeight = ''; stopCam(); }, 230);
+      anim = setTimeout(() => { lay.classList.add('full'); panel.style.transition = panel.style.maxHeight = panel.style.height = ''; stopCam(); }, 230);
     } else if (!on && full) {
       const y = from || 0;
       panel.style.transform = 'translateY(' + y + 'px)'; panel.getBoundingClientRect();
       panel.style.transition = 'transform .2s ease-in'; panel.style.transform = 'translateY(' + (H - SMALL()) + 'px)';
       anim = setTimeout(() => {
-        lay.classList.remove('full'); panel.style.transition = 'none'; panel.style.transform = ''; panel.style.maxHeight = '';
+        lay.classList.remove('full'); panel.style.transition = 'none'; panel.style.transform = ''; panel.style.maxHeight = panel.style.height = '';
         grid.scrollTop = 0; grid.scrollLeft = 0; startCam();
       }, 210);
-    } else { panel.style.transition = 'transform .18s, max-height .18s'; panel.style.transform = ''; panel.style.maxHeight = ''; anim = setTimeout(() => { panel.style.transition = ''; }, 200); }
+    } else {
+      // back where it was: from where the finger left it
+      const h0 = panel.getBoundingClientRect().height;
+      panel.style.transition = 'none'; panel.style.height = ''; panel.style.maxHeight = ''; const end = panel.getBoundingClientRect().height;
+      panel.style.maxHeight = 'none'; panel.style.height = h0 + 'px'; panel.getBoundingClientRect();
+      panel.style.transition = 'transform .18s, height .18s'; panel.style.transform = ''; panel.style.height = end + 'px';
+      anim = setTimeout(() => { panel.style.transition = panel.style.height = panel.style.maxHeight = ''; }, 200);
+    }
   }
   function setFull(on) { glide(on); }
   let t0 = null, skipTap = 0;
@@ -180,7 +187,7 @@ export function openMediaSheet(o) {
     if (t0.mode !== 'drag') return;
     if (e.cancelable) e.preventDefault();
     t0.dy = dy;
-    if (!t0.full) panel.style.maxHeight = Math.min(window.innerHeight, t0.h - dy) + 'px';
+    if (!t0.full) { panel.style.maxHeight = 'none'; panel.style.height = Math.min(window.innerHeight, t0.h - dy) + 'px'; }
     else panel.style.transform = 'translateY(' + Math.max(0, dy) + 'px)';
   }, { passive: false });
   const endTouch = cancel => {

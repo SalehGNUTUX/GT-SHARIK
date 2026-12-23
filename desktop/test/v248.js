@@ -110,16 +110,17 @@ function png(file, r, g, b) {
     const ff = await box(P, '#msheet .mspanel'), vh = await P.evaluate(() => innerHeight);
     check('…no taller than the screen (so its list scrolls)', ff.height <= vh + 1, JSON.stringify([ff.height, vh]));
     // a short drag up comes back
+    await sleep(600);                                            // the tap right after a drag is not taken
     await P.click('#msheet .mshead .iconbtn'); await P.waitForFunction(() => !document.querySelector('#msheet.full'), null, { timeout: 3000 }).catch(() => {});
     await sleep(400);
     const pb2 = await box(P, '#msheet .mspanel');
     await cd.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: pb2.y + 30 }] });
     for (let k = 1; k <= 3; k++) { await cd.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: pb2.y + 30 - k * 15 }] }); await sleep(16); }
     await cd.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await sleep(500);
+    await sleep(600);
     const pb3 = await box(P, '#msheet .mspanel');
     check('a short drag: it goes back to its place', !(await P.evaluate(() => !!document.querySelector('#msheet.full'))) && Math.abs(pb3.height - pb2.height) < 4, JSON.stringify([pb2.height, pb3.height]));
-    await P.click('#msclose');
+    await P.click('#msclose');                                   // the camera's close (the panel is small again)
   } catch (e) { console.log('ERR', e.stack || e); fails++; }
   finally {
     await A.app.close().catch(() => {}); await B.app.close().catch(() => {});
