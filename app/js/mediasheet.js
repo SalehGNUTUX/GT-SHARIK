@@ -28,11 +28,16 @@ export function openMediaSheet(o) {
   // ------------------------------------------------------------------ the camera
   const video = h('video', { class: 'mscamv', autoplay: '', muted: '', playsinline: '' });
   video.muted = true;
+  // 2.4.7: hidden until the camera's picture is there — no grey frame with a play sign before it
+  video.addEventListener('playing', () => video.classList.add('live'));
   const camNote = h('div', { class: 'msnote', hidden: true });
   const recClock = h('div', { class: 'msrec', hidden: true, dir: 'ltr' });
   const shutter = h('button', { class: 'msshutter', id: 'msshutter', type: 'button', title: t('msShutter'), 'aria-label': t('msShutter') }, h('i'));
   const flip = h('button', { class: 'iconbtn msflip', id: 'msflip', type: 'button', title: t('msFlip'), 'aria-label': t('msFlip'), onclick: () => { facing = facing === 'user' ? 'environment' : 'user'; startCam(); } }, icon('camSwitch'));
   const pickIn = h('input', { type: 'file', multiple: true, accept: 'image/*,video/*', class: 'hidden', onchange: () => { const fs = [...pickIn.files]; pickIn.value = ''; if (fs.length) review(fs.map(f => ({ file: f, type: f.type, name: f.name }))); } });
+  // 2.4.7: a video with one tap (tap again to stop), beside the round button that still does both
+  const vidBtn = h('button', { class: 'iconbtn msvid', id: 'msvid', type: 'button', title: t('msVideo'), 'aria-label': t('msVideo'), 'aria-pressed': 'false',
+    onclick: () => { if (rec) stopRec(false); else startRec(); } }, icon('video'));
   const galBtn = h('button', { class: 'iconbtn msgal', id: 'msgal', type: 'button', title: t('msGallery'), 'aria-label': t('msGallery'), onclick: () => pickIn.click() }, icon('image'));
   const close = () => {
     if (closed) return; closed = true;
@@ -42,7 +47,7 @@ export function openMediaSheet(o) {
   };
   const cam = h('div', { class: 'mscam' }, video, camNote, recClock,
     h('div', { class: 'mstop' }, h('button', { class: 'iconbtn', id: 'msclose', type: 'button', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close'))),
-    h('div', { class: 'msctl' }, galBtn, shutter, flip), h('div', { class: 'mshint', text: t('msHint') }), pickIn);
+    h('div', { class: 'msctl' }, galBtn, vidBtn, shutter, flip), h('div', { class: 'mshint', text: t('msHint') }), pickIn);
 
   async function startCam() {
     stopCam(); camNote.hidden = true;
@@ -54,7 +59,7 @@ export function openMediaSheet(o) {
       await video.play().catch(() => {});
     } catch (e) { camNote.textContent = t('msNoCam'); camNote.hidden = false; }
   }
-  function stopCam() { if (stream) stream.getTracks().forEach(k => k.stop()); stream = null; video.srcObject = null; }
+  function stopCam() { if (stream) stream.getTracks().forEach(k => k.stop()); stream = null; video.srcObject = null; video.classList.remove('live'); }
 
   async function photo() {
     if (!stream) return;
@@ -92,10 +97,12 @@ export function openMediaSheet(o) {
     };
     rec = r; r.start(1000); recT0 = Date.now();
     shutter.classList.add('rec'); recClock.hidden = false; recClock.textContent = '● 0:00';
+    vidBtn.classList.add('rec'); vidBtn.setAttribute('aria-pressed', 'true'); vidBtn.title = t('msVideoStop'); vidBtn.setAttribute('aria-label', vidBtn.title); vidBtn.replaceChildren(icon('stop'));
     recTimer = setInterval(() => { recClock.textContent = '● ' + clock(Date.now() - recT0); }, 500);
   }
   function stopRec(cancel) {
     clearInterval(recTimer); recClock.hidden = true; shutter.classList.remove('rec');
+    vidBtn.classList.remove('rec'); vidBtn.setAttribute('aria-pressed', 'false'); vidBtn.title = t('msVideo'); vidBtn.setAttribute('aria-label', vidBtn.title); vidBtn.replaceChildren(icon('video'));
     const r = rec; rec = null; if (!r) return;
     r.cancelled = !!cancel; try { r.stop(); } catch (e) {}
   }
@@ -104,9 +111,11 @@ export function openMediaSheet(o) {
   shutter.addEventListener('pointerdown', e => {
     if (e.button !== 0) return; held = false;
     try { shutter.setPointerCapture(e.pointerId); } catch (x) {}
-    holdT = setTimeout(() => { held = true; startRec(); }, HOLD_MS);
+    holdT = setTimeout(() => { if (rec) return; held = true; startRec(); }, HOLD_MS);
   });
-  const release = () => { clearTimeout(holdT); if (held) { held = false; stopRec(false); } else if (holdT) photo(); holdT = 0; };
+  let tapRec = false;                                         // a video started with the video button, not by holding
+  shutter.addEventListener('pointerdown', () => { tapRec = !!rec && !held; }, true);
+  const release = () => { clearTimeout(holdT); if (held) { held = false; stopRec(false); } else if (holdT) { if (tapRec) stopRec(false); else photo(); } holdT = 0; tapRec = false; };
   shutter.addEventListener('pointerup', release);
   shutter.addEventListener('pointercancel', () => { clearTimeout(holdT); holdT = 0; if (held) { held = false; stopRec(false); } });
   shutter.addEventListener('contextmenu', e => e.preventDefault());
@@ -131,22 +140,26 @@ export function openMediaSheet(o) {
     lay.classList.toggle('full', on);
     if (on) { stopRec(true); stopCam(); } else startCam();
   }
-  // dragging the panel up shows all of them; down (from the top of the list) gives the camera back
-  let y0 = null, gridTop = true;
-  panel.addEventListener('pointerdown', e => { y0 = e.clientY; gridTop = grid.scrollTop <= 0; }, true);
-  panel.addEventListener('pointerup', e => {
-    if (y0 === null) return; const dy = e.clientY - y0; y0 = null;
-    if (dy < -50 && !lay.classList.contains('full')) setFull(true);
-    else if (dy > 70 && lay.classList.contains('full') && gridTop) setFull(false);
-  }, true);
-  panel.addEventListener('pointercancel', () => { y0 = null; }, true);
-  // a list that scrolls sideways in the small panel: a swipe up there is also a drag
-  panel.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; gridTop = grid.scrollTop <= 0; }, { passive: true });
-  panel.addEventListener('touchend', e => {
-    if (y0 === null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null;
-    if (dy < -50 && !lay.classList.contains('full')) setFull(true);
-    else if (dy > 70 && lay.classList.contains('full') && gridTop) setFull(false);
-  }, { passive: true });
+  // dragging the panel up shows all of them; down (from the top of the list) gives the camera back. 2.4.7: decided
+  // while the finger moves, by touches alone — the row that scrolls sideways used to take the swipe (its pointer events
+  // are cancelled as the page starts to scroll, which also forgot where the finger began)
+  let t0 = null;
+  const decide = (dx, dy) => {
+    if (Math.abs(dy) < 40 || Math.abs(dy) < Math.abs(dx) * 1.2) return false;
+    if (dy < 0 && !lay.classList.contains('full')) { setFull(true); return true; }
+    if (dy > 0 && lay.classList.contains('full') && t0.top && grid.scrollTop <= 0) { setFull(false); return true; }
+    return false;
+  };
+  panel.addEventListener('touchstart', e => { const p = e.touches[0]; t0 = e.touches.length === 1 ? { x: p.clientX, y: p.clientY, top: grid.scrollTop <= 0 } : null; }, { passive: true });
+  panel.addEventListener('touchmove', e => { if (!t0) return; const p = e.touches[0]; if (decide(p.clientX - t0.x, p.clientY - t0.y)) { t0 = null; skipTap = Date.now(); } }, { passive: true });
+  panel.addEventListener('touchend', () => { t0 = null; }, { passive: true });
+  panel.addEventListener('touchcancel', () => { t0 = null; }, { passive: true });
+  // a mouse (computer): the same with the pointer
+  let m0 = null;
+  panel.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') m0 = { x: e.clientX, y: e.clientY, top: grid.scrollTop <= 0 }; }, true);
+  panel.addEventListener('pointerup', e => { if (!m0) return; const s0 = m0; m0 = null; t0 = s0; if (decide(e.clientX - s0.x, e.clientY - s0.y)) skipTap = Date.now(); t0 = null; }, true);
+  let skipTap = 0;                                             // the tap that ends a drag is not a choice
+  panel.addEventListener('click', e => { if (Date.now() - skipTap < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
 
   const byTok = new Map();
   function paintChosen() {

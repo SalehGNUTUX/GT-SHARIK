@@ -1364,7 +1364,7 @@ export class Core {
     return this._newOutgoing(chat, { kind: 'text', text, ...this._meta(meta) });
   }
 
-  _meta(meta) { const o = {}; const re = cleanRe(meta && meta.re); if (re) o.re = re; if (meta && meta.fw) o.fw = true; const alb = cleanAlb(meta && meta.alb); if (alb) o.alb = alb; return o; }
+  _meta(meta) { const o = {}; const re = cleanRe(meta && meta.re); if (re) o.re = re; if (meta && meta.fw) o.fw = true; const alb = cleanAlb(meta && meta.alb); if (alb) o.alb = alb; if (meta && meta.md === true) o.md = true; return o; }   // md (2.4.7): written in Markdown
 
   /** The short copy of a message that a reply carries. */
   quote(m, album = 0) {
@@ -1385,7 +1385,7 @@ export class Core {
     }
     let sent = 0;
     for (const chat of chats) {
-      const r = m.kind === 'text' ? await this.sendText(chat, m.text, { fw: true })
+      const r = m.kind === 'text' ? await this.sendText(chat, m.text, { fw: true, md: !!m.md })
         : await this.sendFile(chat, blob, m.kind, m.file.name, m.file.dur ? { dur: m.file.dur } : {}, { fw: true });
       if (r) sent++;
     }
@@ -1493,6 +1493,7 @@ export class Core {
     if (m.re) head.re = m.re;
     if (m.fw) head.fw = true;
     if (m.alb) head.alb = m.alb;
+    if (m.md) head.md = true;
     if (m.kind === 'text') {
       head.text = m.text;
       await this._send(conn, head);
@@ -2001,6 +2002,7 @@ export class Core {
     const o = { t: 'msg', id: m.id, ts: m.ts, kind: m.kind, g: m.chat };
     if (m.re) o.re = m.re;
     if (m.alb) o.alb = m.alb;
+    if (m.md) o.md = true;
     if (m.fw) o.fw = true;
     if (m.kind === 'text') o.text = m.text;
     else if ((m.kind === 'voice' || m.kind === 'image') && m.file && m.file.inApp && m.file.size <= CARRY_FILE) {

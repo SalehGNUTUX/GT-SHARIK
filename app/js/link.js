@@ -463,7 +463,7 @@ export class Link {
       id: x.id, chat: x.chat, from: x.from, ts: Number(x.ts) || 0, kind: x.kind, state: x.state, mt: Number(x.mt) || 0,
       ...(typeof x.text === 'string' ? { text: x.text.slice(0, 8000) } : {}),
       ...(cleanRe(x.re) ? { re: cleanRe(x.re) } : {}), ...(x.fw ? { fw: true } : {}),
-      ...(cleanAlb(x.alb) ? { alb: cleanAlb(x.alb) } : {}),
+      ...(cleanAlb(x.alb) ? { alb: cleanAlb(x.alb) } : {}), ...(x.md === true ? { md: true } : {}),
       ...(Array.isArray(x.to) ? { to: x.to.filter(id => ID_RE.test(id)).slice(0, 64) } : {}),
       ...(Array.isArray(x.todo) ? { todo: x.todo.filter(id => ID_RE.test(id)).slice(0, 64) } : {}),
       ...(x.acks && typeof x.acks === 'object' ? { acks: Object.fromEntries(Object.entries(x.acks).filter(([k, v]) => ID_RE.test(k) && (v === 'delivered' || v === 'read'))) } : {}),

@@ -68,6 +68,35 @@ PY
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; UI=$(adb shell cat /sdcard/ui.xml 2>/dev/null)
   check "open the folder: the app's folder itself in the files app" $([[ $TOP != *ViewDownloadsActivity* && $UI == *GT-SHARIK* ]] && echo 1 || echo 0) "$TOP"
   adb shell am start -n $P/.MainActivity > /dev/null; sleep 3
+  # ---- 2.4.7: a video without a picture yet (the camera as it starts) shows no grey frame with a play sign
+  js "(()=>{const v=document.createElement('video');v.id='__pv';v.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483647;background:#000';document.body.append(v);return 1})()" > /dev/null; sleep 1
+  adb exec-out screencap -p > "$OUT/poster-$L.png" 2>/dev/null
+  js "document.getElementById('__pv').remove()" > /dev/null
+  PV=$(python3 - "$OUT/poster-$L.png" <<'PY'
+import struct, sys, zlib
+d = open(sys.argv[1], 'rb').read(); i = 8; idat = b''; w = h = 0
+while i < len(d):
+    n, t = struct.unpack('>I4s', d[i:i + 8]); c = d[i + 8:i + 8 + n]; i += 12 + n
+    if t == b'IHDR': w, h, bd, ct = struct.unpack('>IIBB', c[:10]); bpp = {6: 4, 2: 3}[ct]
+    elif t == b'IDAT': idat += c
+raw = zlib.decompress(idat); st = w * bpp; prev = bytearray(st); rows = []
+for y in range(h):
+    f = raw[y * (st + 1)]; line = bytearray(raw[y * (st + 1) + 1:(y + 1) * (st + 1)])
+    for x in range(st):
+        a = line[x - bpp] if x >= bpp else 0; b = prev[x]; cc = prev[x - bpp] if x >= bpp else 0
+        if f == 1: line[x] = (line[x] + a) & 255
+        elif f == 2: line[x] = (line[x] + b) & 255
+        elif f == 3: line[x] = (line[x] + (a + b) // 2) & 255
+        elif f == 4:
+            p = a + b - cc; pa, pb, pc = abs(p - a), abs(p - b), abs(p - cc)
+            line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else cc)) & 255
+    rows.append(line); prev = line
+# the middle of the screen, where the poster's play sign would be: grey or white points counted
+grey = sum(1 for y in range(h * 2 // 5, h * 3 // 5, 4) for x in range(w * 2 // 5, w * 3 // 5, 4) if min(rows[y][x * bpp:x * bpp + 3]) > 60)
+print(grey)
+PY
+)
+  check "a video with no picture yet: no grey frame (default poster clear)" $([ "${PV:-999}" -lt 5 ] && echo 1 || echo 0) "$PV light points"
 fi
 for i in $(seq 60); do adb shell dumpsys wifi | grep -q "mWifiInfo.*COMPLETED" && break; sleep 1; done; net "[0-9]+"
 js "window.__net=0; sharikNative.net.onNetChange && sharikNative.net.onNetChange(()=>{window.__net++}); 1" > /dev/null

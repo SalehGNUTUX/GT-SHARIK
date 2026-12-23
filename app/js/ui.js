@@ -9,6 +9,7 @@ import * as A from './accounts.js';
 import { Link } from './link.js';
 import { emojiPanel, onlyEmojis, bigEmojis } from './emoji.js';
 import { openMediaSheet } from './mediasheet.js';
+import { mdNodes, mdPlain, MD_HELP } from './markdown.js';
 import { Walls, WALLS } from './walls.js';
 import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, shareText, SITE, REPO } from './i18n.js';
 import { icon, netIcon } from './icons.js';
@@ -955,7 +956,7 @@ function previewOf(it) {
   const k = { text: null, image: ['image', t('photo')], voice: ['mic', t('voiceMsg')], file: ['file', m.file && m.file.name], call: ['phone', callLabel(m)], game: ['gamepad', gui.logLabel(m)] }[m.kind];
   // the text goes in its own span so a long name or line is cut with "…" instead of widening the list
   const txt = s => h('span', { class: 'pt', dir: 'auto', text: s });
-  if (m.kind === 'text') p.append(txt(m.text.split('\n')[0]));
+  if (m.kind === 'text') p.append(txt(shown(m).split('\n').find(l => l.trim()) || ''));
   else if (m.kind === 'sys') p.append(txt(sysText(m)));
   else if (k) p.append(icon(k[0]), txt(k[1] || ''));
   return p;
@@ -1106,9 +1107,9 @@ function bubble(m, mine) {
   const b = h('div', { class: 'bubble' });
   if (m.fw) b.append(h('div', { class: 'fwd' }, icon('forward'), t('forwarded')));
   if (m.re) b.append(quoteBox(m.re, m.chat));
-  const emo = m.kind === 'text' && !m.re && !m.fw && onlyEmojis(m.text);   // the list of emojis, or false
+  const emo = m.kind === 'text' && !m.re && !m.fw && !m.md && onlyEmojis(m.text);   // the list of emojis, or false
   if (emo) { b.classList.add('emoonly'); b.append(bigEmojis(h, emo)); }
-  else if (m.kind === 'text') b.append(h('div', { class: 'text', dir: 'auto' }, ...linkify(m.text)));
+  else if (m.kind === 'text') b.append(m.md ? h('div', { class: 'text md', dir: 'auto' }, ...mdNodes(m.text, MD_ENV)) : h('div', { class: 'text', dir: 'auto' }, ...linkify(m.text)));
   else if (m.alb && albumOf(m).length > 1) {
     const g = albumOf(m);
     b.classList.add('media', 'albumb'); b.append(albumGrid(g));
@@ -1444,6 +1445,12 @@ function dropMedia() { if (!ui.media) return; for (const b of ui.media.values())
 // when the name was written in others), then it opens outside Sharik: the browser, or the app the phone has for it.
 // Only http and https: nothing that could run something here, or reach a file of this device.
 const LINK_RE = /\b(?:https?:\/\/|www\.)[^\s<>"'«»]+/gi;
+// 2.4.7: a message written in Markdown, drawn with the same links (checked, asked before opening) as any message
+const shown = m => m.md ? mdPlain(m.text) : m.text;
+const MD_ENV = {
+  h, plain: s => linkify(s),
+  link: (href, label) => { const c = cleanLink(href); return c ? h('a', { class: 'mlink', href: c, dir: 'auto', text: label, rel: 'noopener noreferrer', title: c, onclick: e => { e.preventDefault(); e.stopPropagation(); openLink(c); } }) : null; },
+};
 function linkify(text) {
   const out = []; let last = 0;
   for (const mm of String(text).matchAll(LINK_RE)) {
@@ -1641,7 +1648,7 @@ function onMessage(m, notify) {
   if (notify && m.from !== core.myId && !core.isQuiet(m.chat) && (ui.chat !== m.chat || !document.hasFocus() || lock.locked)) {
     const who = core.displayName(m.from);
     // with the app's lock on, an alert says who wrote, never what
-    const body = lock.on ? t('newMsg') : m.kind === 'text' ? m.text.slice(0, 120) : m.kind === 'call' ? callLabel(m) : m.kind === 'game' ? gui.logLabel(m) : m.kind === 'voice' ? t('voiceMsg') : m.kind === 'image' ? t('photo') : (m.file && m.file.name);
+    const body = lock.on ? t('newMsg') : m.kind === 'text' ? shown(m).slice(0, 120) : m.kind === 'call' ? callLabel(m) : m.kind === 'game' ? gui.logLabel(m) : m.kind === 'voice' ? t('voiceMsg') : m.kind === 'image' ? t('photo') : (m.file && m.file.name);
     if (native.popup && !document.hasFocus()) native.popup({ kind: 'msg', who: m.from, ref: m.chat, title: core.groups.has(m.chat) ? who + ' — ' + core.groups.get(m.chat).name : who, body: body || '',
       tag: '💬 ' + t('newMsg'), actions: [{ id: 'close', label: t('close'), style: 'plain' }, { id: 'open', label: t('reply'), style: 'main' }], ttl: 8000 });
     else native.attention(t('notifMsg', who), body || '');
@@ -1724,7 +1731,7 @@ function onReacted(m, from, e) {
   const k = from + m.id, last = (ui.rxSaid ||= new Map()).get(k) || 0;
   if (Date.now() - last < 60000) return;
   ui.rxSaid.set(k, Date.now()); if (ui.rxSaid.size > 200) ui.rxSaid.delete(ui.rxSaid.keys().next().value);
-  const who = core.displayName(from), what = m.kind === 'text' ? m.text.slice(0, 80) : m.kind === 'voice' ? t('voiceMsg') : m.kind === 'image' ? t('photo') : (m.file && m.file.name) || '';
+  const who = core.displayName(from), what = m.kind === 'text' ? shown(m).slice(0, 80) : m.kind === 'voice' ? t('voiceMsg') : m.kind === 'image' ? t('photo') : (m.file && m.file.name) || '';
   const body = lock.on ? t('reacted') : e + ' ' + t('reactedTo', what);
   if (native.popup && !document.hasFocus()) native.popup({ kind: 'msg', who: from, ref: m.chat, title: core.groups.has(m.chat) ? who + ' — ' + core.groups.get(m.chat).name : who, body,
     tag: '💬 ' + t('reacted'), actions: [{ id: 'close', label: t('close'), style: 'plain' }, { id: 'open', label: t('open'), style: 'main' }], ttl: 6000 });
@@ -1800,12 +1807,20 @@ function renderComposer() {
     const v = ta.value; if (!v.trim()) return;
     // changing a message already sent: the draft that was there before comes back
     if (ui.edit && ui.edit.chat === id) { const e = ui.edit; ui.edit = null; core.editText(e.id, v); (ui.drafts ||= {})[id] = e.draft || ''; renderComposer(); return; }
-    ta.value = ''; (ui.drafts ||= {})[id] = ''; autosize(); setAction(); core.sendText(id, v, takeReply(id));
+    ta.value = ''; (ui.drafts ||= {})[id] = ''; ui.bigNo = null; setBig(false); setPreview(false); autosize(); setAction();
+    core.sendText(id, v, { ...(takeReply(id) || {}), ...(mdOn() ? { md: true } : {}) });
   };
-  const autosize = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
-  ta.addEventListener('input', () => { if (ui.edit && ui.edit.chat === id) { ui.edit.text = ta.value; autosize(); setAction(); return; } (ui.drafts ||= {})[id] = ta.value; autosize(); setAction(); if (ta.value) core.typing(id); });
+  // 2.4.7: the large writing field — square, above the keyboard — opens by itself when writing starts on a phone (not
+  // again once made small for this text); its button makes it small or large at any time
+  const autosize = () => { if (comp.classList.contains('big')) { ta.style.height = ''; return; } ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
+  ta.addEventListener('input', () => {
+    if (ta.value && !comp.classList.contains('big') && ui.bigNo !== id && native && native.platform === 'phone') setBig(true);
+    if (ui.edit && ui.edit.chat === id) { ui.edit.text = ta.value; autosize(); setAction(); return; }
+    (ui.drafts ||= {})[id] = ta.value; autosize(); setAction(); if (ta.value) core.typing(id);
+  });
   ta.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.edit && ui.edit.chat === id) { e.preventDefault(); e.stopPropagation(); endEdit(); } });
-  ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+  // Enter sends; in the large field (a place to write at length) Enter is a new line and the button sends
+  ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !comp.classList.contains('big')) { e.preventDefault(); send(); } });
   ta.addEventListener('paste', e => { const fs = [...(e.clipboardData && e.clipboardData.files || [])]; if (fs.length) { e.preventDefault(); sendFiles(fs); } });
   action.addEventListener('click', () => { if (ta.value.trim()) send(); else startRecording(); });
   holdMic(action, () => !ta.value.trim());
@@ -1834,10 +1849,61 @@ function renderComposer() {
   emoBtn.addEventListener('click', e => { e.stopPropagation(); togglePanel(ui.emoOpen === 'send' ? false : 'send'); });
   emoIn.addEventListener('click', e => { e.stopPropagation(); togglePanel(ui.emoOpen === 'insert' ? false : 'insert'); });
   ta.addEventListener('focus', () => { if (ui.emoOpen && window.innerWidth <= 760) togglePanel(false); });   // phone: the keyboard or the panel, not both
-  el.append(panelBox, h('div', { class: 'composer' },
-    h('button', { class: 'iconbtn', title: t('attach'), onclick: () => file.click() }, icon('attach')), file,
-    h('button', { class: 'iconbtn', id: 'cambtn', type: 'button', title: t('camera'), 'aria-label': t('camera'), onclick: () => cameraSheet(id) }, icon('camera')),
-    emoBtn, h('div', { class: 'tawrap' }, ta, emoIn), action));
+  // ---- 2.4.7: two rows — the box and its send/record button, then attach, camera, emoji and Markdown
+  const sizeBtn = h('button', { class: 'tasize', id: 'tasize', type: 'button' });
+  const prevBox = h('div', { class: 'mdprev text md', id: 'mdprev', dir: 'auto', hidden: true });
+  const prevBtn = h('button', { class: 'mdtool', id: 'mdpreview', type: 'button', title: t('mdPreview'), 'aria-label': t('mdPreview'), 'aria-pressed': 'false' }, icon('eye'));
+  function setPreview(on) {
+    prevBox.hidden = !on; ta.hidden = on; prevBtn.setAttribute('aria-pressed', String(on)); prevBtn.classList.toggle('on', on);
+    if (on) prevBox.replaceChildren(...(ta.value.trim() ? mdNodes(ta.value, MD_ENV) : [h('p', { class: 'muted', text: t('mdNothing') })]));
+  }
+  prevBtn.onclick = () => setPreview(prevBox.hidden);
+  function setBig(on) {
+    comp.classList.toggle('big', on);
+    sizeBtn.replaceChildren(icon(on ? 'compress' : 'expand'));
+    sizeBtn.title = t(on ? 'taSmall' : 'taBig'); sizeBtn.setAttribute('aria-label', sizeBtn.title); sizeBtn.setAttribute('aria-expanded', String(on));
+    if (!on) setPreview(false);
+    ui.big = on ? id : null; autosize();
+  }
+  sizeBtn.onclick = () => { const on = !comp.classList.contains('big'); if (!on) ui.bigNo = id; setBig(on); ta.focus(); };
+  // Markdown (off unless turned on): the MD button turns it on and off; held, it shows the basics
+  const mdBtn = h('button', { class: 'iconbtn mdbtn', id: 'mdbtn', type: 'button', text: 'MD' });
+  const paintMd = () => { const on = mdOn(); mdBtn.classList.toggle('on', on); mdBtn.setAttribute('aria-pressed', String(on)); mdBtn.title = t(on ? 'mdOnHint' : 'mdOffHint'); mdBtn.setAttribute('aria-label', mdBtn.title); comp.classList.toggle('mdon', on); if (!on) setPreview(false); };
+  onHold(mdBtn, () => mdHelp(), () => { setMdOn(!mdOn()); paintMd(); toast(t(mdOn() ? 'mdTurnedOn' : 'mdTurnedOff')); });
+  // the tools: marks around what is chosen, or at the start of its lines
+  const wrap = (a, b = a, hold = '') => {
+    const s0 = ta.selectionStart ?? ta.value.length, s1 = ta.selectionEnd ?? s0, sel = ta.value.slice(s0, s1) || hold;
+    ta.value = ta.value.slice(0, s0) + a + sel + b + ta.value.slice(s1);
+    ta.setSelectionRange(s0 + a.length, s0 + a.length + sel.length); ta.focus(); ta.dispatchEvent(new Event('input'));
+  };
+  const lines = (pre, numbered = false) => {
+    const s0 = ta.selectionStart ?? 0, s1 = ta.selectionEnd ?? s0, from = ta.value.lastIndexOf('\n', s0 - 1) + 1;
+    const toE = ta.value.indexOf('\n', s1), to = toE < 0 ? ta.value.length : toE;
+    const done = ta.value.slice(from, to).split('\n').map((l, k) => (numbered ? (k + 1) + '. ' : pre) + l).join('\n');
+    ta.value = ta.value.slice(0, from) + done + ta.value.slice(to);
+    ta.setSelectionRange(from + done.length, from + done.length); ta.focus(); ta.dispatchEvent(new Event('input'));
+  };
+  const tool = (id_, label, title, fn, cls = '') => h('button', { class: 'mdtool ' + cls, id: 'md' + id_, type: 'button', title: t(title), 'aria-label': t(title), onmousedown: e => e.preventDefault(), onclick: fn }, label);
+  const mdbar = h('div', { class: 'mdbar', id: 'mdbar', role: 'toolbar', 'aria-label': t('mdTools') },
+    tool('b', h('b', { text: 'B' }), 'mdBold', () => wrap('**', '**', t('mdSample'))),
+    tool('i', h('i', { text: 'I' }), 'mdItalic', () => wrap('*', '*', t('mdSample'))),
+    tool('s', h('s', { text: 'S' }), 'mdStrike', () => wrap('~~', '~~', t('mdSample'))),
+    tool('h', 'H', 'mdHeading', () => lines('# ')),
+    tool('q', '❝', 'mdQuote', () => lines('> ')),
+    tool('ul', '•', 'mdList', () => lines('- ')),
+    tool('ol', '1.', 'mdNumbered', () => lines('', true)),
+    tool('c', h('code', { text: '</>' }), 'mdCode', () => (ta.value.slice(ta.selectionStart, ta.selectionEnd).includes('\n') ? wrap('```\n', '\n```') : wrap('`', '`', 'code'))),
+    tool('a', icon('link'), 'mdLink', () => { const s0 = ta.selectionStart, s1 = ta.selectionEnd, sel = ta.value.slice(s0, s1) || t('mdSample'); ta.value = ta.value.slice(0, s0) + '[' + sel + '](https://)' + ta.value.slice(s1); const at = s0 + sel.length + 3 + 8; ta.setSelectionRange(at, at); ta.focus(); ta.dispatchEvent(new Event('input')); }),
+    prevBtn);
+  const comp = h('div', { class: 'composer col', id: 'comp' },
+    mdbar,
+    h('div', { class: 'crow' }, h('div', { class: 'tawrap' }, ta, prevBox, emoIn, sizeBtn), action),
+    h('div', { class: 'ctools' },
+      h('button', { class: 'iconbtn', id: 'attachbtn', type: 'button', title: t('attach'), 'aria-label': t('attach'), onclick: () => file.click() }, icon('attach')), file,
+      h('button', { class: 'iconbtn', id: 'cambtn', type: 'button', title: t('camera'), 'aria-label': t('camera'), onclick: () => cameraSheet(id) }, icon('camera')),
+      emoBtn, mdBtn));
+  setBig(ui.big === id && !!ta.value); paintMd();
+  el.append(panelBox, comp);
   togglePanel(ui.emoOpen === 'send' || ui.emoOpen === 'insert' ? ui.emoOpen : false);
   // drag and drop files onto the chat
   const main = $('#main');
@@ -1898,6 +1964,23 @@ function refusedText(may) {
 const ALBUM_MAX = 30;
 const isPhotoFile = f => /^image\/(jpeg|png|webp|gif)$/.test(f.type);
 const isAlbumItem = f => isPhotoFile(f) || /^video\//.test(f.type) || VIDEO_EXT.test(f.name || '');
+// ------------------------------------------------------------------ Markdown in the box (2.4.7)
+const mdOn = () => localStorage.getItem('sharik.md') === '1';            // off unless the person turns it on
+const setMdOn = on => localStorage.setItem('sharik.md', on ? '1' : '0');
+/** A button with a tap (fn) and a long press or right click (held). */
+function onHold(btn, held, tap) {
+  let timer = null, fired = false;
+  btn.addEventListener('pointerdown', e => { if (e.button !== 0) return; fired = false; clearTimeout(timer); timer = setTimeout(() => { fired = true; timer = null; held(); }, 500); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(ev, () => { clearTimeout(timer); timer = null; });
+  btn.addEventListener('contextmenu', e => { e.preventDefault(); if (!fired) { fired = true; held(); } });
+  btn.addEventListener('click', e => { e.preventDefault(); if (fired) { fired = false; return; } tap(); });
+}
+/** The basics of Markdown: what is typed, and what it gives. */
+function mdHelp() {
+  const rows = MD_HELP.map(([typed, k]) => h('div', { class: 'mdhrow' }, h('code', { class: 'mdtyped', dir: 'auto', text: typed.replace('نص', t('mdSample')).replace('عنوان', t('mdHeadingW')).replace('اقتباس', t('mdQuoteW')).replace(/عنصر/g, t('mdItemW')) }),
+    h('div', { class: 'mdgives text md', dir: 'auto' }, ...mdNodes(typed.replace('نص', t('mdSample')).replace('عنوان', t('mdHeadingW')).replace('اقتباس', t('mdQuoteW')).replace(/عنصر/g, t('mdItemW')), MD_ENV)), h('small', { class: 'muted', text: t('mdK_' + k) })));
+  dialog('mdhelp', t('mdHelpT'), [h('p', { class: 'muted', text: t(mdOn() ? 'mdHelpOn' : 'mdHelpOff') }), h('div', { class: 'mdhelp', id: 'mdhelp' }, rows)]);
+}
 /** The camera button (2.4.6): a photo or a video taken now, or the latest of the phone, with a message. */
 function cameraSheet(chat) {
   if (ui.emoClose) ui.emoClose();
@@ -2145,7 +2228,7 @@ function quoteBox(re, chat = ui.chat) {
   // who said it and what (2.4.5): from the message itself when it is here, not as the sender of the reply tells it;
   // a quote of something not in this chat is shown as it came, with no picture (it may not show another chat's photo)
   const here = ui.msgMap && ui.msgMap.get(re.id);
-  if (here && here.chat === chat) re = { ...re, from: here.from, kind: re.kind === 'album' ? 'album' : (here.kind === 'image' || here.kind === 'voice' || here.kind === 'file') ? here.kind : 'text', text: here.kind === 'text' ? String(here.text || '').slice(0, 200) : here.file ? String(here.file.name || '').slice(0, 200) : re.text };
+  if (here && here.chat === chat) re = { ...re, from: here.from, kind: re.kind === 'album' ? 'album' : (here.kind === 'image' || here.kind === 'voice' || here.kind === 'file') ? here.kind : 'text', text: here.kind === 'text' ? String(shown(here) || '').slice(0, 200) : here.file ? String(here.file.name || '').slice(0, 200) : re.text };
   const k = { image: 'image', voice: 'mic', file: 'file', album: 'image' }[re.kind];
   const body = re.kind === 'text' ? re.text : re.kind === 'image' ? t('photo') : re.kind === 'voice' ? t('voiceMsg') : re.kind === 'album' ? t('albumN', re.n) : (re.text || t('file'));
   const q = h('div', { class: 'quote', onclick: () => jumpTo(re.id) },
@@ -2317,7 +2400,7 @@ function pickRows(chats, chosen, onChange) {
 }
 function msgLine(m) {
   const k = { image: 'image', voice: 'mic', file: 'file', text: 'comments' }[m.kind] || 'file';
-  const what = m.kind === 'text' ? m.text.split('\n')[0].slice(0, 120) : m.kind === 'image' ? t('photo') : m.kind === 'voice' ? t('voiceMsg') : m.file.name;
+  const what = m.kind === 'text' ? shown(m).split('\n')[0].slice(0, 120) : m.kind === 'image' ? t('photo') : m.kind === 'voice' ? t('voiceMsg') : m.file.name;
   return h('div', { class: 'sharefile' }, icon(k), h('span', { dir: 'auto', text: what }), m.file ? h('small', { text: size(m.file.size || 0) }) : null);
 }
 function forwardDialog(list) {

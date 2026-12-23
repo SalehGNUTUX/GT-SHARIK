@@ -1446,3 +1446,52 @@ b.rollt.roll > span { display: inline-block; animation: rollt var(--rt, 8s) ease
 .filegal .galcell.gaudio, .filegal .galcell.gdoc { grid-column: span 2; aspect-ratio: auto; min-height: 72px; flex-direction: row; justify-content: flex-start; padding: .5rem .6rem; text-align: start; }
 .filegal .galname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
 .filegal .galsub { position: absolute; left: 0; right: 0; bottom: 0; padding: .15rem .35rem; font-size: .66rem; background: linear-gradient(transparent, rgba(0,0,0,.65)); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: start; }
+
+/* ---------------------------------------------------------------- 2.4.7: the composer in two rows, the large field */
+.composer.col { flex-direction: column; align-items: stretch; gap: .35rem; padding: .45rem .6rem calc(.4rem + env(safe-area-inset-bottom)); }
+.composer .crow { display: flex; align-items: flex-end; gap: .45rem; }
+.composer .ctools { display: flex; align-items: center; justify-content: space-around; gap: .2rem; }
+.composer .ctools .iconbtn { width: 42px; height: 38px; }
+.composer .mdbtn { font: 700 .82rem/1 system-ui, sans-serif; letter-spacing: .02em; border: 1.5px solid currentColor; border-radius: 8px; width: auto !important; height: 30px !important; padding: 0 .5rem; color: var(--muted); background: transparent; }
+.composer .mdbtn.on { color: #fff; background: var(--accent); border-color: var(--accent); }
+.composer .tasize { position: absolute; inset-inline-end: .35rem; top: .3rem; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.composer .tasize:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.composer .tasize svg { width: 15px; height: 15px; }
+html[dir=rtl] .composer .tawrap textarea { padding-left: 4.6rem; }
+html[dir=ltr] .composer .tawrap textarea { padding-right: 4.6rem; }
+.composer .emoin { inset-inline-end: 2.2rem; }
+/* large: a square place to write, above the keyboard, with the tools when Markdown is on */
+.composer.big .crow { align-items: stretch; }
+.composer.big .tawrap { flex-direction: column; }
+.composer.big textarea, .composer.big .mdprev { height: min(46vh, 92vw) !important; max-height: none; min-height: 160px; border-radius: 16px; padding-top: 2.4rem !important; overflow-y: auto; }
+.composer.big .crow .sendbtn { align-self: flex-end; }
+.composer .mdprev { flex: 1; border: 1px solid var(--accent); background: var(--panel2); padding: .6rem .9rem; border-radius: 22px; min-height: 42px; max-height: 140px; overflow-y: auto; }
+.composer .mdprev[hidden], .composer textarea[hidden] { display: none; }
+.composer .mdbar { display: none; gap: .15rem; overflow-x: auto; scrollbar-width: none; padding-bottom: .1rem; }
+.composer.big.mdon .mdbar { display: flex; }
+.composer .mdtool { flex: none; min-width: 36px; height: 32px; padding: 0 .45rem; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font-size: .9rem; display: grid; place-items: center; cursor: pointer; }
+.composer .mdtool:hover, .composer .mdtool.on { border-color: var(--accent); color: var(--accent); }
+.composer .mdtool svg { width: 15px; height: 15px; }
+.composer .mdtool code { font-size: .78rem; }
+/* a message in Markdown */
+.text.md > :first-child { margin-top: 0; } .text.md > :last-child { margin-bottom: 0; }
+.text.md p { margin: .25rem 0; }
+.text.md .mdh { font-weight: 700; margin: .35rem 0 .2rem; line-height: 1.3; }
+.text.md .mdh1 { font-size: 1.3em; } .text.md .mdh2 { font-size: 1.15em; } .text.md .mdh3 { font-size: 1.02em; }
+.text.md .mdq { margin: .3rem 0; padding: .1rem .7rem; border-inline-start: 3px solid currentColor; opacity: .85; }
+.text.md .mdl { margin: .25rem 0; padding-inline-start: 1.4rem; }
+.text.md .mdc { font-family: ui-monospace, monospace; font-size: .88em; padding: .05rem .3rem; border-radius: 4px; background: rgba(127,127,127,.22); }
+.text.md .mdpre { margin: .3rem 0; padding: .5rem .65rem; border-radius: 8px; background: rgba(0,0,0,.28); overflow-x: auto; text-align: left; }
+.text.md .mdpre code { font-family: ui-monospace, monospace; font-size: .85em; white-space: pre; }
+.text.md .mdhr { border: 0; border-top: 1px solid currentColor; opacity: .35; margin: .5rem 0; }
+.mdhelp { display: grid; gap: .45rem; }
+.mdhelp .mdhrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .2rem .7rem; align-items: center; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 10px; }
+.mdhelp .mdtyped { font-family: ui-monospace, monospace; white-space: pre-wrap; font-size: .85rem; }
+.mdhelp small { grid-column: 1 / -1; }
+/* the camera: no grey frame before the picture; the one-tap video button */
+.msheet .mscamv { opacity: 0; transition: opacity .15s; }
+.msheet .mscamv.live { opacity: 1; }
+.msheet .msvid.rec { background: #ef4444; animation: msblink 1.2s infinite; }
+@keyframes msblink { 50% { opacity: .65; } }
+.msheet:not(.full) .msgrid { touch-action: pan-x; }
+.msheet .mspanel { touch-action: pan-x pan-y; }

@@ -1,5 +1,23 @@
 # سجل التغييرات / Changelog
 
+## 2026-12-23 — 2.4.7: حقل كتابة كبير، وتنسيق Markdown، وتحسين لوحة الكاميرا
+
+- **حقل كتابة كبير:** عند بدء الكتابة على الهاتف يكبر الحقل إلى مساحة مربعة فوق لوحة المفاتيح، فتكتب وتراجع براحة. في الحقل الكبير يضيف Enter سطراً جديداً، ويرسل الزر. زر في زاوية الحقل يصغّره إلى حجمه العادي، أو يكبّره متى شئت، على الهاتف والحاسوب.
+- **ترتيب جديد لشريط الكتابة:** الحقل وزر الإرسال أو التسجيل في صف، وتحته صف فيه المرفقات والكاميرا والتعبيرات وزر MD.
+- **تنسيق Markdown للرسائل، متوقف إلا إن فعّلته:**
+  - انقر زر MD لتفعيله أو إيقافه، ويبقى اختيارك على الجهاز.
+  - اضغطه مطولاً لترى الأساسيات: كل علامة كما تُكتب وكما تظهر.
+  - في الحقل الكبير، وهو مفعّل، تظهر أدوات: غامق، مائل، مشطوب، عنوان، اقتباس، قائمة، قائمة مرقّمة، كود، رابط، ومعاينة.
+  - الرسالة المنسّقة تظهر منسّقة عند الطرف الآخر. في قائمة المحادثات والإشعارات والردود تظهر نصاً بلا علامات.
+  - يُرسم التنسيق بأمان: لا يصير شيء من نص الرسالة HTML. والروابط تمر بفحص روابط الرسائل نفسه، ويُسأل قبل فتحها. ولا يُقبل رابط javascript: أو data: أو رابط فيه اسم وكلمة مرور.
+  - النسخ الأقدم من شارك تعرض الرسالة كما كُتبت.
+- **لوحة الكاميرا:**
+  - السحب للأعلى يعمل الآن من أي مكان في اللوحة، حتى فوق صف الصور الذي يتحرك أفقياً. والسحب للأسفل يعيد الكاميرا. وتمرير الصف أفقياً يبقى تمريراً.
+  - لا خلفية رمادية بعلامة تشغيل قبل ظهور الكاميرا: تظهر الصورة مباشرة.
+  - زر جديد يسجّل الفيديو بنقرة واحدة، وتنقره ثانية للإيقاف. ويبقى الزر الدائري كما هو: نقرة لصورة، وضغط مطوّل لفيديو.
+
+**English:** A large writing field: on the phone it opens by itself as you start typing, a square above the keyboard; Enter makes a new line there and the button sends; a corner button makes it small or large at any time. The composer is now two rows: the field with send/record, then attach, camera, emoji and an MD button. Markdown for messages, off unless turned on: tap MD to switch it, hold it for the basics; in the large field it adds tools and a preview. Formatted messages show formatted on the other side and as plain text in the list, notifications and replies; nothing of a message becomes HTML, links go through the usual check and question, and older versions show the text as written. Camera panel: dragging up now works anywhere on the panel, also over the sideways row; no grey frame before the camera; a new button records a video with one tap (tap again to stop), and the round button still does both.
+
 ## 2026-12-23 — 2.4.6: زر الكاميرا، ومعرض الملفات، ومشغّل بصيغ الهاتف كلها، وإصلاح التحديث على لينكس
 
 - **زر الكاميرا في المحادثة:** يفتح الكاميرا، وتحتها آخر صور الهاتف ومقاطعه.

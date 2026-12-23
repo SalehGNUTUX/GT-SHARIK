@@ -235,6 +235,8 @@ object Engine {
             }
         }
         w.webChromeClient = object : WebChromeClient() {
+            // 2.4.7: no grey frame with a play sign while a video (the camera, a clip) has no picture yet: clear instead
+            override fun getDefaultVideoPoster(): android.graphics.Bitmap? = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
             override fun onPermissionRequest(req: PermissionRequest) {
                 main.post {
                     val act = activity
