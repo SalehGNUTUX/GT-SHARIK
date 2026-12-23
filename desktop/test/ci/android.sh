@@ -19,6 +19,54 @@ ok=0; for i in $(seq 60); do pid=$(adb shell pidof $P | tr -d '\r'); [ -n "$pid"
 }
 open_app
 check "the app starts" $ok; [ $ok = 1 ] || { adb logcat -d | tail -100; exit 1; }
+
+# ---- 2.4.6 (this version's apk only): the camera panel's latest photos and videos, the app's own player, the folder
+if [ "$L" = new ]; then
+  adb exec-out screencap -p > "$OUT/open-$L.png" 2>/dev/null
+  python3 - "$OUT/g.png" <<'PY'
+import struct, sys, zlib
+w, h = 64, 48
+raw = b''.join(b'\0' + bytes(c for x in range(w) for c in (x * 4, y * 5, 128)) for y in range(h))
+part = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+open(sys.argv[1], 'wb').write(b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + part(b'IDAT', zlib.compress(raw)) + part(b'IEND', b''))
+PY
+  adb push "$OUT/g.png" /sdcard/Pictures/sharik-test.png > /dev/null
+  adb shell content call --uri content://media/ --method scan_volume --arg external_primary > /dev/null 2>&1
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/sharik-test.png > /dev/null 2>&1; sleep 3
+  G=$(js "sharikNative.gallery.recent(20).then(r=>JSON.stringify({a:r.access,n:r.items.length,it:r.items.find(x=>x.name==='sharik-test.png')||null}))")
+  echo "     gallery: $G"
+  check "the latest photos are listed, with Android's permission" $([[ $G == *'\"a\":\"all\"'* && $G == *sharik-test.png* ]] && echo 1 || echo 0) "$G"
+  R=$(js "(async()=>{const r=await sharikNative.gallery.recent(20), it=r.items.find(x=>x.name==='sharik-test.png'); if(!it) return 'none';
+    const th=await fetch(sharikNative.gallery.thumb(it.t)); const ty=th.headers.get('content-type'); const tb=(await th.arrayBuffer()).byteLength;
+    const pc=new Uint8Array(await (await fetch(sharikNative.gallery.url(it.t,0,it.size))).arrayBuffer());
+    const bad=await fetch('/gallery/'+'0'.repeat(32)).then(x=>x.status);
+    return [th.status,ty,tb>100,pc.length===it.size,pc[1]===80&&pc[2]===78&&pc[3]===71,bad].join(' ')})()")
+  echo "     thumb and file: $R"
+  check "a small picture and the whole file come from the panel's token" $([[ $R == '"200 image/jpeg true true true 404"' ]] && echo 1 || echo 0) "$R"
+  # a video received by the app (made here by the page), played by the app's own player with the phone's decoders
+  V=$(js "(async()=>{const c=document.createElement('canvas');c.width=160;c.height=120;const g=c.getContext('2d');const st=c.captureStream(15);
+    const rec=new MediaRecorder(st,{mimeType:'video/webm;codecs=vp8'});const parts=[];rec.ondataavailable=e=>parts.push(e.data);rec.start();
+    let i=0;const tm=setInterval(()=>{g.fillStyle='hsl('+(i++*20)+',80%,50%)';g.fillRect(0,0,160,120)},60);await new Promise(r=>setTimeout(r,1500));clearInterval(tm);
+    await new Promise(r=>{rec.onstop=r;rec.stop()});const b=new Uint8Array(await new Blob(parts).arrayBuffer());
+    const f=sharikNative.files;const hd=await f.open('sharik-test.webm',b.length);let s='';for(let k=0;k<b.length;k+=30000){await f.write(hd,b.subarray(k,k+30000))}
+    const uri=await f.commit(hd);const m=await f.media(uri);window.__testMedia=m&&m.url;return m?m.url:'none'})()")
+  echo "     received video: $V"
+  P1=$(js "sharikNative.files.play(window.__testMedia,'sharik-test.webm')"); sleep 3
+  TOP=$(adb shell dumpsys activity activities | tr -d '\r' | grep -E "topResumedActivity|mResumedActivity" | head -2)
+  echo "     $TOP"
+  check "the app's own player opens for a file of the app" $([[ $P1 == true && $TOP == *PlayerActivity* ]] && echo 1 || echo 0) "$P1 $TOP"
+  adb exec-out screencap -p > "$OUT/player-$L.png" 2>/dev/null
+  adb shell input keyevent KEYCODE_BACK; sleep 2
+  P2=$(js "sharikNative.files.play('/__media/'+'0'.repeat(24),'x')")
+  check "…and for nothing else" $([ "$P2" = false ] && echo 1 || echo 0) "$P2"
+  # "open the folder": the app's folder itself in the files app
+  js "sharikNative.files.show('').then(()=>1)" > /dev/null; sleep 4
+  TOP=$(adb shell dumpsys activity activities | tr -d '\r' | grep -E "topResumedActivity|mResumedActivity" | head -2)
+  echo "     $TOP"
+  adb exec-out screencap -p > "$OUT/folder-$L.png" 2>/dev/null
+  check "open the folder: the files app opens" $([[ $TOP == *documentsui* || $TOP == *DocumentsUI* || $TOP == *files* ]] && echo 1 || echo 0) "$TOP"
+  adb shell am start -n $P/.MainActivity > /dev/null; sleep 3
+fi
 for i in $(seq 60); do adb shell dumpsys wifi | grep -q "mWifiInfo.*COMPLETED" && break; sleep 1; done; net "[0-9]+"
 js "window.__net=0; sharikNative.net.onNetChange && sharikNative.net.onNetChange(()=>{window.__net++}); 1" > /dev/null
 KEY=$(js "(async()=>{const c=__sharik.core; return c.iroh || await c.setIroh(true)})()" | tr -d '"'); echo "phone key ${KEY:0:8}…"

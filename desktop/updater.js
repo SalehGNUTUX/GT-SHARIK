@@ -166,10 +166,17 @@ class Updater {
     }
     // the same version of the other edition is the same package to the system: it must be told to put it in again
     const same = !newer(f.v, ver(this.app.getVersion()) || [0, 0, 0]);
-    const cmd = k === 'deb' ? ['apt-get', 'install', '-y', ...(same ? ['--reinstall'] : []), file]
-      : fs.existsSync('/usr/bin/dnf') ? ['dnf', same ? 'reinstall' : 'install', '-y', file]
-      : ['zypper', '--non-interactive', 'install', '--allow-unsigned-rpm', ...(same ? ['--force'] : []), file];
-    await new Promise((res, rej) => execFile('pkexec', cmd, { timeout: 15 * 60000 }, err => err ? rej(new Error(err.code === 126 ? 'cancelled' : 'install failed')) : res()));
+    // 2.4.6: a package manager is never cut off (a 15-minute limit once stopped dpkg half way on a slow machine and left the
+    // package half set up, so every later install failed). On Debian an install left half done before is finished first,
+    // in the same password question: the file goes to the shell as an argument, never inside the command text.
+    const cmd = pkgCmd(k, same, file, fs.existsSync('/usr/bin/dnf'));
+    await new Promise((res, rej) => execFile('pkexec', cmd, { maxBuffer: 16 * 1024 * 1024 }, (err, out, errOut) => {
+      if (!err) return res();
+      if (err.code === 126 || err.code === 127) return rej(new Error('cancelled'));
+      // the system's own words, last lines only, so the person (or a report) sees why
+      const why = String(errOut || out || '').split('\n').map(l => l.trim()).filter(l => l && !/^(WARNING: apt does not have a stable|N: )/.test(l)).slice(-3).join(' · ').slice(0, 400);
+      rej(new Error('install failed' + (why ? ': ' + why : '')));
+    }));
     fs.rmSync(file, { force: true });
     this.restart(process.execPath);
     return 'ok';
@@ -184,4 +191,11 @@ class Updater {
   }
 }
 
-module.exports = { Updater, newer, ver };
+// the system's install command for a checked package file (run through pkexec)
+function pkgCmd(k, same, file, dnf) {
+  return k === 'deb' ? ['/bin/sh', '-c', 'dpkg --configure -a; DEBIAN_FRONTEND=noninteractive exec apt-get install -y ' + (same ? '--reinstall ' : '') + '"$1"', 'sh', file]
+    : dnf ? ['dnf', same ? 'reinstall' : 'install', '-y', file]
+    : ['zypper', '--non-interactive', 'install', '--allow-unsigned-rpm', ...(same ? ['--force'] : []), file];
+}
+
+module.exports = { Updater, newer, ver, pkgCmd };

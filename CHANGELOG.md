@@ -1,5 +1,24 @@
 # سجل التغييرات / Changelog
 
+## 2026-12-23 — 2.4.6: زر الكاميرا، ومعرض الملفات، ومشغّل بصيغ الهاتف كلها، وإصلاح التحديث على لينكس
+
+- **زر الكاميرا في المحادثة:** يفتح الكاميرا، وتحتها آخر صور الهاتف ومقاطعه.
+  - انقر الزر الدائري لتلتقط صورة، أو اضغطه مطولاً لتسجّل فيديو ما دمت ضاغطاً.
+  - انقر صورة أو مقطعاً من الأخيرة فيُختار مباشرة. أو اضغط عليه مطولاً لتبدأ اختيار عدة عناصر، تُرقّم بترتيب اختيارها، ثم تضيف بالنقر أو تزيل.
+  - اسحب اللوحة للأعلى لترى كل الصور والمقاطع، ومعها زر المعرض.
+  - اكتب رسالة مع الصور والمقاطع، فتصل بعدها مباشرة.
+  - على أندرويد لا يقرأ شارك صورك إلا بإذن أندرويد، ويُطلب عند فتح اللوحة أول مرة. على أندرويد 14 يمكنك أن تسمح ببعض الصور فقط. على الحاسوب: الكاميرا واختيار الملفات.
+- **معرض الملفات** (كان اسمه «الملفات»): كل صور المحادثات ومقاطعها وأصواتها وملفاتها، الأحدث أولاً، مقسّمة حسب النوع.
+  - انقر عنصراً فيُعرض أو يعمل داخل التطبيق.
+  - اضغط عليه مطولاً لتشاركه أو تراه في المحادثة التي جاء منها.
+  - زر «فتح المجلد» يفتح الآن مجلد `Download/GT-SHARIK` نفسه في تطبيق الملفات، لا قائمة التنزيلات.
+- **المقاطع على الهاتف:** إن لم يستطع مشغّل المحادثة قراءة مقطع، يعمل بمشغّل التطبيق الذي يستعمل قدرات الهاتف نفسه، فيعمل كل ما يعمل على الهاتف دون تطبيق آخر. وتبقى صورة المقطع في المحادثة.
+- **إصلاح التحديث على لينكس (deb):** كان التحديث يقطع مدير الحزم بعد 15 دقيقة. على جهاز بطيء ترك ذلك الحزمة نصف مثبّتة، ففشل كل تحديث بعده. صار التحديث ينتظر مدير الحزم مهما طال، ويكمل أولاً أي تثبيت سابق لم يكتمل. وإن فشل، يُظهر سبب الفشل كما قاله النظام.
+- **شعار التطبيق عند فتحه:** يظهر كاملاً بحجم مناسب على لون التطبيق، دون إطار أو خلفية بيضاء.
+- **قائمة المحادثات:** النقر على آخر رسالة في مجموعة يفتحها دائماً. كانت علامة «وصلت إلى بعض الأعضاء» تُظهر ملاحظة بدل أن تفتح المجموعة، وحُذفت تلك الملاحظة.
+
+**English:** A camera button in the chat: tap for a photo, hold for a video, and the phone's recent photos and videos below the camera. A tap picks one; a long press starts choosing several, numbered; drag up for all of them; add a message with them. On Android, photos are read only with Android's permission, asked when the panel first opens. The File gallery (formerly "Files"): everything of the chats by kind, shown and played in the app; a long press shares an item or shows it in its chat; "Open folder" opens the folder itself. On the phone, a video the chat's player cannot read plays in the app's own player, using the phone's decoders. Linux (deb) updates no longer cut the package manager off after 15 minutes, finish an earlier install left half done, and show the system's reason when they fail. The app's logo shows whole when it opens. Tapping a group's last message in the list always opens the group.
+
 ## 2026-12-22 — 2.4.5: عزل الصوت الحقيقي، وصوت انتهاء المكالمة، وفحص أمني
 
 - **عزل الصوت الحقيقي في المكالمات والرسائل الصوتية:** صار «عزل الصوت» يفصل صوتك عن الضوضاء في كل جزء من مئة من الثانية، فيزيلها من تحت كلامك أيضاً، لا بين الكلمات فقط. يعمل بـ RNNoise من مؤسسة Xiph، مبنياً من مصدره داخل المستودع، ويعمل على الجهاز نفسه.

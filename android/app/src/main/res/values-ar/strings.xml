@@ -7,4 +7,5 @@
     <string name="running_text">ستصلك رسائل العائلة ومكالماتها.</string>
     <string name="quit">إيقاف</string>
     <string name="webview_too_old">حدّث «Android System WebView» من متجر التطبيقات، ثم افتح شارك من جديد.</string>
+    <string name="player_cannot">لا يستطيع هذا الهاتف تشغيل هذا الملف. افتحه في مشغّل آخر.</string>
 </resources>

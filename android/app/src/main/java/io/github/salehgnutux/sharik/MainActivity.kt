@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
         }
         applySecret()
         setContentView(Engine.attach(this))
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.parseColor("#061330")))   // the logo only while it opens
         setCallMode(Engine.inCall)
         KeepAliveService.start(this)
         if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -277,6 +278,11 @@ class MainActivity : ComponentActivity() {
                 getSharedPreferences("perm", MODE_PRIVATE).edit().putBoolean("notifAsked", true).apply()
                 return askRuntime(arrayOf(Manifest.permission.POST_NOTIFICATIONS), done)
             }
+            // 2.4.6: the phone's photos and videos, for the camera panel; asked when the person opens it
+            "photos" -> {
+                val missing = Gallery.perms().filter { !granted(it) }
+                return if (missing.isEmpty() || Gallery.access(this) == "all") done() else askRuntime(missing.toTypedArray(), done)
+            }
             "location" -> {
                 if (!granted(Manifest.permission.ACCESS_COARSE_LOCATION)) return askRuntime(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), done)
                 return launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) { after() }
@@ -379,6 +385,20 @@ class MainActivity : ComponentActivity() {
 
     fun showDownloads() {
         runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    /** 2.4.6: the app's folder itself (Download/GT-SHARIK) in the phone's files app; its Downloads list where none can. */
+    fun showFolder() {
+        val doc = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:" + android.os.Environment.DIRECTORY_DOWNLOADS + "/" + Downloads.FOLDER)
+        val tries = listOf(
+            Intent(Intent.ACTION_VIEW).setDataAndType(doc, android.provider.DocumentsContract.Document.MIME_TYPE_DIR),
+            Intent(Intent.ACTION_VIEW).setDataAndType(doc, "resource/folder"),
+            Intent(Intent.ACTION_VIEW).setDataAndType(doc, "vnd.android.cursor.dir/*"))
+        for (i in tries) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (runCatching { startActivity(i) }.isSuccess) return      // none for it: ActivityNotFoundException, the next way
+        }
+        showDownloads()
     }
 
     /** Android's own way: the app set for this kind of file, or its list to choose from (once or always) when several can. */

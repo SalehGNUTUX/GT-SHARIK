@@ -7,4 +7,5 @@
     <string name="running_text">Messages and calls from your family will arrive.</string>
     <string name="quit">Quit</string>
     <string name="webview_too_old">Please update “Android System WebView” from your app store, then open Sharik again.</string>
+    <string name="player_cannot">This file cannot be played on this phone. Open it in another player.</string>
 </resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: the system shows this in a circle two thirds of its size; the logo's rounded square fits in it whole
+     (side 0.51 of the area), with nothing behind it -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/splash_logo"
+    android:inset="24.5%" />

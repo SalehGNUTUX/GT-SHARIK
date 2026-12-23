@@ -84,6 +84,7 @@
       openFile: function (p, sure) { return call('fopenfile', p, !!sure); },
       media: function (p) { return call('fmedia', p); },
       thumb: function (url) { return call('fthumb', url); },
+      play: function (url, name) { return call('fplay', url, name || ''); },
     },
     updates: {
       check: function (to) { return call('updCheck', to === 'global' ? 'global' : ''); },
@@ -132,6 +133,13 @@
       done: function () { return call('shareDone'); },
       onArrive: function (f) { L.share.push(f); },
       url: function (tok, o, n) { return '/share/' + encodeURIComponent(tok) + '?o=' + o + '&n=' + n; },
+    },
+    // 2.4.6: the phone's latest photos and videos for the camera panel: { access: all|some|none, items: [{t, type, name, size, video, dur}] }
+    gallery: {
+      recent: function (n) { return call('galRecent', n || 120); },
+      forget: function () { return call('galForget'); },
+      thumb: function (tok) { return '/gallery/' + encodeURIComponent(tok) + '/thumb'; },
+      url: function (tok, o, n) { return '/gallery/' + encodeURIComponent(tok) + '?o=' + o + '&n=' + n; },
     },
     lang: function () {},
     // ringtones: played by the phone itself (screen off, silent / vibrate mode respected)

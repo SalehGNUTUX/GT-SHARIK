@@ -193,6 +193,7 @@ object Engine {
         holdWifi()
         wrapper = MutableContextWrapper(a)
         val w = LiveWebView(wrapper)
+        w.setBackgroundColor(android.graphics.Color.parseColor("#061330"))   // the app's colour before the page is drawn, never a black or white flash
         w.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -210,6 +211,7 @@ object Engine {
             override fun onPageStarted(view: WebView, url: String?, icon: android.graphics.Bitmap?) { endCallAudio() }
             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
                 if (req.url.scheme == "https" && req.url.host == DOMAIN && req.url.path?.startsWith("/share/") == true) return ShareIn.serve(app, req.url)
+                if (req.url.scheme == "https" && req.url.host == DOMAIN && Regex("^/gallery/[0-9a-f]{32}(/thumb)?$").matches(req.url.path ?: "")) return Gallery.serve(app, req.url)
                 if (req.url.scheme == "https" && req.url.host == DOMAIN && Regex("^/__media/[0-9a-f]{24}$").matches(req.url.path ?: "")) return downloads.serveMedia(req.url, req.requestHeaders.entries.firstOrNull { it.key.equals("Range", true) }?.value)
                 if (req.url.scheme == "https" && req.url.host == DOMAIN) return loader.shouldInterceptRequest(req.url)
                 return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
@@ -430,10 +432,17 @@ object Engine {
                 "fwrite" -> fileIo.execute { call(id) { downloads.write(a.getInt(0), Base64.decode(a.getString(1), Base64.NO_WRAP)); true } }
                 "fcommit" -> fileIo.execute { call(id) { downloads.commit(a.getInt(0)) } }
                 "fabort" -> fileIo.execute { call(id) { downloads.abort(a.getInt(0)); null } }
-                "fshow" -> { activity?.showDownloads(); answer(id, null) }
+                "fshow" -> { activity?.showFolder(); answer(id, null) }
                 "fopenfile" -> answer(id, openReceived(a.optString(0), a.optBoolean(1)))
                 "fmedia" -> fileIo.execute { call(id) { downloads.media(a.optString(0)) } }
                 "fthumb" -> fileIo.execute { call(id) { downloads.thumb(a.optString(0)) } }
+                // 2.4.6: the app's own player (the phone's decoders) for a file of the player's that the page cannot play
+                "fplay" -> {
+                    val url = a.optString(0); val act = activity
+                    val ok = act != null && Regex("^/__media/[0-9a-f]{24}$").matches(url) && downloads.uriOf(url) != null
+                    if (ok) runCatching { act!!.startActivity(android.content.Intent(act, PlayerActivity::class.java).putExtra(PlayerActivity.TOKEN, url.substringAfterLast('/')).putExtra(PlayerActivity.NAME, a.optString(1).take(200))) }
+                    answer(id, ok)
+                }
                 // a sound at the ear (2.4.1): the sensor while one plays; the sound handed over; taken back
                 "earWatch" -> main.post { answer(id, !Stay.inCall && ear().watch(a.optBoolean(0))) }
                 "earPlay" -> fileIo.execute {
@@ -503,7 +512,7 @@ object Engine {
                 "bgSet" -> { if (a.optString(0) == "awake") setAwake(a.optBoolean(1)); answer(id, null) }
                 "bgStatus" -> answer(id, JSONObject().put("awake", awakeWanted()).put("battery", Background.battery(app)).put("fullScreen", Notifier.canFullScreen(app)).put("notifications", Notifier.enabled(app))
                     .put("overlay", Settings.canDrawOverlays(app)).put("diag", diag() ?: JSONObject.NULL).put("freeze", freezes() ?: JSONObject.NULL).put("maker", Build.MANUFACTURER.lowercase()).put("stay", Stay.status(app))
-                    .put("mic", has(android.Manifest.permission.RECORD_AUDIO)).put("cam", has(android.Manifest.permission.CAMERA))
+                    .put("mic", has(android.Manifest.permission.RECORD_AUDIO)).put("cam", has(android.Manifest.permission.CAMERA)).put("photos", Gallery.access(app) != "none")
                     .put("nearby", Build.VERSION.SDK_INT < 31 || has(android.Manifest.permission.BLUETOOTH_CONNECT)))
                 "bgAsk" -> { val act = activity ?: return answer(id, null); act.askBackground(a.optString(0)) { answer(id, null) } }
                 // a link of a message (2.4.4): the page asked the person first; only http(s), no name and password in it,
@@ -532,6 +541,9 @@ object Engine {
                 } }
                 "focus" -> {}
                 "sharePending" -> answer(id, ShareIn.pending())
+                // 2.4.6: the latest photos and videos for the camera panel (only with Android's permission, asked there)
+                "galRecent" -> fileIo.execute { call(id) { Gallery.recent(app, a.optInt(0, 120)) } }
+                "galForget" -> { Gallery.forget(); answer(id, null) }
                 "shareDone" -> { ShareIn.done(); answer(id, null) }
                 // the front camera's light: the screen at full brightness while it is on (back to normal after)
                 "secret" -> { prefs().edit().putBoolean("secret", a.optBoolean(0)).apply(); activity?.runOnUiThread { activity?.applySecret() } }
@@ -593,6 +605,9 @@ object Engine {
      * (.apk) only after the person said yes, and Android's installer asks again; what could run something else is shown
      * in the Downloads list only.
      */
+    /** The file behind a player token this app handed out (for PlayerActivity); null for anything else. */
+    fun mediaUri(token: String): Uri? = if (::downloads.isInitialized && Regex("^[0-9a-f]{24}$").matches(token)) downloads.uriOf("/__media/$token") else null
+
     private fun openReceived(uri: String, sure: Boolean): String {
         val name = downloads.nameOf(uri) ?: return "denied"
         val act = activity ?: return "denied"

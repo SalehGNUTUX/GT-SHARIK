@@ -78,6 +78,8 @@ const has = (d, mid) => ev(d, mid => window.__sharik.S.messages.get(mid).then(m 
     check('A has it straight from B', await waitFor(() => has(A, m1).then(x => !!x), 15000));
     check('…the tick says "reached some, on the way to C"', await B.page.waitForSelector('.meta .part', { timeout: 15000 }).then(() => true, () => false));
     check('…which names C', /إسماعيل/.test(await B.page.getAttribute('.meta .part', 'title') || ''));
+    // 2.4.6: the tick has no tap of its own (it showed a note and kept the chat from opening from the list)
+    check('…and no tap of its own, in the chat or in the list', await B.page.evaluate(() => [...document.querySelectorAll('.part')].every(s => !s.onclick && s.getAttribute('role') !== 'button')));
     await B.page.screenshot({ path: path.join(OUT, 'carry-part.png') });
 
     // 2. A carries it: C gets it from B (signed by B), its receipt comes back

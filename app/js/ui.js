@@ -8,6 +8,7 @@ import * as S from './store.js';
 import * as A from './accounts.js';
 import { Link } from './link.js';
 import { emojiPanel, onlyEmojis, bigEmojis } from './emoji.js';
+import { openMediaSheet } from './mediasheet.js';
 import { Walls, WALLS } from './walls.js';
 import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, shareText, SITE, REPO } from './i18n.js';
 import { icon, netIcon } from './icons.js';
@@ -1097,7 +1098,7 @@ function stateIcon(m) {
   if ((m.state === 'pending' || m.state === 'sending') && waiting.length && waiting.length < m.to.length) s = ['check', t('stPart', waiting.map(id => '\u2068' + core.displayName(id) + '\u2069').join('، ')), 'part'];
   const i = icon(s[0], s[2] || '');
   const span = h('span', { title: s[1], class: s[2] || '' }); span.append(i);
-  if (s[2] === 'part') { span.setAttribute('role', 'button'); span.setAttribute('aria-label', s[1]); span.onclick = e => { e.stopPropagation(); toast(s[1]); }; }
+  // 2.4.6: no tap of its own (it showed a message and kept the chat from opening from the list); the hint stays on hover
   return span;
 }
 
@@ -1195,8 +1196,8 @@ function mediaKind(m) {
   return VIDEO_EXT.test(m.file.name) ? 'video' : AUDIO_EXT.test(m.file.name) ? 'audio' : null;
 }
 /** One player for a message, kept: drawing the message again (a reaction, a read mark) neither stops it nor starts it over. */
-function mediaBox(m, mine) {
-  const box0 = (ui.media ||= new Map()).get(m.id);
+function mediaBox(m, mine, keep = true) {
+  const box0 = keep && (ui.media ||= new Map()).get(m.id);
   if (box0) return box0;
   const f = m.file, kind = mediaKind(m);
   const el = h(kind, { class: 'mplay', preload: 'metadata', ...(kind === 'video' ? { playsinline: '', poster: BLANK } : { controls: '' }) });
@@ -1208,14 +1209,30 @@ function mediaBox(m, mine) {
     h('div', { class: 'fn' }, rollTitle(f.name), h('span', { text: size(f.size || 0) })));
   const box = h('div', { class: 'mbox' }, head, kind === 'video' ? videoUi(el) : el, acts);
   // the format cannot be played here (or the file is gone from its folder): only the other ways stay
+  let src = null;
   const cannot = () => {
     if (!el.isConnected && !box.contains(el)) return;
-    el.removeAttribute('src'); (el.closest('.vwrap') || el).replaceWith(h('div', { class: 'mnote' }, icon('warn'), t(f.path ? 'cantPlay' : 'cantPlayHere')));
+    el.removeAttribute('src');
+    const spot = el.closest('.vwrap') || el;
+    // 2.4.6: on the phone the app's own player plays it with the phone's decoders; the picture of the video stays
+    if (src && src.startsWith('/__media/') && native.files && native.files.play) {
+      const go = e => { e && e.stopPropagation(); native.files.play(src, f.name).then(ok => { if (!ok) spot2.replaceWith(h('div', { class: 'mnote' }, icon('warn'), t('cantPlay'))); }, () => {}); };
+      const pic = ui.thumbs && ui.thumbs.get(m.id);
+      const spot2 = kind === 'video'
+        ? h('div', { class: 'vwrap vnative', role: 'button', 'aria-label': t('vPlay'), onclick: go }, pic ? h('img', { src: pic, alt: '' }) : '', h('button', { class: 'vbig', type: 'button', 'aria-label': t('vPlay'), onclick: go }, icon('play')))
+        : h('button', { class: 'btn fopen', type: 'button', onclick: go }, icon('play'), t('vPlay'));
+      spot.replaceWith(spot2);
+      if (kind === 'video' && !pic && native.files.thumb) native.files.thumb(src).then(u => { if (u && /^data:image\/(jpeg|png);base64,/.test(u)) { (ui.thumbs ||= new Map()).set(m.id, u); spot2.prepend(h('img', { src: u, alt: '' })); } }, () => {});
+      return;
+    }
+    spot.replaceWith(h('div', { class: 'mnote' }, icon('warn'), t(f.path ? 'cantPlay' : 'cantPlayHere')));
   };
   el.addEventListener('error', cannot);
+  // a video whose picture the engine cannot draw (only its sound), or one it never starts to read: the same
+  el.addEventListener('loadedmetadata', () => { if (kind === 'video' && !el.videoWidth) cannot(); });
+  setTimeout(() => { if (el.isConnected && el.getAttribute('src') && el.readyState === 0) cannot(); }, 12000);   // a file of this device answers at once
   el.addEventListener('play', () => quiet(el));
   (async () => {
-    let src = null;
     if (f.path && native.files && native.files.media) { const r = await native.files.media(f.path).catch(() => null); if (r && /^\/__media\/[0-9a-f]{24}$/.test(r.url)) src = r.url; }
     if (!src && mine) {
       const b = core.outFiles.get(m.id);
@@ -1223,8 +1240,103 @@ function mediaBox(m, mine) {
     }
     if (src) { el.src = src; if (kind === 'video') posterFor(el, m.id, src); } else cannot();
   })();
-  ui.media.set(m.id, box);
+  if (keep) ui.media.set(m.id, box);
   return box;
+}
+// ------------------------------------------------------------------ the file gallery (2.4.6)
+// Every photo, video, sound and document of the chats that is still on this device, newest first, by kind. A tap shows
+// or plays it here; a long press (or the right button) offers sharing it and showing it in the chat it came from. Built
+// from the app's own messages: it shows nothing of the phone but what came or went through Sharik.
+const IMG_EXT = /\.(jpe?g|png|webp|gif|heic|heif|bmp)$/i;
+const chatTitle = id => core.groups.has(id) ? (core.groups.get(id).name || '?') : core.displayName(id);
+function galKind(m) {
+  const f = m.file || {};
+  if (m.kind === 'image' || /^image\//.test(f.mime || '') || IMG_EXT.test(f.name || '')) return 'photo';
+  if (m.kind === 'voice' || AUDIO_EXT.test(f.name || '')) return 'audio';
+  if (VIDEO_EXT.test(f.name || '')) return 'video';
+  return 'doc';
+}
+function fileGallery() {
+  const KINDS = [['all', 'galAll'], ['photo', 'galPhotos'], ['video', 'galVideos'], ['audio', 'galAudio'], ['doc', 'galDocs']];
+  let kind = 'all', list = [], shown = 120;
+  const tabs = h('div', { class: 'galtabs', role: 'tablist' });
+  const grid = h('div', { class: 'galgrid', id: 'galgrid' });
+  const more = h('button', { class: 'btn ghost wide', id: 'galmore', hidden: true, onclick: () => { shown += 120; draw(); } }, t('galMore'));
+  const box = h('div', { class: 'section filegal', id: 'filegal' }, h('b', { text: t('galTitle') }), tabs, grid, more);
+  const paintTabs = () => tabs.replaceChildren(...KINDS.map(([k, label]) => {
+    const n = k === 'all' ? list.length : list.filter(x => x.k === k).length;
+    return h('button', { class: 'chip' + (k === kind ? ' on' : ''), role: 'tab', 'aria-selected': String(k === kind), 'data-kind': k, type: 'button', onclick: () => { kind = k; shown = 120; paintTabs(); draw(); } }, t(label) + ' ' + n);
+  }));
+  const thumbOf = async (m, k, img) => {
+    try {
+      if (k === 'photo' && m.kind === 'image') { const u = await blobUrl(m.id); if (u) img.src = u; return; }
+      if (k === 'video' && m.file.path && native.files && native.files.media && native.files.thumb) {
+        if (ui.thumbs && ui.thumbs.has(m.id)) { img.src = ui.thumbs.get(m.id); return; }
+        const r = await native.files.media(m.file.path); if (!r || !/^\/__media\/[0-9a-f]{24}$/.test(r.url)) return;
+        const u = await native.files.thumb(r.url); if (u && /^data:image\/(jpeg|png);base64,/.test(u)) { (ui.thumbs ||= new Map()).set(m.id, u); img.src = u; }
+      }
+    } catch (e) {}
+  };
+  const cell = ({ m, k }) => {
+    const img = h('img', { alt: '', draggable: 'false' });
+    const ic = { photo: 'image', video: 'video', audio: m.kind === 'voice' ? 'mic' : 'music', doc: 'file' }[k];
+    const c = h('button', { class: 'galcell g' + k, type: 'button', 'data-mid': m.id, title: m.file.name, 'aria-label': m.file.name },
+      (k === 'photo' || k === 'video') ? img : null, h('span', { class: 'galic' }, icon(ic)),
+      (k === 'audio' || k === 'doc') ? h('span', { class: 'galname', dir: 'auto', text: m.kind === 'voice' ? t('voiceMsg') : m.file.name }) : null,
+      h('span', { class: 'galsub', text: chatTitle(m.chat) + ' · ' + shortWhen(m.ts) }));
+    if (k === 'photo' || k === 'video') thumbOf(m, k, img);
+    let lt = 0, long = false;
+    c.addEventListener('pointerdown', () => { long = false; lt = setTimeout(() => { long = true; lt = 0; galMenu(m); }, 500); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave', 'pointermove']) c.addEventListener(ev, e => { if (ev !== 'pointermove' || e.movementX * e.movementX + e.movementY * e.movementY > 64) { clearTimeout(lt); lt = 0; } });
+    c.addEventListener('contextmenu', e => { e.preventDefault(); if (!long) { long = true; galMenu(m); } });
+    c.addEventListener('click', () => { if (long) { long = false; return; } galOpen(m, k); });
+    return c;
+  };
+  const draw = () => {
+    const l = kind === 'all' ? list : list.filter(x => x.k === kind);
+    grid.replaceChildren(...(l.length ? l.slice(0, shown).map(cell) : [h('p', { class: 'muted', text: t('galEmpty') })]));
+    more.hidden = l.length <= shown;
+  };
+  (async () => {
+    let all = [];
+    try { all = await S.messages.all(); } catch (e) {}
+    list = all.filter(m => m && m.file && (m.kind === 'image' || m.kind === 'voice' || m.kind === 'file') && !['failed', 'cancelled', 'receiving'].includes(m.state)
+        && (m.file.path || m.file.inApp) && (core.contacts.has(m.chat) || core.groups.has(m.chat)))
+      .sort((a, b) => b.ts - a.ts).map(m => ({ m, k: galKind(m) }));
+    paintTabs(); draw();
+  })();
+  paintTabs();
+  return box;
+}
+/** A tap in the gallery: a photo in the photo view, a video or a sound in the app's player, a document as ever. */
+async function galOpen(m, k) {
+  if (k === 'photo' && m.kind === 'image') { const u = await blobUrl(m.id).catch(() => null); if (u) { viewer(m, u); return; } }
+  if (k === 'audio' && m.kind === 'voice') {
+    const u = await blobUrl(m.id).catch(() => null); if (!u) { toast(t('fileGone')); return; }
+    const a = h('audio', { class: 'mplay', controls: '', src: u, autoplay: '' }); ear.hook(a);
+    dialog('galplay', t('voiceMsg'), [h('p', { class: 'muted', dir: 'auto', text: chatTitle(m.chat) + ' · ' + day(m.ts) + ' ' + time(m.ts) }), a], null, () => settingsDialog('files'));
+    return;
+  }
+  if ((k === 'video' || k === 'audio') && mediaKind(m)) {
+    const box = mediaBox(m, m.from === core.myId, false);
+    dialog('galplay', m.file.name, [h('p', { class: 'muted', dir: 'auto', text: chatTitle(m.chat) + ' · ' + day(m.ts) + ' ' + time(m.ts) }), box],
+      [h('button', { class: 'btn', onclick: () => { closeDialog(); galToChat(m); } }, icon('comments'), t('galInChat'))], () => settingsDialog('files'));
+    return;
+  }
+  if (m.file.path) openReceived(m.file); else toast(t('fileGone'));
+}
+function galToChat(m) {
+  closeDialog(); openChat(m.chat);
+  let n = 0; const tryJump = () => { if (document.getElementById('m-' + m.id)) jumpTo(m.id); else if (++n < 20) setTimeout(tryJump, 150); };
+  tryJump();
+}
+function galMenu(m) {
+  sheet(m.kind === 'voice' ? t('voiceMsg') : m.file.name, [
+    ['share', t('shareMsg'), '', () => shareSheet([m]), 'galshare'],
+    ['comments', t('galInChat'), chatTitle(m.chat), () => galToChat(m), 'galchat'],
+    m.file.path ? ['download', t('openWithApp'), '', () => openReceived(m.file), 'galopen'] : null,
+    m.file.path ? ['folder', t('showFolder'), '', () => native.files.show(m.file.path), 'galfolder'] : null,
+  ]);
 }
 // ------------------------------------------------------------------ the video player (2.4.1)
 // Its own buttons, the same on a computer and a phone: play, the time, moving in it, the sound (a level that slides up
@@ -1723,7 +1835,9 @@ function renderComposer() {
   emoIn.addEventListener('click', e => { e.stopPropagation(); togglePanel(ui.emoOpen === 'insert' ? false : 'insert'); });
   ta.addEventListener('focus', () => { if (ui.emoOpen && window.innerWidth <= 760) togglePanel(false); });   // phone: the keyboard or the panel, not both
   el.append(panelBox, h('div', { class: 'composer' },
-    h('button', { class: 'iconbtn', title: t('attach'), onclick: () => file.click() }, icon('attach')), file, emoBtn, h('div', { class: 'tawrap' }, ta, emoIn), action));
+    h('button', { class: 'iconbtn', title: t('attach'), onclick: () => file.click() }, icon('attach')), file,
+    h('button', { class: 'iconbtn', id: 'cambtn', type: 'button', title: t('camera'), 'aria-label': t('camera'), onclick: () => cameraSheet(id) }, icon('camera')),
+    emoBtn, h('div', { class: 'tawrap' }, ta, emoIn), action));
   togglePanel(ui.emoOpen === 'send' || ui.emoOpen === 'insert' ? ui.emoOpen : false);
   // drag and drop files onto the chat
   const main = $('#main');
@@ -1784,8 +1898,17 @@ function refusedText(may) {
 const ALBUM_MAX = 30;
 const isPhotoFile = f => /^image\/(jpeg|png|webp|gif)$/.test(f.type);
 const isAlbumItem = f => isPhotoFile(f) || /^video\//.test(f.type) || VIDEO_EXT.test(f.name || '');
-function sendFiles(files) {
+/** The camera button (2.4.6): a photo or a video taken now, or the latest of the phone, with a message. */
+function cameraSheet(chat) {
+  if (ui.emoClose) ui.emoClose();
+  openMediaSheet({ h, t, icon, native, layer, toast, send: async (files, caption) => {
+    if (ui.chat !== chat) return;
+    await sendFiles(files, caption);
+  } });
+}
+async function sendFiles(files, caption = '') {
   let meta = takeReply(ui.chat);                                  // a reply: on the first of them
+  const chat = ui.chat, sent = [];
   const media = files.filter(isAlbumItem), alb = new Map();
   for (let k = 0; k < media.length; k += ALBUM_MAX) {
     const part = media.slice(k, k + ALBUM_MAX);
@@ -1794,9 +1917,11 @@ function sendFiles(files) {
     part.forEach((f, i) => alb.set(f, { id, i, n: part.length }));
   }
   for (const f of [...media, ...files.filter(f => !isAlbumItem(f))]) {
-    core.sendFile(ui.chat, f, isPhotoFile(f) ? 'image' : 'file', f.name, {}, { ...meta, ...(alb.has(f) ? { alb: alb.get(f) } : {}) });
+    sent.push(core.sendFile(chat, f, isPhotoFile(f) ? 'image' : 'file', f.name, {}, { ...meta, ...(alb.has(f) ? { alb: alb.get(f) } : {}) }).catch(() => null));
     meta = {};
   }
+  // the message typed with them (2.4.6): right after them, as a message of its own, so every version shows it
+  if (caption) { await Promise.all(sent); core.sendText(chat, caption); }
 }
 
 const inCall = () => !!((calls && calls.call) || (gcalls && gcalls.call));
@@ -3265,8 +3390,8 @@ const SECTION_BODY = {
   },
 
   files() {
-    return [[h('div', { class: 'section' }, h('p', { class: 'muted', text: core.info.downloads || '' }),
-      h('button', { class: 'btn wide', onclick: () => native.files.show('') }, icon('folder'), t('openFolder')))]];
+    return [[h('div', { class: 'section' }, h('p', { class: 'muted', dir: 'auto', text: core.info.downloads || '' }),
+      h('button', { class: 'btn wide', id: 'openfolder', onclick: () => native.files.show('') }, icon('folder'), t('openFolder'))), fileGallery()]];
   },
 
   updates() {
@@ -3382,7 +3507,7 @@ function updateDialog(u = ui.update, to) {
       status.textContent = r === 'ok' ? (native.platform === 'phone' ? t('updAndroidConfirm') : t('updRestart'))
         : r === 'needs-permission' ? t('updPermission') : r === 'manual' ? t('updManual') : '';
       if (r !== 'ok') go.disabled = false;
-    } catch (e) { status.textContent = t('updInstallFailed') + ': ' + e.message; go.disabled = false; }
+    } catch (e) { status.textContent = t('updInstallFailed') + ': ' + String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); go.disabled = false; }
   } }, icon('download'), t(up ? 'upgInstall' : 'updInstall'));
   dialog('update', up ? t('upgTitle') + ' · ' + u.latest : t('updAvailable', u.latest), [
     h('p', { text: t('updCurrent', u.current) + (u.size ? ' · ' + size(u.size) : '') }),
@@ -3445,6 +3570,7 @@ async function renderPermBar() {
 const PERMS_ALL = [
   ['mic', 'mic', 'permMic', 'permMicWhy', 'runtime'], ['cam', 'video', 'permCam', 'permCamWhy', 'runtime'],
   ['notifications', 'bell', 'permNotif', 'permNotifWhy', 'runtime'], ['nearby', 'smartphone', 'permNearby', 'permNearbyWhy', 'runtime'],
+  ['photos', 'image', 'permPhotos', 'permPhotosWhy'],
   ['overlay', 'window', 'permOverlay', 'permOverlayWhy'], ['battery', 'bolt', 'permBattery', 'permBatteryWhy'], ['fullScreen', 'phone', 'permFull', 'permFullWhy'],
 ];
 /** Asks for every permission still missing: Android's window first (all of its kind at once), then its pages one by one. */

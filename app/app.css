@@ -1361,6 +1361,7 @@ b.rollt.roll > span { display: inline-block; animation: rollt var(--rt, 8s) ease
 .vwrap .vbig { position: absolute; inset: 0; margin: auto; width: 64px; height: 64px; border-radius: 50%; border: 0; background: rgba(255,255,255,.88); color: #111; display: grid; place-items: center; box-shadow: 0 4px 18px rgba(0,0,0,.35); cursor: pointer; }
 .vwrap .vbig .ic { width: 24px; height: 24px; margin-inline-start: 4px; }
 .vwrap.on .vbig { display: none; }
+.vwrap.vnative { min-height: 180px; } .vwrap.vnative img { width: 100%; max-height: 60vh; display: block; object-fit: contain; }
 .vwrap .vbar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: .35rem; padding: .9rem .5rem .4rem; background: linear-gradient(transparent, rgba(0,0,0,.72)); color: #fff; transition: opacity .25s; }
 .vwrap.hide .vbar { opacity: 0; pointer-events: none; } .vwrap.hide { cursor: none; }
 .vwrap .vb { flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; background: transparent; color: #fff; display: grid; place-items: center; cursor: pointer; padding: 0; }
@@ -1379,3 +1380,69 @@ b.rollt.roll > span { display: inline-block; animation: rollt var(--rt, 8s) ease
 .btn.small { padding: .25rem .6rem; font-size: .8rem; min-height: 0; }
 .pick.member .dmans { display: inline-flex; gap: .3rem; }
 .pick.member .muted.small { font-size: .75rem; }
+
+/* 2.4.6: the camera button's panel — the camera on top, the latest photos and videos below; dragged up: all of them */
+.msheet { position: fixed; inset: 0; z-index: 60; background: #000; display: flex; flex-direction: column; color: #fff; touch-action: manipulation; }
+.msheet .mscam { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: #000; }
+.msheet .mscamv { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.msheet .mscamv.mirror { transform: scaleX(-1); }
+.msheet .mstop { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: .5rem; padding: .6rem; background: linear-gradient(rgba(0,0,0,.55), transparent); z-index: 2; }
+.msheet .iconbtn { color: #fff; background: rgba(0,0,0,.35); }
+.msheet .msctl { position: absolute; left: 0; right: 0; bottom: 1.6rem; display: flex; align-items: center; justify-content: space-evenly; z-index: 2; }
+.msheet .mshint { position: absolute; left: 0; right: 0; bottom: .3rem; text-align: center; font-size: .78rem; opacity: .8; z-index: 2; }
+.msheet .msshutter { width: 74px; height: 74px; border-radius: 50%; border: 5px solid #fff; background: transparent; padding: 0; display: grid; place-items: center; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; }
+.msheet .msshutter i { display: block; width: 56px; height: 56px; border-radius: 50%; background: rgba(255,255,255,.92); transition: transform .15s, background .15s, border-radius .15s; }
+.msheet .msshutter.rec { border-color: #ef4444; }
+.msheet .msshutter.rec i { background: #ef4444; transform: scale(.55); border-radius: 12px; }
+.msheet .msrec { position: absolute; top: 3.6rem; left: 50%; transform: translateX(-50%); background: rgba(239,68,68,.9); padding: .2rem .7rem; border-radius: 999px; font-variant-numeric: tabular-nums; z-index: 2; }
+.msheet .msnote { position: absolute; inset: 0; display: grid; place-items: center; padding: 1rem; text-align: center; opacity: .85; }
+.msheet .mspanel { flex: none; background: #0b1730; border-radius: 16px 16px 0 0; display: flex; flex-direction: column; max-height: 34vh; transition: max-height .2s; }
+.msheet .mshandle { align-self: center; border: 0; background: transparent; padding: .45rem 2rem .25rem; cursor: pointer; }
+.msheet .mshandle i { display: block; width: 42px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.45); }
+.msheet .mshead { display: none; align-items: center; gap: .5rem; padding: .2rem .6rem .5rem; }
+.msheet .mshead b { flex: 1; }
+.msheet .msgrid { display: grid; grid-auto-flow: column; grid-auto-columns: 92px; grid-template-rows: 92px; gap: 3px; overflow-x: auto; overflow-y: hidden; padding: 0 .4rem .6rem; overscroll-behavior: contain; }
+.msheet.full .mscam { display: none; }
+.msheet.full .mspanel { flex: 1 1 auto; max-height: none; border-radius: 0; }
+.msheet.full .mshead { display: flex; }
+.msheet.full .msgrid { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); grid-auto-rows: auto; grid-template-rows: none; overflow-x: hidden; overflow-y: auto; flex: 1 1 auto; min-height: 0; align-content: start; }
+.msheet .mscell { position: relative; border: 0; padding: 0; margin: 0; background: #1e293b; aspect-ratio: 1; overflow: hidden; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.msheet .mscell img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.msheet .mscell.on img { transform: scale(.86); border-radius: 6px; transition: transform .12s; }
+.msheet .msdur { position: absolute; left: 4px; bottom: 3px; display: flex; align-items: center; gap: 3px; font-size: .72rem; text-shadow: 0 1px 3px #000; }
+.msheet .msdur .ic { width: 12px; height: 12px; }
+.msheet .msnum { position: absolute; top: 5px; inset-inline-end: 5px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.25); font-size: .75rem; font-weight: 700; display: none; place-items: center; }
+.msheet.choosing .msnum { display: grid; }
+.msheet .mscell.on .msnum { background: #1d6fd8; }
+.msheet .mstile { border: 1px dashed rgba(255,255,255,.4); border-radius: 8px; background: transparent; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; padding: .4rem; font-size: .72rem; text-align: center; cursor: pointer; aspect-ratio: 1; }
+.msheet.full .mstile { grid-column: 1 / -1; aspect-ratio: auto; flex-direction: row; padding: .8rem; font-size: .9rem; }
+.msheet:not(.full) .msgrid .msnote { position: static; }
+.msheet .msbar { display: flex; align-items: center; gap: .5rem; padding: .5rem .6rem calc(.5rem + env(safe-area-inset-bottom)); background: #0b1730; }
+.msheet .msbar[hidden] { display: none; }
+.msheet .mscap { flex: 1; min-width: 0; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: #fff; padding: .6rem .9rem; font: inherit; }
+.msheet .sendbtn { position: relative; flex: none; }
+.msheet .mscount { position: absolute; top: -4px; inset-inline-end: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #fbbf24; color: #111; font-size: .7rem; font-weight: 700; display: grid; place-items: center; }
+.msheet .mscount:empty { display: none; }
+.msheet .msreview { position: absolute; inset: 0; z-index: 5; background: #000; display: flex; flex-direction: column; }
+.msheet .msreview .mstop { position: static; background: none; }
+.msheet .msreview .msname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msheet .msview { flex: 1 1 auto; min-height: 0; width: 100%; object-fit: contain; background: #000; display: block; }
+.msheet .msvid { position: relative; display: grid; place-items: center; }
+.msheet .msvid img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.msheet .msplay { position: absolute; width: 64px; height: 64px; border-radius: 50%; background: rgba(255,255,255,.85); color: #111; display: grid; place-items: center; }
+@media (min-width: 761px) { .msheet { inset: 5vh 10vw; border-radius: 16px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.5); } }
+
+/* 2.4.6: the file gallery */
+.filegal .galtabs { display: flex; gap: .35rem; overflow-x: auto; padding: .5rem 0; }
+.filegal .galtabs .chip { flex: none; }
+.filegal .galtabs .chip.on { background: var(--accent2); color: #fff; border-color: transparent; }
+.filegal .galgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }
+.filegal .galcell { position: relative; aspect-ratio: 1; border: 0; border-radius: 8px; padding: 0; overflow: hidden; background: rgba(127,127,127,.14); color: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .25rem; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.filegal .galcell img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.filegal .galcell img:not([src]) { display: none; }
+.filegal .galcell .galic { position: relative; display: grid; place-items: center; }
+.filegal .galcell.gphoto .galic, .filegal .galcell.gvideo .galic { opacity: .5; }
+.filegal .galcell.gvideo .galic { position: absolute; top: 5px; inset-inline-start: 5px; opacity: 1; color: #fff; filter: drop-shadow(0 1px 2px #000); }
+.filegal .galcell.gaudio, .filegal .galcell.gdoc { grid-column: span 2; aspect-ratio: auto; min-height: 72px; flex-direction: row; justify-content: flex-start; padding: .5rem .6rem; text-align: start; }
+.filegal .galname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
+.filegal .galsub { position: absolute; left: 0; right: 0; bottom: 0; padding: .15rem .35rem; font-size: .66rem; background: linear-gradient(transparent, rgba(0,0,0,.65)); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: start; }
