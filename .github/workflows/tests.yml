@@ -179,7 +179,6 @@ jobs:
       - run: sudo apt-get install -y -qq rpm > /dev/null
       - working-directory: desktop
         run: npm ci --no-audit --no-fund && npm run dist -- --publish never && npm run dist:global -- --publish never
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       # the built packages go in and come out of a real Ubuntu, setup scripts included (2.4.6)
       - name: Install the built package
         run: |
@@ -189,6 +188,7 @@ jobs:
             dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\n' gt-sharik | tee /dev/stderr | grep -q '^ii '
             sudo apt-get remove -y gt-sharik > /dev/null
           done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: desktop-packages, path: "desktop/dist*/*.*[bme]", retention-days: 14 }
 
   windows:
