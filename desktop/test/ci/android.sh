@@ -64,7 +64,8 @@ PY
   TOP=$(adb shell dumpsys activity activities | tr -d '\r' | grep -E "topResumedActivity|mResumedActivity" | head -2)
   echo "     $TOP"
   adb exec-out screencap -p > "$OUT/folder-$L.png" 2>/dev/null
-  check "open the folder: the files app opens" $([[ $TOP == *documentsui* || $TOP == *DocumentsUI* || $TOP == *files* ]] && echo 1 || echo 0) "$TOP"
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; UI=$(adb shell cat /sdcard/ui.xml 2>/dev/null)
+  check "open the folder: the app's folder itself in the files app" $([[ $TOP != *ViewDownloadsActivity* && $UI == *GT-SHARIK* ]] && echo 1 || echo 0) "$TOP"
   adb shell am start -n $P/.MainActivity > /dev/null; sleep 3
 fi
 for i in $(seq 60); do adb shell dumpsys wifi | grep -q "mWifiInfo.*COMPLETED" && break; sleep 1; done; net "[0-9]+"

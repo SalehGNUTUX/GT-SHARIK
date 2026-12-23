@@ -179,7 +179,7 @@ const PNG = (() => {
 
     // ---- an album (2.4.4): five photos chosen together are one message; each can be looked at, and answered
     await A.page.setInputFiles('.composer input[type=file]', [1, 2, 3, 4, 5].map(i => ({ name: `al${i}.png`, mimeType: 'image/png', buffer: PNG })));
-    await B.page.waitForFunction(() => { const a = document.querySelector('.msg.in .album'); return a && a.querySelectorAll('.atile img[src]').length === 4; }, null, { timeout: 30000 }).catch(() => {});
+    await B.page.waitForFunction(() => { const a = document.querySelector('.msg.in .album'); return a && a.querySelectorAll('.atile img[src]').length === 4 && document.querySelectorAll('.msg.albpart[hidden]').length === 4; }, null, { timeout: 45000 })   // all five arrived (a slow ARM machine: the fifth comes later).catch(() => {});
     const al = await B.page.evaluate(() => { const a = [...document.querySelectorAll('.msg.in .album')].pop(); return a && { tiles: a.querySelectorAll('.atile').length, more: (a.querySelector('.amore') || {}).textContent, parts: document.querySelectorAll('.msg.albpart[hidden]').length, imgs: a.querySelectorAll('.atile img[src]').length }; });
     check('five photos sent together: one bubble, four shown and "+1"', al && al.tiles === 4 && al.more === '+1' && al.parts === 4 && al.imgs === 4, JSON.stringify(al));
     const stored = await B.page.evaluate(async () => { const all = await window.__sharik.S.messages.all(); return all.filter(m => m.alb).map(m => [m.alb.i, m.alb.n]).sort((a, b) => a[0] - b[0]); });

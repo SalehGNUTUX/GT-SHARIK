@@ -391,6 +391,8 @@ class MainActivity : ComponentActivity() {
     fun showFolder() {
         val doc = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:" + android.os.Environment.DIRECTORY_DOWNLOADS + "/" + Downloads.FOLDER)
         val tries = listOf(
+            // Android's files app opens a folder by "browse" (its FilesActivity); other file managers by "view"
+            Intent("android.provider.action.BROWSE").setDataAndType(doc, android.provider.DocumentsContract.Document.MIME_TYPE_DIR),
             Intent(Intent.ACTION_VIEW).setDataAndType(doc, android.provider.DocumentsContract.Document.MIME_TYPE_DIR),
             Intent(Intent.ACTION_VIEW).setDataAndType(doc, "resource/folder"),
             Intent(Intent.ACTION_VIEW).setDataAndType(doc, "vnd.android.cursor.dir/*"))
