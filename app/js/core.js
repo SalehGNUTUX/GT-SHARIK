@@ -1365,6 +1365,7 @@ export class Core {
 
   /** meta: { re } to reply to a message (see quote()), { fw: true } for a forwarded one. */
   async sendText(chat, text, meta = {}) {
+    this._lastTyping = null;               // the others clear "typing" when it arrives: the next one is told at once (2.5.1)
     text = String(text).slice(0, MAX_TEXT);
     if (!text.trim()) return;
     return this._newOutgoing(chat, { kind: 'text', text, ...this._meta(meta) });
@@ -1400,6 +1401,7 @@ export class Core {
 
   /** kind: 'image' | 'voice' | 'file'. Photos and voice messages are also kept in the app to show in the chat. */
   async sendFile(chat, blob, kind, name, extra = {}, meta = {}) {
+    this._lastTyping = null;               // the others clear "typing" when it arrives: the next one is told at once (2.5.1)
     const inApp = (kind === 'image' || kind === 'voice') && blob.size <= KEEP_IN_APP;
     const m = await this._newOutgoing(chat, { kind: inApp ? kind : 'file', file: { name: name || blob.name || 'file', size: blob.size, mime: blob.type || '', inApp, ...extra }, ...this._meta(meta) }, blob);
     if (m && !inApp) this._keepSent(m.id, blob, m.file.name).catch(() => {});
