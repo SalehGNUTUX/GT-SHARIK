@@ -189,6 +189,7 @@ const PNG = (() => {
     const vtxt = () => B.page.textContent('.viewer .vwho small').catch(() => '');
     check('a tap opens that one, with where it is in the album', await B.page.waitForSelector('.viewer', { timeout: 5000 }).then(async () => (await vtxt()).endsWith('2/5'), () => false), await vtxt());
     await B.page.click('#vnext');
+    await B.page.waitForFunction(() => /3\/5$/.test((document.querySelector('.viewer .vwho small') || {}).textContent || ''), null, { timeout: 4000 }).catch(() => {});   // it slides there (2.4.9)
     check('…"next" goes to the third', (await vtxt()).endsWith('3/5'), await vtxt());
     await B.page.click('#vreply');
     check('"reply to this one" answers that photo alone', await B.page.isVisible('#replybar') && !(await B.page.$('.viewer')) && !(await B.page.textContent('#replybar')).includes('5'));
