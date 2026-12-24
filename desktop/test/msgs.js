@@ -188,7 +188,7 @@ const PNG = (() => {
     await B.page.click('.msg.in .album .atile >> nth=1');
     const vtxt = () => B.page.textContent('.viewer .vwho small').catch(() => '');
     check('a tap opens that one, with where it is in the album', await B.page.waitForSelector('.viewer', { timeout: 5000 }).then(async () => (await vtxt()).endsWith('2/5'), () => false), await vtxt());
-    await B.page.click('#vnext');
+    await B.page.evaluate(() => document.getElementById('vnext').click());      // a touch screen here: no arrows shown (2.5.0), the button is still there
     await B.page.waitForFunction(() => /3\/5$/.test((document.querySelector('.viewer .vwho small') || {}).textContent || ''), null, { timeout: 4000 }).catch(() => {});   // it slides there (2.4.9)
     check('…"next" goes to the third', (await vtxt()).endsWith('3/5'), await vtxt());
     await B.page.click('#vreply');
