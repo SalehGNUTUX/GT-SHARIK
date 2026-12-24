@@ -41,7 +41,8 @@ object Updater {
     private fun ver(s: String): List<Int>? = Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)$").find(s)?.groupValues?.drop(1)?.map { it.toInt() }
     private fun newer(a: List<Int>, b: List<Int>): Boolean { for (i in 0..2) if (a[i] != b[i]) return a[i] > b[i]; return false }
 
-    private fun open(url: String, depth: Int = 0): HttpURLConnection {
+    /** [from] > 0 (2.5.0): only the rest of the file, from that byte; the answer is then 206 (or 200: the whole file again). */
+    private fun open(url: String, depth: Int = 0, from: Long = 0): HttpURLConnection {
         val u = URL(url)
         if (u.protocol != "https" || !HOSTS.matches(u.host)) throw IOException("host not allowed: ${u.host}")
         val c = (u.openConnection() as HttpURLConnection).apply {
@@ -49,15 +50,16 @@ object Updater {
             connectTimeout = 20000; readTimeout = 30000
             setRequestProperty("User-Agent", "GT-SHARIK-updater")
             setRequestProperty("Accept", if (u.host == "api.github.com") "application/vnd.github+json" else "application/octet-stream")
+            if (from > 0) setRequestProperty("Range", "bytes=$from-")
         }
         val code = c.responseCode
         if (code in 300..399) {
             val loc = c.getHeaderField("Location") ?: throw IOException("redirect")
             c.disconnect()
             if (depth > 5) throw IOException("too many redirects")
-            return open(URL(u, loc).toString(), depth + 1)
+            return open(URL(u, loc).toString(), depth + 1, from)
         }
-        if (code != 200) { c.disconnect(); throw IOException("HTTP $code") }
+        if (code != 200 && !(from > 0 && code == 206)) { c.disconnect(); throw IOException("HTTP $code") }
         return c
     }
 
@@ -113,24 +115,7 @@ object Updater {
         val want = sums.firstOrNull { it.size >= 2 && it[1].trimStart('*') == f.apkName }?.get(0)
         if (want == null || !Regex("^[0-9a-f]{64}$").matches(want)) throw IOException("no checksum")
 
-        val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, "update.apk")
-        val md = MessageDigest.getInstance("SHA-256")
-        val c = open(f.apkUrl)
-        try {
-            val total = c.contentLengthLong.takeIf { it > 0 } ?: f.size
-            c.inputStream.use { inp -> file.outputStream().use { out ->
-                val buf = ByteArray(256 * 1024); var got = 0L; var last = 0L
-                while (true) {
-                    val n = inp.read(buf); if (n < 0) break
-                    out.write(buf, 0, n); md.update(buf, 0, n); got += n
-                    if (System.currentTimeMillis() - last > 250 && total > 0) { last = System.currentTimeMillis(); progress(got.toDouble() / total) }
-                }
-            } }
-        } finally { c.disconnect() }
-        val sha = md.digest().joinToString("") { "%02x".format(it) }
-        if (sha != want) { file.delete(); throw IOException("checksum mismatch") }
+        val file = download(ctx, f, want, progress)
 
         // same package, same signing key, newer version
         val archive = pm.getPackageArchiveInfo(file.path, 0) ?: throw IOException("not an app")
@@ -152,6 +137,64 @@ object Updater {
         }
         file.delete()
         return "ok"
+    }
+
+    /**
+     * The APK, kept as it comes (2.5.0): cut off (no network, the app closed), it goes on from where it stopped — at once
+     * a few times, and on the next try from the part already here, if it is of the same file (its SHA-256 from
+     * SHA256SUMS.txt and its size). Whatever comes, the whole file must have that SHA-256, or it is thrown away.
+     */
+    private fun download(ctx: Context, f: Found, want: String, progress: (Double) -> Unit): File {
+        val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
+        val part = File(dir, "update.part"); val meta = File(dir, "update.json"); val file = File(dir, "update.apk")
+        val same = runCatching { JSONObject(meta.readText()).let { it.optString("sha") == want && it.optLong("size") == f.size } }.getOrDefault(false)
+        // what is not the part of this very file goes (an older update, a finished one, another release)
+        dir.listFiles()?.forEach { if (!(same && (it == part || it == meta))) it.delete() }
+        if (!same) { meta.writeText(JSONObject().put("sha", want).put("size", f.size).put("name", f.apkName).toString()) }
+        var tries = 0
+        while (true) {
+            try {
+                fetch(f, part, progress)
+                break
+            } catch (e: IOException) {
+                if (e.message == "too large" || ++tries > 6) throw e
+                Thread.sleep(minOf(30_000L, 2_000L shl (tries - 1)))      // 2, 4, 8, 16, 30, 30 s
+            }
+        }
+        val md = MessageDigest.getInstance("SHA-256")
+        part.inputStream().use { inp -> val buf = ByteArray(256 * 1024); while (true) { val n = inp.read(buf); if (n < 0) break; md.update(buf, 0, n) } }
+        val sha = md.digest().joinToString("") { "%02x".format(it) }
+        if (sha != want) { part.delete(); meta.delete(); throw IOException("checksum mismatch") }
+        if (!part.renameTo(file)) throw IOException("disk")
+        meta.delete()
+        return file
+    }
+
+    /** Adds to [part] what it lacks; a server that sends the whole file again starts it over. */
+    private fun fetch(f: Found, part: File, progress: (Double) -> Unit) {
+        var have = if (part.exists()) part.length() else 0L
+        if (f.size > 0 && have > f.size) { part.delete(); have = 0 }
+        if (f.size > 0 && have == f.size) return
+        val c = open(f.apkUrl, from = have)
+        try {
+            if (have > 0 && c.responseCode == 206) {
+                // "bytes <from>-<to>/<total>": it must start where the part ends
+                val start = Regex("^bytes (\\d+)-").find(c.getHeaderField("Content-Range") ?: "")?.groupValues?.get(1)?.toLongOrNull()
+                if (start != have) { part.delete(); throw IOException("range") }      // next try: the whole file
+            } else if (have > 0) { have = 0 }
+            val total = if (f.size > 0) f.size else have + c.contentLengthLong.coerceAtLeast(0)
+            c.inputStream.use { inp -> java.io.FileOutputStream(part, have > 0).use { out ->
+                val buf = ByteArray(256 * 1024); var got = have; var last = 0L
+                while (true) {
+                    val n = inp.read(buf); if (n < 0) break
+                    got += n
+                    if (f.size > 0 && got > f.size) throw IOException("too large")
+                    out.write(buf, 0, n)
+                    if (System.currentTimeMillis() - last > 250 && total > 0) { last = System.currentTimeMillis(); progress(got.toDouble() / total) }
+                }
+            } }
+            if (f.size > 0 && part.length() != f.size) throw IOException("cut off")
+        } finally { c.disconnect() }
     }
 
     /** SHA-256 of the signing certificates of [apk], or of this installed app when null (Android 8 has no SigningInfo). */

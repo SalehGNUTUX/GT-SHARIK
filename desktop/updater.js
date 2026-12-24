@@ -27,22 +27,37 @@ function get(url, opts = {}, depth = 0) {
     let u;
     try { u = new URL(url); } catch (e) { return reject(new Error('bad url')); }
     if (u.protocol !== 'https:' || !HOSTS.test(u.hostname)) return reject(new Error('host not allowed: ' + u.hostname));
-    const req = https.get(u, { headers: { 'User-Agent': 'GT-SHARIK-updater', Accept: opts.json ? 'application/vnd.github+json' : 'application/octet-stream' }, timeout: 30000 }, res => {
+    const headers = { 'User-Agent': 'GT-SHARIK-updater', Accept: opts.json ? 'application/vnd.github+json' : 'application/octet-stream' };
+    if (opts.from > 0) headers.Range = 'bytes=' + opts.from + '-';           // 2.5.0: only the rest of a file cut off
+    const req = https.get(u, { headers, timeout: 30000 }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
         if (depth > 5) return reject(new Error('too many redirects'));
         return resolve(get(new URL(res.headers.location, u).toString(), opts, depth + 1));
       }
-      if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
+      const partial = opts.from > 0 && res.statusCode === 206;
+      if (res.statusCode !== 200 && !partial) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
       if (opts.file) {
-        const total = Number(res.headers['content-length']) || opts.size || 0;
-        const hash = crypto.createHash('sha256');
-        const out = fs.createWriteStream(opts.file, { mode: 0o600 });
-        let got = 0, last = 0;
-        res.on('data', d => { hash.update(d); got += d.length; if (opts.onProgress && Date.now() - last > 250) { last = Date.now(); opts.onProgress(total ? got / total : 0); } });
+        // the rest of the file (206 starting where the part ends), or the whole of it again (200)
+        let from = 0;
+        if (partial) {
+          const m = /^bytes (\d+)-/.exec(res.headers['content-range'] || '');
+          if (!m || Number(m[1]) !== opts.from) { res.resume(); fs.rmSync(opts.file, { force: true }); return reject(new Error('range')); }
+          from = opts.from;
+        }
+        const total = opts.size || (from + (Number(res.headers['content-length']) || 0));
+        const out = fs.createWriteStream(opts.file, { mode: 0o600, flags: from ? 'a' : 'w' });
+        let got = from, last = 0, done = false;
+        const fail = e => { if (done) return; done = true; res.destroy(); out.destroy(); reject(e); };
+        res.on('data', d => {
+          got += d.length;
+          if (opts.size && got > opts.size) return fail(new Error('too large'));
+          if (opts.onProgress && Date.now() - last > 250) { last = Date.now(); opts.onProgress(total ? got / total : 0); }
+        });
         res.pipe(out);
-        out.on('finish', () => resolve(hash.digest('hex')));
-        out.on('error', reject); res.on('error', reject);
+        res.on('aborted', () => fail(new Error('cut off')));
+        out.on('finish', () => { if (done) return; done = true; if (opts.size && got !== opts.size) reject(new Error('cut off')); else resolve(got); });
+        out.on('error', fail); res.on('error', fail);
       } else {
         const parts = []; let n = 0;
         res.on('data', d => { n += d.length; if (n > 4 * 1024 * 1024) { req.destroy(); reject(new Error('too large')); } else parts.push(d); });
@@ -53,6 +68,41 @@ function get(url, opts = {}, depth = 0) {
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', reject);
   });
+}
+
+/** SHA-256 of a file on disk. */
+function fileSha(file) {
+  return new Promise((resolve, reject) => {
+    const h = crypto.createHash('sha256');
+    fs.createReadStream(file).on('data', d => h.update(d)).on('end', () => resolve(h.digest('hex'))).on('error', reject);
+  });
+}
+/**
+ * 2.5.0: a download that goes on from where it stopped — cut off, it is tried again at once a few times from the part
+ * already here; closed, the next try goes on from it too, if that part is of the same file (the SHA-256 the release
+ * gives for it, and its size, kept beside it). The whole file must have that SHA-256, or it is thrown away.
+ */
+async function download(asset, want, tmp, onProgress) {
+  const metaFile = tmp + '.json';
+  let meta = null; try { meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')); } catch (e) {}
+  if (!meta || meta.sha !== want || meta.size !== asset.size) {
+    fs.rmSync(tmp, { force: true });
+    fs.writeFileSync(metaFile, JSON.stringify({ sha: want, size: asset.size, name: asset.name }), { mode: 0o600 });
+  }
+  for (let tries = 0; ; tries++) {
+    let have = 0; try { have = fs.statSync(tmp).size; } catch (e) {}
+    if (asset.size && have > asset.size) { fs.rmSync(tmp, { force: true }); have = 0; }
+    if (asset.size && have === asset.size) break;
+    try { await get(asset.browser_download_url, { file: tmp, size: asset.size, onProgress, from: have }); break; }
+    catch (e) {
+      if (tries >= 6 || /host not allowed|bad url|too many redirects/.test(e.message)) throw e;
+      await new Promise(r => setTimeout(r, Math.min(30000, 2000 * 2 ** tries)));      // 2, 4, 8, 16, 30, 30 s
+    }
+  }
+  const sha = await fileSha(tmp);
+  if (sha !== want) { fs.rmSync(tmp, { force: true }); fs.rmSync(metaFile, { force: true }); throw new Error('checksum mismatch'); }
+  fs.rmSync(metaFile, { force: true });
+  return tmp;
 }
 
 const ver = s => { const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(s || ''); return m ? m.slice(1).map(Number) : null; };
@@ -132,9 +182,7 @@ class Updater {
     const line = sums.split('\n').map(l => l.trim().split(/\s+/)).find(p => p[1] === f.asset.name || p[1] === '*' + f.asset.name);
     if (!line || !/^[0-9a-f]{64}$/.test(line[0])) throw new Error('no checksum for ' + f.asset.name);
     const file = path.join(cacheDir(), f.asset.name);
-    const tmp = file + '.part';
-    const sha = await get(f.asset.browser_download_url, { file: tmp, size: f.asset.size, onProgress });
-    if (sha !== line[0]) { fs.rmSync(tmp, { force: true }); throw new Error('checksum mismatch'); }
+    const tmp = await download(f.asset, line[0], file + '.part', onProgress);
     fs.renameSync(tmp, file);
     onProgress && onProgress(1);
 
@@ -198,4 +246,4 @@ function pkgCmd(k, same, file, dnf) {
     : ['zypper', '--non-interactive', 'install', '--allow-unsigned-rpm', ...(same ? ['--force'] : []), file];
 }
 
-module.exports = { Updater, newer, ver, pkgCmd };
+module.exports = { Updater, newer, ver, pkgCmd, _download: download };

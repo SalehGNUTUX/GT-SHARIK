@@ -370,7 +370,7 @@ function topBar() {
     h('div', { class: 'title' }, t('brand'), h('small', { text: 'GT-SHARIK' })),
     h('div', { class: 'grow' }),
     lock.opens ? h('button', { class: 'chip', id: 'locknow', title: t('lockNow'), 'aria-label': t('lockNow'), onclick: () => lockNow() }, icon('lock')) : null,
-    // 2.4.9: the file gallery at hand (what it shows the chats show already: no lock of the settings before it)
+    // 2.4.9: the file gallery at hand (2.5.0: behind the settings' lock when there is one)
     h('button', { class: 'chip', id: 'galbtn', title: t('secFiles'), 'aria-label': t('secFiles'), onclick: () => galleryDialog() }, icon('image')),
     h('button', { class: 'chip', title: t('tipLang'), onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); } }, icon('translate'), h('span', { class: 'txt', text: t('lang') })),
     h('button', { class: 'chip', title: t('tipTheme'), onclick: () => { setTheme(dark ? 'light' : 'dark'); render(); } }, icon(dark ? 'sun' : 'moon'), h('span', { class: 'txt', text: dark ? t('themeLight') : t('themeDark') })),
@@ -1287,13 +1287,14 @@ function galKind(m) {
   if (VIDEO_EXT.test(f.name || '')) return 'video';
   return 'doc';
 }
-function fileGallery() {
+// 2.5.0: its top (the folder, the title, the tabs) stays in view while the list scrolls under it
+function fileGallery(head = []) {
   const KINDS = [['all', 'galAll'], ['photo', 'galPhotos'], ['video', 'galVideos'], ['audio', 'galAudio'], ['doc', 'galDocs']];
   let kind = 'all', list = [], shown = 120;
   const tabs = h('div', { class: 'galtabs', role: 'tablist' });
   const grid = h('div', { class: 'galgrid', id: 'galgrid' });
   const more = h('button', { class: 'btn ghost wide', id: 'galmore', hidden: true, onclick: () => { shown += 120; draw(); } }, t('galMore'));
-  const box = h('div', { class: 'section filegal', id: 'filegal' }, h('b', { text: t('galTitle') }), tabs, grid, more);
+  const box = h('div', { class: 'section filegal', id: 'filegal' }, h('div', { class: 'galtop', id: 'galtop' }, ...head, h('b', { text: t('galTitle') }), tabs), grid, more);
   const paintTabs = () => tabs.replaceChildren(...KINDS.map(([k, label]) => {
     const n = k === 'all' ? list.length : list.filter(x => x.k === k).length;
     return h('button', { class: 'chip' + (k === kind ? ' on' : ''), role: 'tab', 'aria-selected': String(k === kind), 'data-kind': k, type: 'button', onclick: () => { kind = k; shown = 120; paintTabs(); draw(); } }, t(label) + ' ' + n);
@@ -1359,7 +1360,11 @@ async function galOpen(m, k, photos = null) {
   if (m.file.path) openReceived(m.file); else toast(t('fileGone'));
 }
 /** The file gallery on its own, from the top bar (2.4.9); its inner views come back to where it was opened. */
-function galleryDialog() { const body = SECTION_BODY.files()[0]; ui.galTop = true; dialog('gallery', t('secFiles'), body); }
+function galleryDialog() {
+  // 2.5.0: with the settings guarded (pattern, fingerprint), the gallery asks the same, once for all its views
+  if (lock.guards && !ui.setPass) { confirmMe(() => { ui.setPass = true; galleryDialog(); }); return; }
+  const body = SECTION_BODY.files()[0]; ui.galTop = true; dialog('gallery', t('secFiles'), body);
+}
 function galBack() { if (ui.galTop) galleryDialog(); else settingsDialog('files'); }
 function galToChat(m) {
   closeDialog(); openChat(m.chat);
@@ -2609,7 +2614,7 @@ function viewer(m, src, album = null, opts = {}) {
       ['trash', t('delete'), async () => { if (await ask(t('confirmDelete1'), { ok: t('delete'), danger: true , guard: true })) { close(); core.deleteForMe(m.id); } }, 'danger'],
     ].filter(Boolean));
   } }, icon('dots'));
-  lay = layer(h('div', { class: 'viewer' + (opts.slid ? ' slid' : ''), role: 'dialog', 'aria-modal': 'true', 'data-mid': m.id },
+  lay = layer(h('div', { class: 'viewer' + (opts.slid ? ' slid' : '') + (opts.prev && opts.prev.classList.contains('bare') ? ' bare' : ''), role: 'dialog', 'aria-modal': 'true', 'data-mid': m.id },
     h('header', {},
       h('button', { class: 'iconbtn', id: 'vclose', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close')),
       h('div', { class: 'vwho' }, h('b', { dir: 'auto', text: opts.gal ? chatTitle(m.chat) + ' · ' + whoName(m.from) : whoName(m.from) }), h('small', { text: day(m.ts) + ' · ' + time(m.ts) + (album ? ' · ' + (at + 1) + '/' + album.length : '') })),
@@ -2627,18 +2632,23 @@ function viewer(m, src, album = null, opts = {}) {
     cx = cx === undefined ? r.width / 2 : cx - r.left; cy = cy === undefined ? r.height / 2 : cy - r.top;
     const fx = (stage.scrollLeft + cx - img.offsetLeft) / (img.offsetWidth || 1), fy = (stage.scrollTop + cy - img.offsetTop) / (img.offsetHeight || 1);
     z = Math.max(1, Math.min(5, nz));
+    if (z > 1 && album) place(0, false);                          // 2.5.0: zoomed, nothing of a slide is left
     stage.classList.toggle('zoomed', z > 1);
     if (z === 1) { img.style.width = img.style.height = ''; return; }
     const f = Math.min(r.width / (img.naturalWidth || 1), r.height / (img.naturalHeight || 1), 1);
     img.style.width = Math.round(img.naturalWidth * f * z) + 'px'; img.style.height = Math.round(img.naturalHeight * f * z) + 'px';
     stage.scrollLeft = fx * img.offsetWidth + img.offsetLeft - cx; stage.scrollTop = fy * img.offsetHeight + img.offsetTop - cy;
   };
-  stage.addEventListener('click', e => { if (e.target === stage && z === 1) close(); });
-  img.addEventListener('dblclick', e => { if (Date.now() - lastTap < 600) return; zoom(z > 1 ? 1 : 2.5, e.clientX, e.clientY); });
+  // 2.5.0: a finger's taps are taken in touchend alone (one shows or hides the bar, two at the same spot zoom); the
+  // mouse keeps its click (outside the photo: close) and its double click (zoom)
+  let ptr = 'mouse', tapAt = null, tapTimer = 0, quietUntil = 0;
+  stage.addEventListener('pointerdown', e => { ptr = e.pointerType || 'mouse'; }, true);
+  stage.addEventListener('click', e => { if (ptr === 'mouse' && e.target === stage && z === 1) close(); });
+  img.addEventListener('dblclick', e => { if (ptr !== 'mouse') return; zoom(z > 1 ? 1 : 2.5, e.clientX, e.clientY); });
   stage.addEventListener('wheel', e => { e.preventDefault(); if (!e.deltaY) return; zoom(z * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX, e.clientY); }, { passive: false });
   const dist = t2 => Math.hypot(t2[0].clientX - t2[1].clientX, t2[0].clientY - t2[1].clientY);
   stage.addEventListener('touchstart', e => {
-    if (e.touches.length === 2) pinch = { d: dist(e.touches), z };
+    if (e.touches.length === 2) { if (album && z === 1) place(0, false); drag = null; tapAt = null; pinch = { d: dist(e.touches), z }; }
     else if (e.touches.length === 1) drag = { x: e.touches[0].clientX, y: e.touches[0].clientY, x0: e.touches[0].clientX, y0: e.touches[0].clientY, moved: false };
   }, { passive: true });
   stage.addEventListener('touchmove', e => {
@@ -2658,7 +2668,7 @@ function viewer(m, src, album = null, opts = {}) {
   }, { passive: false });
   stage.addEventListener('touchend', e => {
     if (e.touches.length) return;
-    if (pinch) { pinch = null; drag = null; return; }
+    if (pinch) { pinch = null; drag = null; quietUntil = Date.now() + 350; if (album && z === 1) place(0, true); return; }
     // an album, not zoomed: a swipe goes to the next one or back (the way of the reading direction)
     if (album && drag && drag.moved && z === 1 && e.changedTouches.length === 1) {
       const dx = e.changedTouches[0].clientX - drag.x0, dy = e.changedTouches[0].clientY - drag.y0;
@@ -2667,13 +2677,18 @@ function viewer(m, src, album = null, opts = {}) {
       if (drag.h) { place(0, true); drag = null; return; }
       if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { slide(d); drag = null; return; }
     }
-    if (drag && !drag.moved && e.changedTouches.length === 1) {
-      const now = Date.now();
-      if (now - lastTap < 320) { lastTap = now; e.preventDefault(); zoom(z > 1 ? 1 : 2.5, e.changedTouches[0].clientX, e.changedTouches[0].clientY); lastTap = now + 400; }
-      else lastTap = now;
-    }
+    if (drag && !drag.moved && e.changedTouches.length === 1 && !sliding) {
+      e.preventDefault();                                          // no click after it
+      const p = e.changedTouches[0], now = Date.now();
+      const twice = tapAt && now - tapAt.t < 300 && Math.hypot(p.clientX - tapAt.x, p.clientY - tapAt.y) < 40 && now > quietUntil;
+      clearTimeout(tapTimer);
+      if (twice) { tapAt = null; lastTap = now; zoom(z > 1 ? 1 : 2.5, p.clientX, p.clientY); }
+      else { tapAt = { x: p.clientX, y: p.clientY, t: now }; tapTimer = setTimeout(() => { tapAt = null; if (lay.isConnected) lay.classList.toggle('bare'); }, 300); }
+    } else if (drag && drag.moved) { tapAt = null; if (album && z === 1 && drag.h) place(0, true); }
     drag = null;
   });
+  // a touch taken away by the system (a call, a gesture): everything back in its place
+  stage.addEventListener('touchcancel', () => { drag = null; pinch = null; tapAt = null; clearTimeout(tapTimer); if (album && z === 1 && !sliding) place(0, true); });
   // the mouse drags the zoomed photo
   img.addEventListener('mousedown', e => { if (z === 1 || e.button !== 0) return; e.preventDefault(); drag = { mx: e.clientX, my: e.clientY }; stage.classList.add('grab'); });
   window.addEventListener('mousemove', function mv(e) {
@@ -3553,8 +3568,8 @@ const SECTION_BODY = {
 
   files() {
     ui.galTop = false;
-    return [[h('div', { class: 'section' }, h('p', { class: 'muted', dir: 'auto', text: core.info.downloads || '' }),
-      h('button', { class: 'btn wide', id: 'openfolder', onclick: () => native.files.show('') }, icon('folder'), t('openFolder'))), fileGallery()]];
+    return [[fileGallery([h('div', { class: 'galfolder' }, h('span', { class: 'muted', dir: 'auto', text: core.info.downloads || '' }),
+      h('button', { class: 'btn', id: 'openfolder', onclick: () => native.files.show('') }, icon('folder'), t('openFolder')))])]];
   },
 
   updates() {
@@ -3670,7 +3685,14 @@ function updateDialog(u = ui.update, to) {
       status.textContent = r === 'ok' ? (native.platform === 'phone' ? t('updAndroidConfirm') : t('updRestart'))
         : r === 'needs-permission' ? t('updPermission') : r === 'manual' ? t('updManual') : '';
       if (r !== 'ok') go.disabled = false;
-    } catch (e) { status.textContent = t('updInstallFailed') + ': ' + String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); go.disabled = false; }
+    } catch (e) {
+      const why = String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      // 2.5.0: what came is kept; the button goes on from there (not after a wrong checksum: that part is thrown away)
+      const keep = !/checksum|signature|not newer|other app|not an app|no checksum/.test(why);
+      status.textContent = t('updInstallFailed') + ': ' + why + (keep ? ' — ' + t('updResumeHint') : '');
+      if (keep) go.replaceChildren(icon('download'), t('updResume'));
+      go.disabled = false;
+    }
   } }, icon('download'), t(up ? 'upgInstall' : 'updInstall'));
   dialog('update', up ? t('upgTitle') + ' · ' + u.latest : t('updAvailable', u.latest), [
     h('p', { text: t('updCurrent', u.current) + (u.size ? ' · ' + size(u.size) : '') }),

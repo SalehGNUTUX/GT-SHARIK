@@ -1,5 +1,24 @@
 # سجل التغييرات / Changelog
 
+## 2026-12-24 — 2.5.0: تحديث يُستكمل من حيث توقف، وقفل لمعرض الملفات، وعرض صور أهدأ على الهاتف
+
+- **التحديث يُستكمل من حيث توقف:**
+  - إن انقطع الاتصال أثناء تنزيل التحديث يُكمل شارك من البايت الذي توقف عنده، تلقائياً عدة مرات (بعد 2 ثم 4 ثم 8 ثوانٍ… حتى 30).
+  - وإن أُغلق البرنامج أو طال الانقطاع يبقى ما نُزّل محفوظاً، ويصير الزر «استكمال التنزيل» فيكمل منه.
+  - لا يُستعمل الجزء المحفوظ إلا إن كان من الملف نفسه: بصمته في SHA256SUMS.txt وحجمه. والملف كله يجب أن تطابق بصمته قبل التثبيت، وإلا يُحذف.
+  - على أندرويد والحاسوب (لينكس وويندوز).
+- **معرض الملفات:**
+  - زر المعرض في الشريط العلوي يطلب النقش أو البصمة أو كلمة السر حين تكون الإعدادات مقفلة، مرة واحدة لكل فتح.
+  - أعلى المعرض ثابت وأنت تمرر: مجلد التنزيلات وزر «فتح المجلد» والتبويبات.
+  - التبويبات الخمسة كلها ظاهرة على الهاتف، وصفوف الأصوات والملفات أصغر.
+- **عرض الصور على الهاتف:**
+  - لا أسهم فوق الصورة على شاشات اللمس (السحب يكفي)، وتبقى على الحاسوب.
+  - نقرة واحدة تخفي الشريط العلوي أو تظهره، ولا تكبّر ولا تغلق العرض.
+  - التكبير بنقرتين سريعتين في المكان نفسه فقط، لا بعد سحب أو تكبير بإصبعين.
+  - إصلاح: لم تعد الصورة تبقى منزاحة نصف إزاحة بعد سحب أُلغي، ولا تطل صورة مجاورة أثناء التكبير.
+
+**English:** Updates resume where they stopped: a cut-off download goes on from the same byte (retried at once a few times; later from the part kept, with a "Resume" button), only if the part is of the same file (its SHA-256 from SHA256SUMS.txt and its size); the whole file must still match before installing. The top-bar file gallery asks the settings lock (pattern, fingerprint, password) when there is one; its top (folder, tabs) stays while it scrolls, all tabs fit, smaller rows for sounds and files. Photo view on phones: no arrows over the photo, one tap hides or shows the bar, double tap zooms only at the same spot; fixed a photo left half shifted after a cancelled drag.
+
 ## 2026-12-24 — 2.4.9: الرسائل الصوتية تصل، وسماعات الأذن في المكالمات، والكشاف، وتصفح الصور كالشرائح
 
 - **رسائل صوتية لم تصل أو لم تعمل (إصلاح):**
