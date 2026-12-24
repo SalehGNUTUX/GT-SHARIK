@@ -1500,3 +1500,22 @@ html[dir=ltr] .composer .tawrap textarea { padding-right: 4.6rem; }
 .msheet.full .msgrid { overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
 /* the gallery: wide rows (sounds, files) do not leave holes among the pictures */
 .filegal .galgrid { grid-auto-flow: row dense; }
+
+/* 2.4.9: the photo view as slides; the camera panel's photos keep their square whatever the WebView does with aspect-ratio */
+.viewer.slid { animation: none; }
+.vstage .vpeek { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.vstage .vpeek .vpeekplay { width: 64px; height: 64px; border-radius: 50%; background: rgba(255,255,255,.85); color: #111; display: grid; place-items: center; }
+.vstage.zoomed .vpeek { display: none; }
+.msheet.full .msgrid { grid-auto-rows: max-content; }
+.msheet.full .mscell { aspect-ratio: auto; height: 0; padding: 0 0 100%; }
+.msheet.full .mscell img { position: absolute; inset: 0; }
+/* 2.4.9: the flash of the chat camera */
+.msheet .mstop .grow { flex: 1; }
+.msheet .msflash { position: relative; }
+.msheet .msflash[data-mode=off] { opacity: .65; }
+.msheet .msflash[data-mode=off]::after { content: ''; position: absolute; left: 22%; right: 22%; top: 50%; height: 2px; background: #fff; transform: rotate(-45deg); }
+.msheet .msflash[data-mode=on] { color: #fbbf24; }
+.msheet .msflash .msA { position: absolute; bottom: 3px; inset-inline-end: 4px; font-size: .62rem; font-weight: 700; }
+.msheet.mslight .mscam::after { content: ''; position: absolute; inset: 0; border: 9vmin solid #fff; pointer-events: none; z-index: 1; }
+.msheet .msflashscr { position: absolute; inset: 0; background: #fff; z-index: 8; pointer-events: none; }
+.msheet .msflashscr[hidden] { display: none; }

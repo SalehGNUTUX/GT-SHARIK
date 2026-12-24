@@ -63,7 +63,8 @@ export class Calls {
     try { this.cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput').length; } catch (e) {}
   }
 
-  _fresh(o) { return { light: false, muted: false, cam: false, mic: false, facing: 'user', remoteCam: false, speaker: !!o.video, ...o }; }
+  _fresh(o) { return { light: false, muted: false, cam: false, mic: false, facing: 'user', remoteCam: false, speaker: !!o.video, out: '', ...o }; }
+  _loud(c) { return !!c.video; }
 
   async start(peer, video) {
     if (this.call) return 'busy';
@@ -147,7 +148,9 @@ export class Calls {
     c.connected = true; c.since = Date.now(); c.step = 'live'; clearTimeout(c.timer);
     this._state();
   }
-  toggleSpeaker() { const c = this.call; if (!c) return; c.speaker = !c.speaker; this._state(); }
+  toggleSpeaker() { const c = this.call; if (!c) return; c.speaker = !c.speaker; c.out = c.speaker ? 'speaker' : 'earpiece'; this._state(); }
+  /** 2.4.9: the call's voice to one output (speaker, earpiece, wired, bt), or '' for the usual way (a headset first). */
+  setOut(o) { const c = this.call; if (!c) return; c.out = /^(speaker|earpiece|wired|bt)$/.test(o || '') ? o : ''; c.speaker = c.out ? c.out === 'speaker' : (this._loud ? this._loud(c) : true); this._state(); }
 
   /** Camera on/off. Off really closes the camera (its light goes out) and sends nothing. */
   async toggleCam() {

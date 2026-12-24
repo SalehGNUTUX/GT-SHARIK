@@ -36,7 +36,7 @@ export class GroupCalls {
   emit(ev, ...a) { for (const f of this.handlers[ev] || []) f(...a); }
   _state() {
     const c = this.call;
-    this.emit('state', c ? { cid: c.cid, grp: c.grp, step: c.step, since: c.since, muted: c.muted, cam: c.cam, facing: c.facing, light: c.light, speaker: c.speaker, from: c.from,
+    this.emit('state', c ? { cid: c.cid, grp: c.grp, step: c.step, since: c.since, muted: c.muted, cam: c.cam, facing: c.facing, light: c.light, speaker: c.speaker, out: c.out || '', from: c.from,
       peers: [...c.peers.values()].map(p => ({ id: p.id, state: p.pc ? p.pc.connectionState : 'new', cam: p.cam, stream: p.stream })), asks: [...(c.asks || new Map()).keys()], invited: c.invited || null } : null);
   }
   _members(grp) { const g = this.core.groups.get(grp); return g && !g.closed && !g.removed ? g.members.filter(id => id !== this.core.myId) : []; }
@@ -165,7 +165,9 @@ export class GroupCalls {
     if (this.call === c) { this.emit('local', c.local); this._state(); }
   }
   toggleMute() { const c = this.call; if (!c || !c.local) return; c.muted = !c.muted; c.local.getAudioTracks().forEach(t => { t.enabled = !c.muted; }); this._state(); }
-  toggleSpeaker() { const c = this.call; if (!c) return; c.speaker = !c.speaker; this._state(); }
+  toggleSpeaker() { const c = this.call; if (!c) return; c.speaker = !c.speaker; c.out = c.speaker ? 'speaker' : 'earpiece'; this._state(); }
+  /** 2.4.9: the call's voice to one output (speaker, earpiece, wired, bt), or '' for the usual way (a headset first). */
+  setOut(o) { const c = this.call; if (!c) return; c.out = /^(speaker|earpiece|wired|bt)$/.test(o || '') ? o : ''; c.speaker = c.out ? c.out === 'speaker' : (this._loud ? this._loud(c) : true); this._state(); }
 
   /** Camera on/off: the same video line of every connection gets the camera (or nothing). */
   async toggleCam() {

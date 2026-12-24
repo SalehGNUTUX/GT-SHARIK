@@ -65,7 +65,7 @@ function png(file, r, g, b) {
     const c1 = await colour();
     check('the photo shows, with its place among them (1/3)', c1 === 'blue' && /1\/3/.test(await Q.textContent('.viewer .vwho small')), c1);
     check('…and a button to its chat in the view', await Q.isVisible('#vinchat'));
-    await Q.click('#vnext'); await Q.waitForSelector('.viewer .vstage img'); await sleep(300);
+    await Q.click('#vnext'); await Q.waitForFunction(() => /2\/3/.test((document.querySelector('.viewer .vwho small') || {}).textContent || ''), null, { timeout: 4000 }).catch(() => {}); await sleep(300);
     check('the next arrow: the next photo of the gallery', await colour() === 'green' && /2\/3/.test(await Q.textContent('.viewer .vwho small')));
     // a swipe with a finger
     const st = await box(Q, '.viewer .vstage');

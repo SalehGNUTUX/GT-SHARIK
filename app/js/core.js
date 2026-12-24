@@ -19,6 +19,7 @@ const PING = 15000, DEAD = 100000;
 // a file cut off on the way (the other phone frozen, out of Wi-Fi…) goes back to the queue and is sent again
 // when the device is back, up to this many times; after that the user decides ("Retry")
 const AUTO_TRIES = 5, AUTO_WITHIN = 24 * 3600 * 1000;
+const RESEND_MAX = 16 * 1024 * 1024;      // 2.4.9: a file sent without its receipt is sent again only up to this size
 const SLOW_MS = 5 * 60000;
 const GROUP_MAX = 64, CHANNEL_MAX = 256;    // members of a group; followers of a channel (each post is sent to each one)
 const INVITES_MAX = 50;                 // a member on "slow" posts once every 5 minutes
@@ -614,7 +615,12 @@ export class Core {
       const rNew = rank({ bt, vpn, ir }), rOld = rank(old);
       const keepOld = rOld !== rNew ? rOld > rNew : old.initiator !== initiator && old.initiator < initiator;
       if (keepOld) { sock.close(); return; }
-      old.replaced = true; old.channel.close();
+      old.replaced = true;
+      // 2.4.9: what was on the way over the old link ends with it (its close comes when the new one is in its place, and
+      // would then be ignored): a file cut off here is failed, so the sender's copy sent again is taken in
+      for (const [k, f] of this.inFiles) if (k.startsWith(peerId + '|') && f.dev === dev) this._failIncoming(k, f);
+      for (const [k, st] of this.sending) if (k.startsWith(peerId + '|') && st.dev === dev) { st.cancelled = true; st.wake && st.wake(); }
+      old.channel.close();
     }
     const conn = { peerId, dev, channel: res.channel, sock, initiator, lastRx: Date.now(), lastTx: Date.now(), host: sock.remote, bt, vpn, ir };
     this.conns.set(dev, conn);
@@ -1469,6 +1475,18 @@ export class Core {
     // Once more; whoever has one already only answers with the receipt
     const recent = Date.now() - UNSURE_WITHIN, unsure = m => m.kind === 'text' && m.from === this.myId && m.ts > recent && m.to && m.to.includes(peerId) && !(m.acks || {})[peerId] && !(m.todo || []).includes(peerId);
     for (const m of [...await S.messages.byState('sent'), ...list].filter(unsure).sort((a, b) => a.ts - b.ts)) await this._deliver(m, peerId);
+    // 2.4.9: small files too (voice messages, photos kept in the app) that went into a link already dead before their
+    // receipt came: "sent" only meant this side had written them. Once more, a few times at most; a device that has one
+    // whole answers with its receipt, one that got it cut off takes it anew
+    const lately = Date.now() - AUTO_WITHIN;
+    const unsureFile = m => m.file && m.file.inApp && m.file.size <= RESEND_MAX && m.from === this.myId && m.ts > lately && m.to && m.to.includes(peerId) && !(m.acks || {})[peerId]
+      && !(m.todo || []).includes(peerId) && (m.again || 0) < AUTO_TRIES && !(this.delIds && this.delIds[m.id]);
+    for (const m of (await S.messages.byState('sent')).filter(unsureFile).sort((a, b) => a.ts - b.ts)) {
+      if (!this.isOnline(peerId)) break;
+      await this._update(m.id, x => { x.again = (x.again || 0) + 1; x.todo = [...new Set([...(x.todo || []), peerId])]; });
+      const fresh = await S.messages.get(m.id);
+      if (fresh) await this._deliver(fresh, peerId);
+    }
     // files that failed on the way to this device lately (not cancelled): once more, if we still have them
     const since = Date.now() - AUTO_WITHIN;
     for (const m of await S.messages.byState('failed'))
@@ -1532,6 +1550,13 @@ export class Core {
         else if ((x.tries || 0) < AUTO_TRIES) { x.state = 'pending'; x.tries = (x.tries || 0) + 1; }   // again when it is back
         else x.state = 'failed';
       });
+      // 2.4.9: the link was replaced by a better one while this went (not lost): at once over the new one, not at the
+      // next time the contact comes back
+      if (!st.userCancel && !st.peerStop) setTimeout(async () => {
+        if (!this.isOnline(peerId)) return;
+        const x = await S.messages.get(m.id).catch(() => null);
+        if (x && x.state === 'pending' && (x.todo || []).includes(peerId)) this._deliver(x, peerId);
+      }, 400);
     }
   }
 

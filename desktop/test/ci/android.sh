@@ -110,6 +110,9 @@ PY
   F1=$(js "!!document.querySelector('#msheet.full')")
   check "a finger dragging the panel up shows all the photos" $([ "$F1" = true ] && echo 1 || echo 0) "$F1"
   adb exec-out screencap -p > "$OUT/panel-full-$L.png" 2>/dev/null
+  # 2.4.9: in the full list every photo keeps its square and none lies over another (they were squashed and stacked)
+  SQ=$(js "(()=>{const c=[...document.querySelectorAll('#msgrid .mscell')].slice(0,12).map(e=>e.getBoundingClientRect());if(c.length<6)return 'few';for(const r of c)if(Math.abs(r.width-r.height)>2)return 'notsquare '+Math.round(r.width)+'x'+Math.round(r.height);for(let i=0;i<c.length;i++)for(let j=i+1;j<c.length;j++){const a=c[i],b=c[j];if(a.left<b.right-1&&b.left<a.right-1&&a.top<b.bottom-1&&b.top<a.bottom-1)return 'overlap '+i+' '+j}return 'ok'})()" | tr -d '"')
+  check "the full list: square photos, none over another" $([ "$SQ" = ok ] && echo 1 || echo 0) "$SQ"
   adb shell input swipe $PX $((SH*3/4)) $PX $((SH/4)) 400; sleep 1
   ST=$(js "Math.round(document.querySelector('#msgrid').scrollTop)")
   check "the full list scrolls to more photos" $([ "${ST:-0}" -gt 50 ] && echo 1 || echo 0) "scrollTop $ST"

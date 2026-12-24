@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: ${{ fromJSON(inputs.tests != '' && inputs.tests || '["deletes","vdraft","vnext","newkey","irlink","iroh","qrlink","overlay","voice","e2e","msgs","narrow","wake","games","v13","pool","linked","groupauth","features","status","lock","side","bt","photo","edit","accounts","ring","tour","react","win","channel","media","gcall","ggame","carry","isolate","v246","v247","v248"]') }}
+        test: ${{ fromJSON(inputs.tests != '' && inputs.tests || '["deletes","vdraft","vnext","newkey","irlink","iroh","qrlink","overlay","voice","e2e","msgs","narrow","wake","games","v13","pool","linked","groupauth","features","status","lock","side","bt","photo","edit","accounts","ring","tour","react","win","channel","media","gcall","ggame","carry","isolate","v246","v247","v248","v249"]') }}
     container:
       image: debian:trixie@sha256:a6a49c76a9f57125e5351d1fabd20e68b6ee5a0d4a2346dc95e793f240f081c9
       options: --privileged --shm-size=2g

@@ -39,14 +39,70 @@ export function openMediaSheet(o) {
   const vidBtn = h('button', { class: 'iconbtn msvid', id: 'msvid', type: 'button', title: t('msVideo'), 'aria-label': t('msVideo'), 'aria-pressed': 'false',
     onclick: () => { if (rec) stopRec(false); else startRec(); } }, icon('video'));
   const galBtn = h('button', { class: 'iconbtn msgal', id: 'msgal', type: 'button', title: t('msGallery'), 'aria-label': t('msGallery'), onclick: () => pickIn.click() }, icon('image'));
+  // 2.4.9: the flash — off, auto (only when the picture is dark, for the photo or the video) or always on. The camera in use
+  // gives its own torch when it has one (back, and front on the phones that have one); a front camera without one lights
+  // the screen instead: a white frame while it is on, and the whole screen white for a photo (as the light of a call).
+  const FLASH = ['off', 'auto', 'on'];
+  let flash = 'off', burst = false, recLight = false;
+  try { const f = localStorage.getItem('sharik.flash'); if (FLASH.includes(f)) flash = f; } catch (e) {}
+  const flashScr = h('div', { class: 'msflashscr', hidden: true });
+  const flashBtn = h('button', { class: 'iconbtn msflash', id: 'msflash', type: 'button', onclick: () => {
+    flash = FLASH[(FLASH.indexOf(flash) + 1) % FLASH.length];
+    try { localStorage.setItem('sharik.flash', flash); } catch (e) {}
+    paintFlash(); light();
+    o.toast(t(flash === 'on' ? 'msFlashOn' : flash === 'auto' ? 'msFlashAuto' : 'msFlashOff') + (flash !== 'off' && !hasTorch() && facing === 'user' ? ' — ' + t('msFlashScreen') : ''));
+  } });
+  function paintFlash() {
+    const lbl = t(flash === 'on' ? 'msFlashOn' : flash === 'auto' ? 'msFlashAuto' : 'msFlashOff');
+    flashBtn.replaceChildren(icon('flashOn'), flash === 'auto' ? h('small', { class: 'msA', text: 'A' }) : '');
+    flashBtn.dataset.mode = flash; flashBtn.title = lbl; flashBtn.setAttribute('aria-label', lbl);
+  }
+  paintFlash();
+  const camTrack = () => (stream && stream.getVideoTracks()[0]) || null;
+  function hasTorch() { const tr = camTrack(); try { return !!(tr && tr.getCapabilities && tr.getCapabilities().torch); } catch (e) { return false; } }
+  let torchOn = false, screenOn = false;
+  async function torch(on) {
+    const tr = camTrack(); if (!tr || !hasTorch() || torchOn === on) return;
+    torchOn = on;
+    try { await tr.applyConstraints({ advanced: [{ torch: on }] }); } catch (e) { torchOn = false; }
+  }
+  function screenLight(frame, whole) {
+    lay.classList.toggle('mslight', frame);
+    flashScr.hidden = !whole;
+    const on = frame || whole;
+    if (on !== screenOn) { screenOn = on; if (native.screenLight) try { native.screenLight(on); } catch (e) {} }
+  }
+  /** Puts the light where it should be now. */
+  function light() {
+    const live = !!stream && !closed, want = live && (flash === 'on' || burst || recLight);
+    if (hasTorch()) { torch(want); screenLight(false, false); }
+    else { torchOn = false; screenLight(want && facing === 'user' && !burst, want && facing === 'user' && burst); }
+  }
+  /** Is the picture dark? (a few pixels of it, here only) */
+  function dark() {
+    try {
+      const w = 32, hh = 24, c = document.createElement('canvas'); c.width = w; c.height = hh;
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(video, 0, 0, w, hh);
+      const d = g.getImageData(0, 0, w, hh).data; let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+      return sum / (w * hh) < 70;
+    } catch (e) { return false; }
+  }
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  async function withFlash(fn) {
+    const need = flash === 'on' || (flash === 'auto' && dark());
+    if (!need || (!hasTorch() && facing !== 'user')) return fn();
+    burst = true; light(); await wait(hasTorch() ? 450 : 350);
+    try { return await fn(); } finally { burst = false; light(); }
+  }
   const close = () => {
     if (closed) return; closed = true;
-    stopRec(true); stopCam(); for (const u of urls) URL.revokeObjectURL(u);
+    stopRec(true); stopCam(); screenLight(false, false); for (const u of urls) URL.revokeObjectURL(u);
     if (gal) gal.forget().catch(() => {});
     lay.remove();
   };
   const cam = h('div', { class: 'mscam' }, video, camNote, recClock,
-    h('div', { class: 'mstop' }, h('button', { class: 'iconbtn', id: 'msclose', type: 'button', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close'))),
+    h('div', { class: 'mstop' }, h('button', { class: 'iconbtn', id: 'msclose', type: 'button', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close')), h('span', { class: 'grow' }), flashBtn),
     h('div', { class: 'msctl' }, galBtn, vidBtn, shutter, flip), h('div', { class: 'mshint', text: t('msHint') }), pickIn);
 
   async function startCam() {
@@ -56,16 +112,19 @@ export function openMediaSheet(o) {
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
       if (closed || lay.classList.contains('full')) { stopCam(); return; }
       video.srcObject = stream; video.classList.toggle('mirror', facing === 'user');
+      torchOn = false;
       await video.play().catch(() => {});
+      light();
     } catch (e) { camNote.textContent = t('msNoCam'); camNote.hidden = false; }
   }
-  function stopCam() { if (stream) stream.getTracks().forEach(k => k.stop()); stream = null; video.srcObject = null; video.classList.remove('live'); }
+  function stopCam() { if (stream) stream.getTracks().forEach(k => k.stop()); stream = null; torchOn = false; video.srcObject = null; video.classList.remove('live'); light(); }
 
   async function photo() {
     if (!stream) return;
     const track = stream.getVideoTracks()[0];
     let blob = null;
-    try { if (window.ImageCapture && track) blob = await new window.ImageCapture(track).takePhoto(); } catch (e) { blob = null; }
+    await withFlash(async () => {
+    try { if (window.ImageCapture && track && !(burst && !hasTorch())) blob = await new window.ImageCapture(track).takePhoto(); } catch (e) { blob = null; }
     if (!blob || !blob.size) {
       const w = video.videoWidth, hh = video.videoHeight; if (!w || !hh) return;
       const c = document.createElement('canvas'); c.width = w; c.height = hh;
@@ -73,6 +132,7 @@ export function openMediaSheet(o) {
       g.drawImage(video, 0, 0, w, hh);
       blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92));
     }
+    });
     if (!blob) return;
     const f = new File([blob], 'IMG_' + stamp() + '.jpg', { type: 'image/jpeg' });
     review([{ file: f, type: f.type, name: f.name }]);
@@ -96,6 +156,7 @@ export function openMediaSheet(o) {
       review([{ file: f, type: mime, name: f.name }]);
     };
     rec = r; r.start(1000); recT0 = Date.now();
+    if (flash === 'auto' && dark()) { recLight = true; light(); }
     shutter.classList.add('rec'); recClock.hidden = false; recClock.textContent = '● 0:00';
     vidBtn.classList.add('rec'); vidBtn.setAttribute('aria-pressed', 'true'); vidBtn.title = t('msVideoStop'); vidBtn.setAttribute('aria-label', vidBtn.title); vidBtn.replaceChildren(icon('stop'));
     recTimer = setInterval(() => { recClock.textContent = '● ' + clock(Date.now() - recT0); }, 500);
@@ -103,6 +164,7 @@ export function openMediaSheet(o) {
   function stopRec(cancel) {
     clearInterval(recTimer); recClock.hidden = true; shutter.classList.remove('rec');
     vidBtn.classList.remove('rec'); vidBtn.setAttribute('aria-pressed', 'false'); vidBtn.title = t('msVideo'); vidBtn.setAttribute('aria-label', vidBtn.title); vidBtn.replaceChildren(icon('video'));
+    if (recLight) { recLight = false; light(); }
     const r = rec; rec = null; if (!r) return;
     r.cancelled = !!cancel; try { r.stop(); } catch (e) {}
   }
@@ -134,7 +196,7 @@ export function openMediaSheet(o) {
   const sendBtn = h('button', { class: 'sendbtn', id: 'mssend', type: 'button', title: t('send'), 'aria-label': t('send'), onclick: () => sendChosen() }, icon('send'), count);
   const bar = h('div', { class: 'msbar', hidden: true }, caption, sendBtn);
   const panel = h('div', { class: 'mspanel' }, handle, head, grid, bar);
-  lay.append(cam, panel);
+  lay.append(cam, panel, flashScr);
 
   // 2.4.8: the panel follows the finger. Up from the small panel, it grows with it; let go past a quarter of the way (or
   // 120 px) and it fills the screen (else it goes back). Down from the top of the full list, it comes down with the finger; let go

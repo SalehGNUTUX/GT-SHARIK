@@ -179,8 +179,8 @@ function wire() {
     if (games.s && !!c !== !!ui.hadCall) { ui.hadCall = !!c; gui.render(); }
     // phones: the earpiece in voice calls, the speaker in video calls, or as the user switches it
     if (native.callAudio) {
-      const live = !!(c && c.step !== 'ringing'), sp = !!(c && c.speaker), was = ui.callAudio || {};
-      if (live !== !!was.live || (live && sp !== was.sp)) { ui.callAudio = { live, sp }; native.callAudio(live, sp, !live && endNow()); }
+      const live = !!(c && c.step !== 'ringing'), sp = !!(c && c.speaker), out = (c && c.out) || '', was = ui.callAudio || {};
+      if (live !== !!was.live || (live && (sp !== was.sp || out !== was.out))) { ui.callAudio = { live, sp, out }; native.callAudio(live, sp, !live && endNow(), out); }
     }
     if (!c && !native.callAudio && endNow()) sounds.endTone();
     // a computer: a small window of its own comes up over the others while a call rings (answer, decline, silence)
@@ -196,6 +196,15 @@ function wire() {
     }
   });
   calls.on('notice', n => toast(t(n === 'bt-voice' ? 'btVoice' : n === 'net-voice' ? 'netVoice' : n === 'no-cam' ? 'noCam' : n === 'no-torch' ? 'noTorch' : n === 'no-mic-real' ? 'noMicReal' : 'noMic')));
+  // 2.4.9: where the call's voice is (speaker, earpiece, a wired or Bluetooth headset); a headset that comes takes it
+  if (native.onRoute) native.onRoute((now, have) => {
+    const before = (ui.route && ui.route.have) || [], came = have.some(k => (k === 'wired' || k === 'bt') && !before.includes(k));
+    ui.route = { now, have };
+    const eng = calls.call ? calls : gcalls.call ? gcalls : null;
+    if (!eng) return;
+    if (came && eng.call.out) eng.setOut('');
+    if (calls.call) calls._state(); else renderGroupCall(gcalls._last);
+  });
   gcalls.isBusy = () => !!calls.call;
   core.busy = () => !!(calls.call || gcalls.call || games.s);          // a link is not closed under a call or a game
   // a game comes during a call (an invitation, or it starts): the call becomes its small bar, once per game
@@ -212,8 +221,8 @@ function wire() {
     if (games.s && !!c !== !!ui.hadGCall) { ui.hadGCall = !!c; gui.render(); }
     if (!calls.call) renderGroupCall(c);
     if (native.callAudio && !calls.call) {
-      const live = !!(c && c.step === 'live'), sp = !!(c && c.speaker), was = ui.callAudio || {};
-      if (live !== !!was.live || (live && sp !== was.sp)) { ui.callAudio = { live, sp }; native.callAudio(live, sp, !live && endNow()); }
+      const live = !!(c && c.step === 'live'), sp = !!(c && c.speaker), out = (c && c.out) || '', was = ui.callAudio || {};
+      if (live !== !!was.live || (live && (sp !== was.sp || out !== was.out))) { ui.callAudio = { live, sp, out }; native.callAudio(live, sp, !live && endNow(), out); }
     }
     if (!c && !native.callAudio && !calls.call && endNow()) sounds.endTone();
     if (ui.chat && core.groups.has(ui.chat)) renderHead();
@@ -336,6 +345,24 @@ function render() {
   if (ui.chat) openChat(ui.chat); else renderWelcome();
 }
 
+// ------------------------------------------------------------------ the output of a call (2.4.9)
+const OUT_ICON = { speaker: 'speaker', earpiece: 'earpiece', wired: 'headphones', bt: 'bluetooth' };
+const OUT_LABEL = { speaker: 'speakerOn', earpiece: 'speakerOff', wired: 'outWired', bt: 'outBt' };
+/** The output button of a call: with only the earpiece and the speaker, a tap switches; with a headset, a tap lists them. */
+function outButton(c, eng, btn, id) {
+  const r = ui.route, have = r && r.have.length ? r.have : ['earpiece', 'speaker'];
+  const now = r && OUT_ICON[r.now] ? r.now : (c.speaker ? 'speaker' : 'earpiece');
+  const many = have.some(k => k === 'wired' || k === 'bt');
+  const label = t(OUT_LABEL[now]);
+  const b = btn(now === 'speaker' ? 'on' : now === 'bt' || now === 'wired' ? 'on' : '', OUT_ICON[now], label, e => {
+    if (!many) { eng.setOut(now === 'speaker' ? 'earpiece' : 'speaker'); return; }
+    const rect = (e && e.currentTarget ? e.currentTarget : document.getElementById(id)).getBoundingClientRect();
+    popMenu(rect.left, rect.top - 8, ['bt', 'wired', 'earpiece', 'speaker'].filter(k => have.includes(k))
+      .map(k => [OUT_ICON[k], t(OUT_LABEL[k]) + (k === now ? ' ✓' : ''), () => eng.setOut(k)]));
+  }, id);
+  return b;
+}
+
 function topBar() {
   const dark = document.documentElement.dataset.theme !== 'light';
   return h('header', { class: 'bar' },
@@ -343,6 +370,8 @@ function topBar() {
     h('div', { class: 'title' }, t('brand'), h('small', { text: 'GT-SHARIK' })),
     h('div', { class: 'grow' }),
     lock.opens ? h('button', { class: 'chip', id: 'locknow', title: t('lockNow'), 'aria-label': t('lockNow'), onclick: () => lockNow() }, icon('lock')) : null,
+    // 2.4.9: the file gallery at hand (what it shows the chats show already: no lock of the settings before it)
+    h('button', { class: 'chip', id: 'galbtn', title: t('secFiles'), 'aria-label': t('secFiles'), onclick: () => galleryDialog() }, icon('image')),
     h('button', { class: 'chip', title: t('tipLang'), onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); } }, icon('translate'), h('span', { class: 'txt', text: t('lang') })),
     h('button', { class: 'chip', title: t('tipTheme'), onclick: () => { setTheme(dark ? 'light' : 'dark'); render(); } }, icon(dark ? 'sun' : 'moon'), h('span', { class: 'txt', text: dark ? t('themeLight') : t('themeDark') })),
     h('button', { class: 'chip', title: t('tipSettings'), onclick: () => settingsDialog() }, icon('gear')));
@@ -1124,7 +1153,7 @@ function bubble(m, mine) {
     blobUrl(m.id).then(u => { if (u) img.src = u; });
     b.append(img);
     if (m.state === 'sending' || m.state === 'receiving') b.append(h('div', { class: 'prog' }, h('i')));
-  } else if (m.kind === 'voice' && m.state !== 'receiving') b.append(voicePlayer(m));
+  } else if (m.kind === 'voice' && m.state !== 'receiving' && (mine || (m.state !== 'failed' && m.state !== 'cancelled'))) b.append(voicePlayer(m));   // 2.4.9: one cut off on the way is no player
   else if (m.kind === 'call') { b.classList.add('tap'); b.append(callRow(m)); b.addEventListener('click', () => callBack(m)); }
   else if (m.kind === 'game') { b.classList.add('tap'); b.append(gui.logRow(m)); b.addEventListener('click', () => playAgain(m)); }
   else if (mediaKind(m) && m.state !== 'receiving' && m.state !== 'sending' && m.state !== 'failed' && m.state !== 'cancelled' && !(mine && m.state === 'pending' && !core.outFiles.get(m.id))) { b.classList.add('mfile', mediaKind(m)); b.append(mediaBox(m, mine)); }
@@ -1171,6 +1200,7 @@ function fileCard(m, mine) {
   const busy = m.state === 'sending' || m.state === 'receiving' || (mine && m.state === 'pending');
   const status = m.state === 'receiving' ? t('receiving') : m.state === 'sending' ? t('sending') : m.state === 'cancelled' ? t('cancelled')
     : mine && m.state === 'pending' ? t('stPending')
+    : !mine && m.state === 'failed' && !m.error ? t('rxCut')
     : m.state === 'failed' ? (m.error === 'space' ? t('noSpace') : m.error === 'peer-space' ? t('peerSpace') : m.error === 'peer-disk' || m.error === 'peer-size' ? t('peerDisk') : m.error === 'peer-user' ? t('peerUser') : t('stFailed')) : '';
   const acts = h('div', { class: 'acts' });
   if (busy) acts.append(h('button', { title: t('cancel'), onclick: () => core.cancelTransfer(m.id) }, icon('close')));
@@ -1317,17 +1347,20 @@ async function galOpen(m, k, photos = null) {
   if (k === 'audio' && m.kind === 'voice') {
     const u = await blobUrl(m.id).catch(() => null); if (!u) { toast(t('fileGone')); return; }
     const a = h('audio', { class: 'mplay', controls: '', src: u, autoplay: '' }); ear.hook(a);
-    dialog('galplay', t('voiceMsg'), [h('p', { class: 'muted', dir: 'auto', text: chatTitle(m.chat) + ' · ' + day(m.ts) + ' ' + time(m.ts) }), a], null, () => settingsDialog('files'));
+    dialog('galplay', t('voiceMsg'), [h('p', { class: 'muted', dir: 'auto', text: chatTitle(m.chat) + ' · ' + day(m.ts) + ' ' + time(m.ts) }), a], null, galBack);
     return;
   }
   if ((k === 'video' || k === 'audio') && mediaKind(m)) {
     const box = mediaBox(m, m.from === core.myId, false);
     dialog('galplay', m.file.name, [h('p', { class: 'muted', dir: 'auto', text: chatTitle(m.chat) + ' · ' + day(m.ts) + ' ' + time(m.ts) }), box],
-      [h('button', { class: 'btn', onclick: () => { closeDialog(); galToChat(m); } }, icon('comments'), t('galInChat'))], () => settingsDialog('files'));
+      [h('button', { class: 'btn', onclick: () => { closeDialog(); galToChat(m); } }, icon('comments'), t('galInChat'))], galBack);
     return;
   }
   if (m.file.path) openReceived(m.file); else toast(t('fileGone'));
 }
+/** The file gallery on its own, from the top bar (2.4.9); its inner views come back to where it was opened. */
+function galleryDialog() { const body = SECTION_BODY.files()[0]; ui.galTop = true; dialog('gallery', t('secFiles'), body); }
+function galBack() { if (ui.galTop) galleryDialog(); else settingsDialog('files'); }
 function galToChat(m) {
   closeDialog(); openChat(m.chat);
   let n = 0; const tryJump = () => { if (document.getElementById('m-' + m.id)) jumpTo(m.id); else if (++n < 20) setTimeout(tryJump, 150); };
@@ -2504,15 +2537,15 @@ function albumGrid(g) {
   return grid;
 }
 /** A photo of the file gallery, with the others to swipe through (2.4.8). */
-async function galPhotoAt(g, k) {
+async function galPhotoAt(g, k, more = {}) {
   const x = g[k]; if (!x) return;
   const u = await blobUrl(x.id).catch(() => null);
-  if (u) viewer(x, u, g, { gal: true }); else toast(t('fileGone'));
+  if (u) viewer(x, u, g, { gal: true, ...more }); else { if (more.prev) more.prev.remove(); toast(t('fileGone')); }
 }
-async function openAlbumItem(g, k) {
+async function openAlbumItem(g, k, more = {}) {
   const x = g[k]; if (!x) return;
-  if (x.kind === 'image') { const u = await blobUrl(x.id); if (u) viewer(x, u, g); else toast(t('fileGone')); return; }
-  viewer(x, null, g);
+  if (x.kind === 'image') { const u = await blobUrl(x.id); if (u) viewer(x, u, g, more); else { if (more.prev) more.prev.remove(); toast(t('fileGone')); } return; }
+  viewer(x, null, g, more);
 }
 /** The menu of an album: reply to all of it, forward or share all of it, delete all of it. */
 function albumMenu(e, m, g) {
@@ -2532,11 +2565,36 @@ function albumMenu(e, m, g) {
 function viewer(m, src, album = null, opts = {}) {
   closeMenu();
   const at = album ? album.findIndex(x => x.id === m.id) : -1;
-  const go = d => { const k = at + d; if (!album || k < 0 || k >= album.length) return; if (lay) lay.remove(); (opts.gal ? galPhotoAt : openAlbumItem)(album, k); };
-  let z = 1, lay = null, lastTap = 0, pinch = null, drag = null;
+  // 2.4.9: the next one comes in where this one was before this one leaves (no flash of the chat between them)
+  const go = d => { const k = at + d; if (!album || k < 0 || k >= album.length) return; (opts.gal ? galPhotoAt : openAlbumItem)(album, k, { prev: lay, slid: true }); };
+  let z = 1, lay = null, lastTap = 0, pinch = null, drag = null, sliding = false;
   const img = h('img', { src: src || BLANK, alt: m.file ? m.file.name : '', draggable: 'false' });
   // a video of an album: its own player, in the middle
   const stage = h('div', { class: 'vstage' + (src ? '' : ' vmedia') }, src ? img : (mediaKind(m) ? mediaBox(m, m.from === core.myId) : fileCard(m, m.from === core.myId)));
+  // 2.4.9: as slides — the photo goes with the finger and the one beside it comes in from its side, then glides home
+  const rtl = document.documentElement.dir === 'rtl';
+  const side = d => ((d > 0) !== rtl ? 1 : -1);                    // where the next (d = 1) or the one before (d = -1) waits
+  const peeks = {};
+  if (src && album) for (const d of [-1, 1]) {
+    const x = album[at + d]; if (!x) continue;
+    const el = h('div', { class: 'vpeek', 'aria-hidden': 'true' });
+    if (x.kind === 'image') { const pi = h('img', { alt: '', draggable: 'false' }); el.append(pi); blobUrl(x.id).then(u => { if (u) pi.src = u; }).catch(() => {}); }
+    else el.append(h('span', { class: 'vpeekplay' }, icon('play')));
+    el.style.transform = 'translateX(' + side(d) * 100 + '%)';
+    peeks[d] = el; stage.append(el);
+  }
+  const place = (dx, ease) => {
+    const W = stage.clientWidth || window.innerWidth;
+    for (const el of [img, peeks[-1], peeks[1]]) if (el) el.style.transition = ease ? 'transform .22s ease-out' : 'none';
+    img.style.transform = dx ? 'translateX(' + dx + 'px)' : '';
+    for (const d of [-1, 1]) if (peeks[d]) peeks[d].style.transform = 'translateX(' + (side(d) * W + dx) + 'px)';
+  };
+  const slide = d => {
+    if (sliding || !album || !album[at + d]) return;
+    if (!src || !peeks[d] || z > 1) { go(d); return; }
+    sliding = true; place(-side(d) * (stage.clientWidth || window.innerWidth), true);
+    setTimeout(() => go(d), 230);
+  };
   const close = () => { if (lay) lay.remove(); };
   const more = h('button', { class: 'iconbtn', id: 'vmore', title: t('more'), 'aria-label': t('more'), onclick: e => {
     e.stopPropagation();
@@ -2551,7 +2609,7 @@ function viewer(m, src, album = null, opts = {}) {
       ['trash', t('delete'), async () => { if (await ask(t('confirmDelete1'), { ok: t('delete'), danger: true , guard: true })) { close(); core.deleteForMe(m.id); } }, 'danger'],
     ].filter(Boolean));
   } }, icon('dots'));
-  lay = layer(h('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true', 'data-mid': m.id },
+  lay = layer(h('div', { class: 'viewer' + (opts.slid ? ' slid' : ''), role: 'dialog', 'aria-modal': 'true', 'data-mid': m.id },
     h('header', {},
       h('button', { class: 'iconbtn', id: 'vclose', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close')),
       h('div', { class: 'vwho' }, h('b', { dir: 'auto', text: opts.gal ? chatTitle(m.chat) + ' · ' + whoName(m.from) : whoName(m.from) }), h('small', { text: day(m.ts) + ' · ' + time(m.ts) + (album ? ' · ' + (at + 1) + '/' + album.length : '') })),
@@ -2559,9 +2617,10 @@ function viewer(m, src, album = null, opts = {}) {
       album && canReply(m) && !opts.gal ? h('button', { class: 'iconbtn', id: 'vreply', title: t('replyThis'), 'aria-label': t('replyThis'), onclick: () => { close(); startReply(m); } }, icon('reply')) : null,
       more),
     stage,
-    album && at > 0 ? h('button', { class: 'vnav vprev', id: 'vprev', type: 'button', 'aria-label': t('prevItem'), onclick: e => { e.stopPropagation(); go(-1); } }, icon('chevron')) : null,
-    album && at < album.length - 1 ? h('button', { class: 'vnav vnext', id: 'vnext', type: 'button', 'aria-label': t('nextItem'), onclick: e => { e.stopPropagation(); go(1); } }, icon('chevron')) : null), close);
-  if (album) lay.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d && z === 1) { e.preventDefault(); go(document.documentElement.dir === 'rtl' ? -d : d); } });
+    album && at > 0 ? h('button', { class: 'vnav vprev', id: 'vprev', type: 'button', 'aria-label': t('prevItem'), onclick: e => { e.stopPropagation(); slide(-1); } }, icon('chevron')) : null,
+    album && at < album.length - 1 ? h('button', { class: 'vnav vnext', id: 'vnext', type: 'button', 'aria-label': t('nextItem'), onclick: e => { e.stopPropagation(); slide(1); } }, icon('chevron')) : null), close);
+  if (opts.prev) opts.prev.remove();
+  if (album) lay.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d && z === 1) { e.preventDefault(); slide(rtl ? -d : d); } });
   if (!src) return;                                               // a video: nothing to zoom
   const zoom = (nz, cx, cy) => {
     const r = stage.getBoundingClientRect();
@@ -2589,6 +2648,11 @@ function viewer(m, src, album = null, opts = {}) {
     } else if (drag && e.touches.length === 1) {
       const x = e.touches[0].clientX, y = e.touches[0].clientY;
       if (Math.abs(x - drag.x) + Math.abs(y - drag.y) > 8) drag.moved = true;
+      if (album && z === 1 && !sliding && drag.moved) {
+        const dx = x - drag.x0, dy = y - drag.y0;
+        if (drag.h === undefined) drag.h = Math.abs(dx) > Math.abs(dy) * 1.2;
+        if (drag.h) { e.preventDefault(); const d = side(1) * dx < 0 ? 1 : -1; place(album[at + d] ? dx : dx / 3, false); }
+      }
       if (z > 1) { e.preventDefault(); stage.scrollLeft -= x - drag.x; stage.scrollTop -= y - drag.y; drag.x = x; drag.y = y; }
     }
   }, { passive: false });
@@ -2598,7 +2662,10 @@ function viewer(m, src, album = null, opts = {}) {
     // an album, not zoomed: a swipe goes to the next one or back (the way of the reading direction)
     if (album && drag && drag.moved && z === 1 && e.changedTouches.length === 1) {
       const dx = e.changedTouches[0].clientX - drag.x0, dy = e.changedTouches[0].clientY - drag.y0;
-      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { const rtl = document.documentElement.dir === 'rtl'; go((dx < 0) !== rtl ? 1 : -1); drag = null; return; }
+      const W = stage.clientWidth || window.innerWidth, d = side(1) * dx < 0 ? 1 : -1;
+      if (drag.h && Math.abs(dx) > Math.min(80, W / 4) && album[at + d]) { slide(d); drag = null; return; }
+      if (drag.h) { place(0, true); drag = null; return; }
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { slide(d); drag = null; return; }
     }
     if (drag && !drag.moved && e.changedTouches.length === 1) {
       const now = Date.now();
@@ -3485,6 +3552,7 @@ const SECTION_BODY = {
   },
 
   files() {
+    ui.galTop = false;
     return [[h('div', { class: 'section' }, h('p', { class: 'muted', dir: 'auto', text: core.info.downloads || '' }),
       h('button', { class: 'btn wide', id: 'openfolder', onclick: () => native.files.show('') }, icon('folder'), t('openFolder'))), fileGallery()]];
   },
@@ -3816,7 +3884,7 @@ function renderCall(c) {
     if (c.video) ctl.append(btn(c.cam ? '' : 'off', c.cam ? 'video' : 'camOff', c.cam ? t('camOff') : t('camOn'), () => calls.toggleCam(), 'callcam'));
     if (c.video && c.canSwitch) ctl.append(btn('', 'camSwitch', t('switchCam'), () => calls.switchCam(), 'callswitch'));
     if (c.video && c.cam) ctl.append(btn(c.light ? 'on' : '', 'bulb', c.light ? t('lightOff') : t('lightOn'), () => calls.toggleLight(), 'calllight'));
-    if (native.callAudio) ctl.append(btn(c.speaker ? 'on' : '', c.speaker ? 'speaker' : 'earpiece', c.speaker ? t('speakerOn') : t('speakerOff'), () => calls.toggleSpeaker(), 'callspeaker'));
+    if (native.callAudio) ctl.append(outButton(c, calls, btn, 'callspeaker'));
     // play while talking: the call becomes the small bar and the games open for the same person
     ctl.append(btn('', 'gamepad', t('callPlay'), () => unlocked(() => playInCall(c.peer, () => calls._state())), 'callplay'));
     ctl.append(btn('', 'minus', t('callMinimize'), () => unlocked(() => { ui.callMin = true; calls._state(); }), 'callmin'));
@@ -4030,7 +4098,7 @@ function renderGroupCall(c) {
       btn(c.cam ? '' : 'off', c.cam ? 'video' : 'camOff', c.cam ? t('camOff') : t('camOn'), () => gcalls.toggleCam(), 'gcallcam'),
       cleanBtn(btn, () => gcalls.toggleClean(), 'gcallclean', c.busyClean));
     if (c.cam) ctl.append(btn('', 'camSwitch', t('switchCam'), () => gcalls.switchCam(), 'gcallswitch'), btn(c.light ? 'on' : '', 'bulb', c.light ? t('lightOff') : t('lightOn'), () => gcalls.toggleLight(), 'gcalllight'));
-    if (native.callAudio) ctl.append(btn(c.speaker ? 'on' : '', c.speaker ? 'speaker' : 'earpiece', c.speaker ? t('speakerOn') : t('speakerOff'), () => gcalls.toggleSpeaker(), 'gcallspeaker'));
+    if (native.callAudio) ctl.append(outButton(c, gcalls, btn, 'gcallspeaker'));
     ctl.append(btn('', 'gamepad', t('callPlay'), () => unlocked(() => playInCall(c.grp, () => renderGroupCall(gcalls._last))), 'gcallplay'),
       btn('', 'minus', t('callMinimize'), () => unlocked(() => { ui.callMin = true; renderGroupCall(gcalls._last); }), 'gcallmin'), btn('end', 'hangup', t('hangup'), () => gcalls.hangup(), 'gcallend'));
   }

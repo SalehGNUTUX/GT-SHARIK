@@ -558,7 +558,7 @@ object Engine {
                 "orient" -> { val land = a.optString(0) == "landscape"; activity?.runOnUiThread { activity?.requestedOrientation = if (land) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
                 "fullScreen" -> { val on = a.optBoolean(0); activity?.runOnUiThread { activity?.fullScreen(on) } }
                 "lang" -> {}
-                "callAudio" -> callAudio(a.optBoolean(0), a.optBoolean(1), a.optBoolean(2))
+                "callAudio" -> callAudio(a.optBoolean(0), a.optBoolean(1), a.optBoolean(2), a.optString(3).take(10))
                 // "paste" in the add-by-key field: only a device key (64 hex digits) found on the clipboard comes back,
                 // never the rest of what is there; read only when the person presses the button (the app in front)
                 "clipKey" -> main.post { answer(id, runCatching {
@@ -621,12 +621,12 @@ object Engine {
     }
 
     /** In a call: voice to the earpiece or the speaker; the CPU stays awake; at the ear the screen goes off. */
-    private fun callAudio(active: Boolean, speaker: Boolean, endTone: Boolean = false) {
+    private fun callAudio(active: Boolean, speaker: Boolean, endTone: Boolean = false, out: String = "") {
         // the call is over and its end is to be heard (2.4.5): played on the call's own way out (earpiece, speaker,
         // headset) while the call mode is still on, and the call let go once it has been heard
         if (!active && endTone) {
             main.post { EndTone.play(app, true) }
-            main.postDelayed({ if (!Stay.inCall) (route ?: CallRoute(app).also { route = it }).set(false, false) }, EndTone.MS + 150)
+            main.postDelayed({ if (!Stay.inCall) theRoute().set(false, false) }, EndTone.MS + 150)
             if (Stay.inCall) { Stay.inCall = false; KeepAliveService.start(app) }
             releaseLocks()
             return
@@ -634,22 +634,31 @@ object Engine {
         // the service's types follow: with a call on, it also uses the microphone (set while the app is in front)
         if (Stay.inCall != active) { Stay.inCall = active; KeepAliveService.start(app) }
         if (active) main.post { earPlayer?.let { if (it.stop() >= 0) proxy?.postMessage(JSONObject().put("ev", "earstop").toString()) } }
-        main.post { (route ?: CallRoute(app).also { route = it }).set(active, speaker) }
+        main.post { theRoute().set(active, speaker, out) }
         val pm = app.getSystemService(PowerManager::class.java)
         if (active) {
             if (cpuLock == null) cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sharik:call").apply { setReferenceCounted(false); acquire(4 * 3600_000L) }
-            if (!speaker && pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
-                if (proximity == null) proximity = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "sharik:ear").apply { setReferenceCounted(false) }
-                proximity?.let { if (!it.isHeld) it.acquire(4 * 3600_000L) }
-            } else proximity?.let { if (it.isHeld) it.release() }
+            // the screen goes off at the ear only when the voice is in the earpiece (2.4.9: told by the route, below)
         } else releaseLocks()
     }
+
+    /** The output of a call changed (2.4.9): the page shows it and may offer the others; the proximity lock follows. */
+    private fun routed(now: String, have: List<String>) {
+        if (!Stay.inCall) return
+        val pm = app.getSystemService(PowerManager::class.java)
+        if (now == "earpiece" && pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+            if (proximity == null) proximity = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "sharik:ear").apply { setReferenceCounted(false) }
+            proximity?.let { if (!it.isHeld) it.acquire(4 * 3600_000L) }
+        } else proximity?.let { if (it.isHeld) it.release() }
+        proxy?.postMessage(JSONObject().put("ev", "route").put("now", now).put("have", org.json.JSONArray(have)).toString())
+    }
+    private fun theRoute() = route ?: CallRoute(app) { n, h -> routed(n, h) }.also { route = it }
 
     /** The page that held a call is gone (restarted, or opened again): the microphone's service type, the call mode and the locks go too. */
     private fun endCallAudio() { if (Stay.inCall) callAudio(false, false) }
     private var route: CallRoute? = null
     private var earPlayer: EarPlayer? = null
-    private fun ear() = earPlayer ?: EarPlayer(app, { route ?: CallRoute(app).also { route = it } }) { o -> proxy?.postMessage(o.toString()) }.also { earPlayer = it }
+    private fun ear() = earPlayer ?: EarPlayer(app, { theRoute() }) { o -> proxy?.postMessage(o.toString()) }.also { earPlayer = it }
     private var netWatch: NetWatch? = null
     private var netWaits = false
     private var netTurn = 0
