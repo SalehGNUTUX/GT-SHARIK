@@ -5,7 +5,7 @@ import { Socket, initiate, respond } from './channel.js';
 import * as S from './store.js';
 import * as A from './accounts.js';
 import { isAvatar, groupPic } from './avatars.js';
-import { Link, keepsGone } from './link.js';
+import { Link, newer } from './link.js';
 import { isEmoji } from './emoji.js';
 
 const CHUNK = 256 * 1024;
@@ -254,10 +254,10 @@ export class Core {
   async _contactList(c, acc) {
     const v = await this.link.verify(acc);
     if (!v || v.p !== c.id || v.pk !== c.spki) return false;
-    if (c.accV && v.list.v <= c.accV) return v.list.v === c.accV;
     const cur = c.acc ? await this.link.verify(c.acc) : null;
-    if (cur && cur.a !== v.a) return false;
-    if (cur && !keepsGone(cur.list, v.list)) return false;                  // a device taken off it, back on: refused (2.4.5)
+    if (cur && cur.ak === v.ak && v.list.v === cur.list.v) return true;
+    // an older list, a device taken off it back on (2.4.5), or a list signed with an account key since replaced (2.5.1): refused
+    if (!newer(cur, v)) return false;
     c.acc = acc; c.accDevs = v.list.devs.map(d => ({ id: d.id, k: d.k })); c.accV = v.list.v;
     // keys of devices no longer on the list are forgotten
     for (const f of ['irs', 'irv']) if (c[f]) { const o = Object.fromEntries(Object.entries(c[f]).filter(([id]) => c.accDevs.some(d => d.id === id))); if (Object.keys(o).length) c[f] = o; else delete c[f]; }
@@ -1726,12 +1726,13 @@ export class Core {
     this.emit('unread');
   }
 
-  typing(chat) {
-    const now = Date.now();
-    if (this._lastTyping && this._lastTyping.chat === chat && now - this._lastTyping.at < 3000) return;
-    this._lastTyping = { chat, at: now };
+  /** Told to the others in the chat: typing, or (2.5.1) recording a voice message ('rec'; older versions show it as typing). */
+  typing(chat, kind = 'type') {
+    const now = Date.now(), k = kind === 'rec' ? 'rec' : 'type';
+    if (this._lastTyping && this._lastTyping.chat === chat && this._lastTyping.k === k && now - this._lastTyping.at < 3000) return;
+    this._lastTyping = { chat, at: now, k };
     const g = GID_RE.test(chat) ? chat : undefined;
-    for (const id of this.recipients(chat)) this.sendTo(id, { t: 'typing', g });
+    for (const id of this.recipients(chat)) this.sendTo(id, { t: 'typing', g, ...(k === 'rec' ? { k } : {}) });
   }
 
   async deleteForMe(mid) {
@@ -1835,7 +1836,7 @@ export class Core {
       case 'typing': {
         const chat = m.g && GID_RE.test(m.g) ? m.g : from;
         if (chat !== from && !this._memberOf(chat, from)) return;
-        this.emit('typing', chat, from);
+        this.emit('typing', chat, from, m.k === 'rec' ? 'rec' : 'type');
         return;
       }
       case 'fack': { const st = this.sending.get(from + '|' + m.id); if (st) { st.acked = Number(m.n) || 0; st.wake && st.wake(); } return; }

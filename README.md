@@ -99,6 +99,8 @@ node ../app/test/game-ai.test.mjs          # مستويات اللاعب الآ�
 
 انظر [SECURITY.md](SECURITY.md): ما يحميه البرنامج وكيف، وحدوده المعروفة.
 
+ملف البصمات في كل إصدار موقّع (منذ 2.5.1): `ssh-keygen -Y verify -f release-signers.txt -I release@gt-sharik -n file -s SHA256SUMS.txt.sig < SHA256SUMS.txt` — The checksums file of each release is signed; verify it with the command above and [release-signers.txt](release-signers.txt).
+
 ## الترخيص / License
 
 البرنامج (تطبيقا الحاسوب وأندرويد): GNU GPL v3 ([LICENSE](LICENSE)). الموقع ونسخة الويب: GNU AGPL v3 ([web/LICENSE](web/LICENSE)، [site/LICENSE](site/LICENSE)). © 2026 GNUTUX ([SalehGNUTUX](https://github.com/SalehGNUTUX)). الأيقونات: [Font Awesome Free](https://fontawesome.com) (CC BY 4.0). عزل الصوت: [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) (BSD-3-Clause)، مبني من مصدره. رموز QR: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) و[jsQR](https://github.com/cozmo/jsQR) (Apache-2.0)، داخل التطبيق ودون إنترنت. تصميم طاولة البلياردو مستوحى من [Classic-Pool-Game](https://github.com/henshmi/Classic-Pool-Game) (MIT)، أما فيزياؤها وقوانينها ورسمها فكُتبت من جديد للمشروع.

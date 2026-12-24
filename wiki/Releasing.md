@@ -45,9 +45,11 @@ cd ../android
 
 ```bash
 sha256sum *.AppImage *.deb *.rpm *.apk > SHA256SUMS.txt
+# منذ 2.5.1: توقيع البصمات بمفتاح الإصدار (على جهاز صاحب المشروع وحده)
+ssh-keygen -Y sign -f ~/.config/sharik-release/release-sign -n file SHA256SUMS.txt
 ```
 
-1. أنشئ الإصدار على GitHub بالوسم `vX.Y.Z`، وارفع الملفات التسعة: أربعة للمحلية، وأربعة للشاملة، و`SHA256SUMS.txt`.
+1. أنشئ الإصدار على GitHub بالوسم `vX.Y.Z`، وارفع الملفات التسعة: أربعة للمحلية، وأربعة للشاملة، و`SHA256SUMS.txt` وتوقيعه `SHA256SUMS.txt.sig`.
 2. يُنسخ الإصدار إلى Codeberg. تأكد أن الملفات هناك كلها وبالأحجام نفسها.
 3. تأكد أن الموقعين يعرضان روابط الإصدار الجديد:
    - <https://salehgnutux.github.io/GT-SHARIK/>

@@ -151,7 +151,9 @@
       stop: function (kind) { send('sndStop', kind); },
       set: function (k, v) { send('sndSet', k, String(v)); },
       pick: function (kind, from) { return call('sndPick', kind, from); },
-      endTone: function () { send('sndEndTone'); },          // a preview, from the settings
+      endTone: function (notes) { send('sndEndTone', Array.isArray(notes) ? notes : null); },          // a preview, from the settings
+      endStyle: function (notes) { send('sndEndStyle', notes); },     // 2.5.1: the end-of-call sound chosen
+      tone: function (notes, vol, preview) { send('sndTone', notes, Number(vol) || 0.22, !!preview); },   // a message sent
     },
     // Android's call alert, with answer / decline (and "answer with camera") buttons
     callUi: function (o) { send('callUi', o || null); },

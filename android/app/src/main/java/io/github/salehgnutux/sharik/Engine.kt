@@ -501,7 +501,10 @@ object Engine {
                 }
                 "sndPlay" -> { val k = a.optString(0); if (k in KINDS || k == "game") ringer.play(k, a.optString(1), a.optBoolean(2), a.optBoolean(3)) }
                 "sndStop" -> ringer.stop(a.optString(0))
-                "sndEndTone" -> EndTone.play(app, false)          // a preview from the settings: the speaker, as other sounds
+                "sndEndTone" -> EndTone.play(app, false, Tones.parse(a.optJSONArray(0)) ?: EndTone.notes)          // a preview from the settings: the speaker, as other sounds
+                // 2.5.1: the end-of-call sound chosen (kept for the call's end), and the small sound of a message sent
+                "sndEndStyle" -> Tones.parse(a.optJSONArray(0))?.let { EndTone.notes = it }
+                "sndTone" -> Tones.parse(a.optJSONArray(0))?.let { n -> main.post { Tones.play(app, n, a.optDouble(1, 0.22), false, a.optBoolean(2)) } }
                 "sndSet" -> { val k = a.optString(0); if (k in KINDS || k == "vibrate") ringer.set(k, a.optString(1).take(16)) }
                 "sndPick" -> {
                     val kind = a.optString(0)

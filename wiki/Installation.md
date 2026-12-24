@@ -72,6 +72,12 @@ sudo ufw allow 53530/tcp
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
+ومنذ 2.5.1 يرافقه توقيعه `SHA256SUMS.txt.sig`، فتتأكد أن البصمات نفسها من صاحب المشروع. نزّل `release-signers.txt` من المستودع ثم:
+```bash
+ssh-keygen -Y verify -f release-signers.txt -I release@gt-sharik -n file -s SHA256SUMS.txt.sig < SHA256SUMS.txt
+```
+يجب أن تظهر `Good "file" signature for release@gt-sharik` وبصمة المفتاح `SHA256:cd/OrjB6GDbVrpIMGcv0lsBfjZzm/1/bDM8IecCaUng`.
+
 ## ويندوز (10 و11، 64 بت، منذ 2.4.3)
 
 1. نزّل ملف `Setup` وافتحه. يُثبَّت لك وحدك، ولا يطلب صلاحيات المدير، ويضع اختصاراً في قائمة ابدأ وعلى سطح المكتب.

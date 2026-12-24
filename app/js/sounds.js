@@ -67,21 +67,66 @@ export function ringback(on) {
 export const endToneOn = () => localStorage.getItem('sharik.endtone') !== '0';
 export function setEndTone(on) { localStorage.setItem('sharik.endtone', on ? '1' : '0'); }
 export const END_NOTES = [[660, 0, 0.15], [440, 0.2, 0.22]];        // [Hz, start s, length s]
-export function endTone(force = false) {
-  if (!force && !endToneOn()) return;
+
+// 2.5.1: short sounds made from notes (nothing to load, nothing to share): [Hz, start s, length s, shape, to Hz]
+//   shape 'flat' (held, soft edges) or 'bell' (struck, then fading); "to Hz": the note glides there.
+// The same notes play on a phone (Android makes them itself: Tones.kt) and on a computer (here).
+export const END_TONES = {
+  down: END_NOTES,                                                     // two notes going down (since 2.4.5)
+  three: [[784, 0, 0.12], [659, 0.16, 0.12], [523, 0.32, 0.22]],
+  low: [[392, 0, 0.34]],
+  bell: [[1046, 0, 0.55, 'bell'], [784, 0.2, 0.7, 'bell']],
+  busy: [[425, 0, 0.14], [425, 0.28, 0.14], [425, 0.56, 0.14]],
+  slide: [[880, 0, 0.32, 'flat', 330]],
+};
+export const SEND_TONES = {
+  pop: [[620, 0, 0.09, 'bell', 1240]],
+  swoosh: [[1500, 0, 0.2, 'flat', 380]],
+  tick: [[2100, 0, 0.035, 'bell']],
+  bubble: [[420, 0, 0.08, 'flat', 900], [760, 0.07, 0.08, 'flat', 1400]],
+  chirp: [[1250, 0, 0.05], [1850, 0.07, 0.06]],
+};
+const STYLE = { end: ['sharik.endtone.style', END_TONES, 'down'], send: ['sharik.sendtone', SEND_TONES, 'pop'] };
+/** The chosen end-of-call or sending sound ('none' for no sending sound; the end of a call has its own switch). */
+export function style(kind) {
+  const [k, all, def] = STYLE[kind]; const v = localStorage.getItem(k);
+  return v && (all[v] || (kind === 'send' && v === 'none')) ? v : def;
+}
+export function setStyle(kind, v) { const [k, all] = STYLE[kind]; if (all[v] || (kind === 'send' && v === 'none')) localStorage.setItem(k, v); }
+export const notesOf = (kind, v = style(kind)) => (kind === 'end' ? END_TONES : SEND_TONES)[v] || null;
+let lastSend = 0;
+export const sendToneAt = () => lastSend;        // for the tests
+/** A message of mine went: its small sound (not for each file of a batch: once in a short while). */
+export function sendTone(v = style('send'), preview = false) {
+  if (v === 'none') return;
+  const n = notesOf('send', v); if (!n) return;
+  if (!preview && Date.now() - lastSend < 700) return;
+  lastSend = Date.now();
+  if (phone() && native.sound.tone) { native.sound.tone(n, 0.22, preview); return; }
+  synth(n, 0.07);
+}
+/** Plays notes here (a computer, or a phone without the native player). */
+export function synth(notes, vol = 0.12) {
   try {
-    const ctx = new AudioContext(), g = ctx.createGain(); g.connect(ctx.destination); g.gain.value = 0;
-    const t0 = ctx.currentTime + 0.05;
-    for (const [f, at, len] of END_NOTES) {
-      const o = ctx.createOscillator(); o.frequency.value = f; o.connect(g);
-      g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(0.12, t0 + at + 0.012);
-      g.gain.setValueAtTime(0.12, t0 + at + len - 0.02); g.gain.linearRampToValueAtTime(0, t0 + at + len);
-      o.start(t0 + at); o.stop(t0 + at + len + 0.01);
+    const ctx = new AudioContext(), t0 = ctx.currentTime + 0.05;
+    let end = 0;
+    for (const [f, at, len, shape, to] of notes) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.setValueAtTime(f, t0 + at); if (to) o.frequency.linearRampToValueAtTime(to, t0 + at + len);
+      o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(vol, t0 + at + 0.008);
+      if (shape === 'bell') g.gain.exponentialRampToValueAtTime(0.0005, t0 + at + len);
+      else { g.gain.setValueAtTime(vol, t0 + at + Math.max(0.01, len - 0.02)); g.gain.linearRampToValueAtTime(0, t0 + at + len); }
+      o.start(t0 + at); o.stop(t0 + at + len + 0.01); end = Math.max(end, at + len);
     }
     ctx.resume().catch(() => {});
-    setTimeout(() => ctx.close().catch(() => {}), 1200);
-    lastEnd = Date.now();
+    setTimeout(() => ctx.close().catch(() => {}), end * 1000 + 600);
   } catch (e) {}
+}
+export function endTone(force = false, v = style('end')) {
+  if (!force && !endToneOn()) return;
+  synth(notesOf('end', v) || END_NOTES, 0.12);
+  lastEnd = Date.now();
 }
 let lastEnd = 0;
 export const endToneAt = () => lastEnd;          // for the tests

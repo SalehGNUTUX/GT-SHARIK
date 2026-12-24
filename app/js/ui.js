@@ -92,6 +92,7 @@ async function boot() {
   if (window.top !== window) { document.body.textContent = 'GT-SHARIK'; return; }
   if (!native) { $('#root').append(h('div', { class: 'onboard' }, h('div', { class: 'card center' }, h('img', { class: 'logo', src: 'logo.png', alt: '' }), h('p', { text: t('noNative') })))); return; }
   sounds.initSounds(native);
+  if (native.sound && native.sound.endStyle) native.sound.endStyle(sounds.notesOf('end'));      // 2.5.1: the end-of-call sound chosen, for the phone
   if (native.onRing) native.onRing(a => window.__sharikCall(a));
   if (native.lang) native.lang(getLang());
   // the open account (accounts.js): its own key on the internet, nothing left connected of the one before
@@ -106,7 +107,7 @@ async function boot() {
   games = new Games(core);
   ear = initEar({ native, inCall: () => !!(calls.call || gcalls.call) });
   gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall, holdMic: btn => holdMic(btn, () => true), recorded, dropRecording, draftBox, quiet: () => quiet(), mayPlayNext: () => mayPlayNext() });
-  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams, ask, camSheet: chat => cameraSheet(chat), earTest: n => { ear = initEar({ native: n, inCall: () => !!(calls.call || gcalls.call) }); return ear; } };
+  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams, ask, typingText: c => typingText(c), camSheet: chat => cameraSheet(chat), earTest: n => { ear = initEar({ native: n, inCall: () => !!(calls.call || gcalls.call) }); return ear; } };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
   wire();
@@ -154,8 +155,10 @@ function wire() {
   core.on('cleared', chat => { if (ui.playing && ui.playing.chat === chat) quiet(); if (ui.chat === chat) renderMessages(); renderList(); });
   core.on('unread', () => { renderList(); updateTitle(); });
   core.on('progress', (id, p) => { const el = document.querySelector(`#m-${id} .prog i, .atile[data-mid="${id}"] .prog i`); if (el) el.style.width = Math.round(p * 100) + '%'; });
-  core.on('typing', (chat, from) => {
-    ui.typing.set(chat, { from, until: Date.now() + 5000 });
+  // who is typing or recording, each on their own (2.5.1: several at once in a group)
+  core.on('typing', (chat, from, kind) => {
+    if (!ui.typing.has(chat)) ui.typing.set(chat, new Map());
+    ui.typing.get(chat).set(from, { k: kind, until: Date.now() + 5000 });
     renderList(); if (ui.chat === chat) renderTyping();
     setTimeout(() => { renderList(); if (ui.chat === chat) renderTyping(); }, 5100);
   });
@@ -888,10 +891,8 @@ async function renderList() {
       h('button', { class: 'btn primary', onclick: addDialog }, icon('personAdd'), t('addFirst'))));
   }
   for (const it of shown) {
-    const typing = ui.typing.get(it.id);
-    const prev = typing && typing.until > Date.now()
-      ? h('span', { class: 'prev typing', text: it.type === 'group' ? t('typingIn', core.displayName(typing.from)) : t('typing') })
-      : previewOf(it);
+    const typing = typingText(it.id);
+    const prev = typing ? h('span', { class: 'prev typing', text: typing }) : previewOf(it);
     rows.push(h('button', { class: 'row' + (ui.chat === it.id ? ' active' : '') + (it.unread ? ' unread' : '') + (it.pin ? ' pinned' : ''), 'data-chat': it.id, onclick: () => openChat(it.id) },
       avatar(it.id),
       h('div', { class: 'mid' },
@@ -1074,10 +1075,24 @@ function renderHead() {
   renderTyping();
 }
 
+/** "typing…", "recording…", or in a group who does which: "A and B are typing… · C is recording…" (2.5.1). '' when no one. */
+function typingText(chat) {
+  const tp = ui.typing.get(chat); if (!tp) return '';
+  const nowT = Date.now(), who = { type: [], rec: [] };
+  for (const [from, x] of tp) { if (x.until > nowT) who[x.k === 'rec' ? 'rec' : 'type'].push(from); else tp.delete(from); }
+  if (!tp.size) { ui.typing.delete(chat); return ''; }
+  if (!chat.startsWith('g:')) return who.rec.length ? t('recording') : t('typing');
+  const part = (ids, k) => {
+    const n = ids.map(id => core.displayName(id));
+    return n.length === 1 ? t(k + 'In', n[0]) : n.length === 2 ? t(k + 'In2', n[0], n[1]) : t(k + 'InMany', n[0], n.length - 1);
+  };
+  return [who.type.length ? part(who.type, 'typing') : '', who.rec.length ? part(who.rec, 'rec') : ''].filter(Boolean).join(' · ');
+}
 function renderTyping() {
   const el = $('#typing'); if (!el) return;
-  const tp = ui.typing.get(ui.chat);
-  el.textContent = tp && tp.until > Date.now() ? (ui.chat.startsWith('g:') ? t('typingIn', core.displayName(tp.from)) : t('typing')) : '';
+  const txt = typingText(ui.chat);
+  el.textContent = txt;
+  el.classList.toggle('rec', !!txt && [...(ui.typing.get(ui.chat) || new Map()).values()].some(x => x.k === 'rec' && x.until > Date.now()));
 }
 
 let msgSeq = 0;
@@ -1662,6 +1677,8 @@ function sysText(m) {
 }
 
 function onMessage(m, notify) {
+  const tp = ui.typing.get(m.chat);                         // their message came: no more "typing" for them
+  if (tp && tp.delete(m.from)) { if (ui.chat === m.chat) renderTyping(); }
   if (m.kind === 'voice' && m.state === 'unread' && !lock.locked) gui.voiceIn(m);      // heard from inside a game too
   if (ui.chat === m.chat) {
     if (ui.msgMap) ui.msgMap.set(m.id, m);
@@ -1849,6 +1866,7 @@ function renderComposer() {
     if (ui.edit && ui.edit.chat === id) { const e = ui.edit; ui.edit = null; core.editText(e.id, v); (ui.drafts ||= {})[id] = e.draft || ''; renderComposer(); return; }
     ta.value = ''; (ui.drafts ||= {})[id] = ''; ui.bigNo = null; setBig(false); setPreview(false); autosize(); setAction();
     core.sendText(id, v, { ...(takeReply(id) || {}), ...(mdOn() ? { md: true } : {}) });
+    sounds.sendTone();                                          // 2.5.1: the small sound of a message gone
   };
   // 2.4.7: the large writing field — square, above the keyboard — opens by itself when writing starts on a phone (not
   // again once made small for this text); its button makes it small or large at any time
@@ -1877,7 +1895,7 @@ function renderComposer() {
     if (window.innerWidth > 760) ta.focus();
   };
   const panelBox = h('div', { class: 'emowrap' });
-  const sendEmo = e => { if (ui.edit && ui.edit.chat === id) { insert(e); return; } core.sendText(id, e, takeReply(id)); togglePanel(false); };
+  const sendEmo = e => { if (ui.edit && ui.edit.chat === id) { insert(e); return; } core.sendText(id, e, takeReply(id)); sounds.sendTone(); togglePanel(false); };
   // mode: false (closed), 'send' or 'insert'
   const togglePanel = mode => {
     ui.emoOpen = mode || false;
@@ -2043,6 +2061,7 @@ async function sendFiles(files, caption = '') {
     sent.push(core.sendFile(chat, f, isPhotoFile(f) ? 'image' : 'file', f.name, {}, { ...meta, ...(alb.has(f) ? { alb: alb.get(f) } : {}) }).catch(() => null));
     meta = {};
   }
+  if (files.length) sounds.sendTone();                            // once for all of them
   // the message typed with them (2.4.6): right after them, as a message of its own, so every version shows it
   if (caption) { await Promise.all(sent); core.sendText(chat, caption); }
 }
@@ -2095,7 +2114,8 @@ async function startRecording() {
   const chat = ui.chat;
   try {
     const r = await Recording.start({ inCall: inCall(), max: 600, onMax: () => stopRecording() });
-    ui.rec = { r, chat, timer: setInterval(() => { const s = $('#rectime'); if (s) s.textContent = duration(r.seconds()); }, 250) };
+    ui.rec = { r, chat, timer: setInterval(() => { const s = $('#rectime'); if (s) s.textContent = duration(r.seconds()); core.typing(chat, 'rec'); }, 250) };
+    core.typing(chat, 'rec');                                  // the others see "recording…" (2.5.1)
   } catch (e) { toast(t(e.name === 'NoRealMic' ? 'noMicReal' : 'noMedia')); return; }
   finally { ui.recOpening = false; }
   renderComposer();
@@ -2111,7 +2131,7 @@ async function stopRecording() {
 }
 /** What was recorded, in a chat or in a game. */
 async function recorded(chat, v, meta = {}) {
-  if (sendDirect() && await core.sendFile(chat, v.blob, 'voice', voiceName(), { dur: v.dur }, meta)) return;
+  if (sendDirect() && await core.sendFile(chat, v.blob, 'voice', voiceName(), { dur: v.dur }, meta)) { sounds.sendTone(); return; }
   if (!core.contacts.has(chat) && !core.groups.has(chat)) return;      // deleted meanwhile
   await drafts.set(chat, { ...v, ...meta });                  // to be heard, or it could not be sent: never lost
 }
@@ -2143,7 +2163,7 @@ function draftBox(chat, place) {
     const meta = place === 'chat' && ui.reply && ui.reply.chat === chat ? takeReply(chat) : { re: d.re };
     const m = await core.sendFile(chat, d.blob, 'voice', voiceName(), { dur: d.dur }, meta);
     d.going = false;
-    if (m) await drafts.drop(chat);
+    if (m) { sounds.sendTone(); await drafts.drop(chat); }
   };
   return d.els[place] = h('div', { class: 'vdraft', 'data-draft': chat },
     h('button', { class: 'iconbtn vdel', type: 'button', title: t('delete'), 'aria-label': t('delete'), onclick: async () => { d.auds.forEach(a => a.pause()); if (await ask(t('confirmDelRec'), { ok: t('delete'), danger: true })) await drafts.drop(chat); } }, icon('trash')),
@@ -2965,6 +2985,25 @@ async function admitByQr(text) {
   try { const r = await core.link.admitQr(text); if (r === 'refused' || r === 'failed') { closeDialog(); toast(t('linkFailed'), 7000); settingsDialog('devices'); } }
   catch (e) { closeDialog(); toast({ busy: t('pairBusy'), 'bad code': t('qrBad'), 'not near': t('qrNotNear'), 'internet off': t('qrNeedNet'), full: t('linkFull') }[e.message] || t('linkFailed'), 9000); settingsDialog('devices'); }
 }
+/** Taking a device off (2.5.1): with the account's password a new account key is made, so the copy it kept is no use. */
+function removeDevDialog(d) {
+  const pw = h('input', { type: 'password', id: 'rmpw', maxlength: 200, autocomplete: 'current-password' });
+  const go = async (e, withKey) => {
+    const b = e.currentTarget; b.disabled = true;
+    const r = await core.link.removeDevice(d.id, withKey ? pw.value : undefined);
+    pw.value = '';
+    if (r === 'wrong') { b.disabled = false; toast(t('linkPwWrong')); pw.focus(); return; }
+    if (r === true) toast(withKey ? t('linkRmKeyDone') : t('linkRmDone'), 6000);
+    settingsDialog('devices');
+  };
+  dialog('linkrm', t('linkRemove') + ' · ' + (d.name || '?'), [
+    h('p', { class: 'hint', text: t('linkRmKeyText') }),
+    h('label', { class: 'field' }, h('span', { text: t('linkPw') }), pw),
+  ], [h('button', { class: 'btn danger', id: 'rmgo', onclick: e => go(e, true) }, icon('shield'), t('linkRmKey')),
+      h('button', { class: 'btn', id: 'rmnokey', onclick: e => go(e, false) }, t('linkRmNoKey'))], () => settingsDialog('devices'));
+  pw.addEventListener('keydown', e => { if (e.key === 'Enter') document.querySelector('#rmgo').click(); });
+  pw.focus();
+}
 function takeOverDialog() {
   const pw = h('input', { type: 'password', id: 'takepw', maxlength: 200, autocomplete: 'current-password' });
   const old = h('input', { type: 'checkbox', id: 'takedrop' });
@@ -2978,7 +3017,7 @@ function takeOverDialog() {
     pw.value = '';
     if (r === 'ok') { settingsDialog('devices'); return; }
     e.currentTarget.disabled = false;
-    toast(r === 'wait' ? t('linkPwWait') : t('linkPwWrong'));
+    toast(r === 'wait' ? t('linkPwWait') : r === 'nokey' ? t('linkNoKey') : t('linkPwWrong'));
   } }, icon('shield'), t('linkTakeGo'))], () => settingsDialog('devices'));
   pw.focus();
 }
@@ -3301,7 +3340,7 @@ const SECTION_BODY = {
       out.push(h('div', { class: 'section', id: 'linklist' }, h('b', { text: t('linkMine', L.devices().length) }), L.devices().map(d => h('div', { class: 'dev', 'data-dev': d.id },
         h('div', { class: 'di' }, icon(d.type === 'phone' ? 'smartphone' : 'computer')),
         h('div', { class: 'mid' }, h('b', { text: d.name || '?' }), h('span', { text: [d.me ? t('linkThisDev') : '', d.central ? t('linkCentral') : '', d.me ? '' : d.online ? t('online') : t('offline')].filter(Boolean).join(' · ') })),
-        L.central && !d.me ? h('button', { class: 'btn danger', 'data-rm': d.id, onclick: async () => { if (await ask(t('linkRemoveAsk', d.name || '?'), { ok: t('linkRemove'), danger: true , guard: true })) { await L.removeDevice(d.id); settingsDialog('devices'); } } }, icon('close'), t('linkRemove')) : null))));
+        L.central && !d.me ? h('button', { class: 'btn danger', 'data-rm': d.id, onclick: async () => { if (await ask(t('linkRemoveAsk', d.name || '?'), { ok: t('linkRemove'), danger: true , guard: true })) removeDevDialog(d); } }, icon('close'), t('linkRemove')) : null))));
     }
     const until = L.openUntil();
     if (until) {
@@ -3390,11 +3429,35 @@ const SECTION_BODY = {
       draw();
       return box;
     };
-    const endT = h('label', { class: 'pick' }, h('input', { type: 'checkbox', id: 'endtone', checked: sounds.endToneOn(), onchange: e => { sounds.setEndTone(e.target.checked); if (e.target.checked) { if (native.sound && native.sound.endTone) native.sound.endTone(); else sounds.endTone(true); } } }), h('span', { text: t('endTone') }));
+    // 2.5.1: the end of a call and a message sent each have their sounds to choose from (made of notes, nothing to load)
+    const hearEnd = v => { if (native.sound && native.sound.endTone) native.sound.endTone(sounds.notesOf('end', v)); else sounds.endTone(true, v); };
+    const styles = (kind, names, withNone) => {
+      const box = h('div', { class: 'tones', id: 'tones-' + kind });
+      const draw = () => {
+        clear(box);
+        const cur = sounds.style(kind), all = Object.keys(kind === 'end' ? sounds.END_TONES : sounds.SEND_TONES);
+        const hear = v => kind === 'end' ? hearEnd(v) : sounds.sendTone(v, true);
+        for (const v of [...(withNone ? ['none'] : []), ...all]) {
+          const label = v === 'none' ? t('toneNone') : names[v] || v;
+          box.append(h('div', { class: 'tone' + (cur === v ? ' sel' : '') },
+            h('label', {}, h('input', { type: 'radio', name: 'style-' + kind, value: v, checked: cur === v, onchange: () => {
+              sounds.setStyle(kind, v); draw(); hear(v);
+              if (kind === 'end' && native.sound && native.sound.endStyle) native.sound.endStyle(sounds.notesOf('end'));
+            } }), h('span', { dir: 'auto', text: label })),
+            v === 'none' ? null : h('button', { class: 'iconbtn', title: t('preview'), 'aria-label': t('preview') + ' ' + label, onclick: () => hear(v) }, icon('play'))));
+        }
+      };
+      draw();
+      return box;
+    };
+    const endList = styles('end', t('endNames'), false);
+    endList.hidden = !sounds.endToneOn();
+    const endT = h('div', {}, h('label', { class: 'pick' }, h('input', { type: 'checkbox', id: 'endtone', checked: sounds.endToneOn(), onchange: e => { sounds.setEndTone(e.target.checked); endList.hidden = !e.target.checked; if (e.target.checked) hearEnd(); } }), h('span', { text: t('endTone') })), endList);
     const vib = phone ? h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: localStorage.getItem('sharik.vibrate') !== '0', onchange: e => { localStorage.setItem('sharik.vibrate', e.target.checked ? '1' : '0'); native.sound.set('vibrate', e.target.checked ? '1' : '0'); } }), h('span', { text: t('vibrate') })) : null;
     return [[
       h('div', { class: 'section' }, h('b', { text: t('callTone') }), list('call'), vib, endT),
       h('div', { class: 'section' }, h('b', { text: t('msgTone') }), list('msg')),
+      h('div', { class: 'section', id: 'sendsec' }, h('b', { text: t('sendTone') }), styles('send', t('sendNames'), true)),
       voiceSection(),
       h('p', { class: 'hint' }, icon('music'), t('toneFree')),
     ]];

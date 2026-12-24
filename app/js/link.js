@@ -12,6 +12,12 @@
 //
 // The account key's private part is unextractable on the central device. A copy sealed with the person's password
 // goes to their devices only: with that password one of them can take over when the central device is lost.
+//
+// A new account key when a device is taken off (2.5.1): a lost or stolen device kept the sealed copy, so with the
+// password it could still sign lists. The central device then makes a new key, signed by the one before it (a chain,
+// "ch", that anyone can follow from the first key), seals it with the same password for the devices that stay, and
+// signs every list with it too ("ls2"). Once a contact has seen a newer key, a list signed only with an older one is
+// refused. The first key still signs "ls", for versions before 2.5.1 (as before: they know nothing of the chain).
 import * as C from './crypto.js';
 import * as S from './store.js';
 import { cleanRx, cleanAlb, cleanRe } from './core.js';
@@ -31,7 +37,8 @@ const CHUNK = 256 * 1024;
 const SETTINGS = /^sharik\.(lang|theme|vibrate|gameSound|poolTips|aiLevel|localMode|autoUpdate|emoji\.recent|look\..+|opt\..+|tone\..+)$/;
 // what of a contact the person's devices share (where it was last seen, its Bluetooth pairing… stay on each device)
 const C_FIELDS = ['spki', 'name', 'nick', 'avatar', 'pv', 'via', 'introducedBy', 'added', 'paired', 'acc', 'accDevs', 'accV', 'ir', 'irs', 'irv', 'vpn', 'vport', 'keyChanged'];
-const D_ACCT = C.enc.encode('gt-sharik account v1\n'), D_LIST = C.enc.encode('gt-sharik devices v1\n');
+const D_ACCT = C.enc.encode('gt-sharik account v1\n'), D_LIST = C.enc.encode('gt-sharik devices v1\n'), D_ROT = C.enc.encode('gt-sharik account key v2\n');
+export const MAX_ROT = 32;          // new account keys, one after the other
 
 const now = () => Date.now();
 /** The same JSON whatever the order of the keys (to tell whether a merge changed anything). */
@@ -42,10 +49,23 @@ function canon(x) {
 }
 const facts = m => canon({ rx: m.rx || {}, state: m.state, acks: m.acks || {}, todo: [...(m.todo || [])].sort(), mt: m.mt });
 
+const sealedOk = x => x && typeof x === 'object' && ['salt', 'iv', 'ct'].every(k => typeof x[k] === 'string' && x[k].length < 400) && Number(x.iter) >= 100000 ? { salt: x.salt, iv: x.iv, ct: x.ct, iter: Number(x.iter) } : undefined;
 // devices taken off an account's list, remembered in the list itself (2.4.5)
 const MAX_GONE = 256;
 const goneWith = (list, id) => [...new Set([...(Array.isArray(list.gone) ? list.gone : []), id])].slice(-MAX_GONE);
 /** A newer list must still name every device an older one took off (unless the oldest were let go for room). */
+/**
+ * Whether a checked list nu should replace cur (both from verify()): a newer key wins (its chain must go on from
+ * cur's), whatever the numbers; with the same key, only a later list. A list with an older key: refused.
+ */
+export function newer(cur, nu) {
+  if (!cur) return true;
+  if (nu.a !== cur.a || nu.p !== cur.p) return false;
+  if (nu.rot < cur.rot) return false;
+  if (nu.rot > cur.rot) return cur.ch.every((x, i) => nu.ch[i] && nu.ch[i].a === x.a);
+  if (nu.ak !== cur.ak) return false;
+  return nu.list.v > cur.list.v && keepsGone(cur.list, nu.list);
+}
 export function keepsGone(old, nu) {
   const was = Array.isArray(old && old.gone) ? old.gone : [], now = new Set(Array.isArray(nu && nu.gone) ? nu.gone : []);
   if (nu.devs.some(d => was.includes(d.id))) return false;
@@ -57,6 +77,7 @@ export class Link {
     this.core = core;
     this.acct = null;          // { p, pk, a, as, l, ls, list, sealed }: the account, once this device is part of one
     this.key = null;           // the account's private key (the central device only)
+    this.keyR = null;          // its newest key, once one was made (2.5.1: see newer())
     this.mine = new Map();     // own device id → its live link
     this.open = null;          // { until, history }: the central device waits for a new one
     this.syncFrom = {};        // own device id → how far its changes have been taken (its own clock)
@@ -75,6 +96,7 @@ export class Link {
   async init() {
     this.acct = (await S.kv.get('acct')) || null;
     this.key = (await S.kv.get('acctKey')) || null;
+    this.keyR = (await S.kv.get('acctKeyR')) || null;
     this.syncFrom = (await S.kv.get('linkSync')) || {};
     this.tries = (await S.kv.get('linkTries')) || { n: 0, until: 0 };
     this.devs = (await S.kv.get('linkDevs')) || {};
@@ -98,7 +120,7 @@ export class Link {
     return !!d && (!spki || d.k === C.b64(spki));
   }
   /** What this device shows in its handshake: the account certificate and the newest list. */
-  hello() { const a = this.acct; return a ? { p: a.p, pk: a.pk, a: a.a, as: a.as, l: a.l, ls: a.ls } : null; }
+  hello() { const a = this.acct; return a ? { p: a.p, pk: a.pk, a: a.a, as: a.as, l: a.l, ls: a.ls, ...(a.ch && a.ch.length ? { ch: a.ch, ls2: a.ls2 } : {}) } : null; }
   /** Until when a new device may be linked (0: not now). */
   openUntil() { return this.open && this.open.until > now() ? this.open.until : 0; }
   /** Until when a stranger may reach this device to link: the central one waiting, or a new one showing its code (2.1.1). */
@@ -117,14 +139,26 @@ export class Link {
    */
   async verify(acc) {
     if (!acc || typeof acc !== 'object') return null;
-    const k = acc.ls + '|' + acc.as;
-    if (this.checked.has(k)) { const v = this.checked.get(k); return v && v.p === acc.p && v.l === acc.l ? v : null; }
+    const k = acc.ls + '|' + acc.as + '|' + (acc.ls2 || '');
+    if (this.checked.has(k)) { const v = this.checked.get(k); return v && v.p === acc.p && v.l === acc.l && JSON.stringify(v.ch) === JSON.stringify(acc.ch || []) ? v : null; }
     let out = null;
     try {
       const pk = C.unb64(acc.pk), a = C.unb64(acc.a);
       if (await C.fingerprint(pk) !== acc.p) throw 0;
       if (!await C.verify(await C.importVerifyKey(pk), C.concat(D_ACCT, a, C.enc.encode(acc.p)), C.unb64(acc.as))) throw 0;
       if (!await C.verify(await C.importVerifyKey(a), C.concat(D_LIST, C.enc.encode(acc.l)), C.unb64(acc.ls))) throw 0;
+      // newer account keys (2.5.1): each signed by the one before; the newest signs the list as well
+      const ch = acc.ch === undefined ? [] : acc.ch;
+      if (!Array.isArray(ch) || ch.length > MAX_ROT) throw 0;
+      let prev = a;
+      for (let i = 0; i < ch.length; i++) {
+        const x = ch[i];
+        if (!x || typeof x.a !== 'string' || x.a.length > 400 || typeof x.s !== 'string' || x.s.length > 200) throw 0;
+        const nk = C.unb64(x.a);
+        if (!await C.verify(await C.importVerifyKey(prev), C.concat(D_ROT, nk, C.enc.encode(acc.p + '|' + i)), C.unb64(x.s))) throw 0;
+        prev = nk;
+      }
+      if (ch.length && (typeof acc.ls2 !== 'string' || !await C.verify(await C.importVerifyKey(prev), C.concat(D_LIST, C.enc.encode(acc.l)), C.unb64(acc.ls2)))) throw 0;
       const list = JSON.parse(acc.l);
       if (!list || list.p !== acc.p || !Number.isInteger(list.v) || list.v < 1 || !Array.isArray(list.devs) || !list.devs.length || list.devs.length > MAX_DEVICES) throw 0;
       const ids = new Set();
@@ -138,7 +172,7 @@ export class Link {
       if (!ids.has(list.central)) throw 0;
       // devices taken off the list (2.4.5): never on it again, so one lost or stolen cannot come back with the password
       if (list.gone !== undefined && (!Array.isArray(list.gone) || list.gone.length > MAX_GONE || !list.gone.every(id => ID_RE.test(id)) || list.gone.some(id => ids.has(id)))) throw 0;
-      out = { p: acc.p, pk: acc.pk, a: acc.a, l: acc.l, list };
+      out = { p: acc.p, pk: acc.pk, a: acc.a, l: acc.l, list, ch: ch.map(x => ({ a: x.a, s: x.s })), rot: ch.length, ak: ch.length ? ch[ch.length - 1].a : acc.a };
     } catch (e) { out = null; }
     if (this.checked.size > 200) this.checked.clear();
     this.checked.set(k, out);
@@ -174,10 +208,35 @@ export class Link {
     const l = JSON.stringify(list);
     const ls = C.b64(await C.sign(this.key, C.concat(D_LIST, C.enc.encode(l))));
     const acct = { ...(this.acct || {}), ...base, l, ls, list };
+    if (acct.ch && acct.ch.length) {
+      if (!this.keyR) throw new Error('no key');
+      acct.ls2 = C.b64(await C.sign(this.keyR, C.concat(D_LIST, C.enc.encode(l))));
+    } else delete acct.ls2;
     const v = await this.verify(acct);
     if (!v) throw new Error('bad list');
     this.acct = { ...acct, list: v.list };
     await S.kv.set('acct', this.acct);
+  }
+
+  /**
+   * A new account key (2.5.1), signed by the newest one so far and sealed with the person's password (checked first
+   * against the sealed copy of the first key): → { ch, sealedR } to keep with the next list, or null (wrong password).
+   */
+  async _newKey(password) {
+    if (!this.central || typeof password !== 'string') return null;
+    const ch = this.acct.ch || [];
+    if (ch.length >= MAX_ROT) return null;
+    if (!await C.openAccountKey(password, this.acct.sealed || {})) return null;
+    const k = await C.newAccountKey(password);
+    const s = C.b64(await C.sign(this.keyR || this.key, C.concat(D_ROT, k.spki, C.enc.encode(this.acct.p + '|' + ch.length))));
+    this.keyR = k.privateKey;
+    await S.kv.set('acctKeyR', this.keyR);
+    return { ch: [...ch, { a: C.b64(k.spki), s }], sealedR: k.sealed };
+  }
+  /** The newest key's sealed copy, to the devices that stay (each needs it to take over one day). */
+  _sendSealed() {
+    if (!this.acct || !this.acct.sealedR) return;
+    for (const conn of this.mine.values()) this._send(conn, { t: 'self-sealed', ch: this.acct.ch, sealedR: this.acct.sealedR });
   }
 
   /** Both devices confirmed the code: the central one adds the new device and sends it everything; the new one waits. */
@@ -201,7 +260,7 @@ export class Link {
     const a = this.acct;
     const settings = {};
     for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (SETTINGS.test(k)) settings[k] = String(localStorage.getItem(k)).slice(0, 2000); }
-    this._send(conn, { t: 'link-acct', acct: { p: a.p, pk: a.pk, a: a.a, as: a.as, l: a.l, ls: a.ls, sealed: a.sealed }, profile: this.core.profile, settings });
+    this._send(conn, { t: 'link-acct', acct: { p: a.p, pk: a.pk, a: a.a, as: a.as, l: a.l, ls: a.ls, sealed: a.sealed, ...(a.ch && a.ch.length ? { ch: a.ch, ls2: a.ls2, sealedR: a.sealedR } : {}) }, profile: this.core.profile, settings });
     this._send(conn, { t: 'link-contacts', list: [...this.core.contacts.values()].map(c => this._contactOut(c)) });
     this._send(conn, { t: 'link-groups', list: [...this.core.groups.values()] });
     const since = history === 'all' ? 0 : history === 'none' ? Infinity : now() - SPAN_DAYS[history] * 86400000;
@@ -333,7 +392,7 @@ export class Link {
         const v = await this.verify(m.acct);
         const meIn = v && v.list.devs.find(d => d.id === this.core.devId);
         if (!v || !meIn || meIn.k !== C.b64(this.core.me.spki) || v.list.central !== j.central || !m.acct.sealed) { conn.channel.close(); this.joining = null; this.core.emit('link', { step: 'failed' }); return; }
-        this.acct = { p: v.p, pk: v.pk, a: v.a, as: m.acct.as, l: v.l, ls: m.acct.ls, list: v.list, sealed: m.acct.sealed };
+        this.acct = { p: v.p, pk: v.pk, a: v.a, as: m.acct.as, l: v.l, ls: m.acct.ls, list: v.list, sealed: m.acct.sealed, ...(v.rot ? { ch: v.ch, ls2: m.acct.ls2, sealedR: sealedOk(m.acct.sealedR) } : {}) };
         await S.kv.set('acct', this.acct);
         if (m.profile && typeof m.profile.name === 'string') { this.core.profile = { name: String(m.profile.name).slice(0, 40), avatar: m.profile.avatar, pv: Number(m.profile.pv) || 1 }; await S.kv.set('profile', this.core.profile); }
         for (const [k, x] of Object.entries(m.settings || {})) if (SETTINGS.test(k) && typeof x === 'string') localStorage.setItem(k, x.slice(0, 2000));
@@ -421,6 +480,9 @@ export class Link {
       case 'self-prof': await this._profileIn(m.profile); return;
       case 'self-blob-req': return this._sendBlob(conn, m.id);
       case 'self-blob': return this._blobEnd(conn, m.id);
+      case 'self-sealed':     // the newest account key's sealed copy (2.5.1): only for the chain this device already took
+        if (!this.central && Array.isArray(m.ch) && this.acct.ch && JSON.stringify(m.ch) === JSON.stringify(this.acct.ch) && sealedOk(m.sealedR)) { this.acct.sealedR = m.sealedR; await S.kv.set('acct', this.acct); }
+        return;
       case 'self-leave':      // the device unlinks itself: the central one takes it off the list
         if (this.central) await this.removeDevice(conn.dev);
         return;
@@ -592,7 +654,10 @@ export class Link {
     if (c.ir && !IR_RE.test(c.ir)) delete c.ir;
     for (const f of ['irs', 'irv']) if (c[f]) c[f] = typeof c[f] === 'object' ? Object.fromEntries(Object.entries(c[f]).filter(([k, v]) => ID_RE.test(k) && IR_RE.test(v)).slice(0, 8)) : {};
     // the contact's own devices: only what its signed list proves
-    if (x.acc) { const v = await this.verify(x.acc); if (v && v.p === c.id && v.pk === c.spki && (!c.accV || v.list.v >= c.accV)) { c.acc = x.acc; c.accDevs = v.list.devs.map(d => ({ id: d.id, k: d.k })); c.accV = v.list.v; } }
+    if (x.acc) {
+      const v = await this.verify(x.acc), cur = c.acc ? await this.verify(c.acc) : null;
+      if (v && v.p === c.id && v.pk === c.spki && (!cur || newer(cur, v) || (cur.ak === v.ak && v.list.v === cur.list.v))) { c.acc = x.acc; c.accDevs = v.list.devs.map(d => ({ id: d.id, k: d.k })); c.accV = v.list.v; }
+    }
     c.added ||= now();
     this.core.contacts.set(c.id, c);
     await S.contacts.put(c);
@@ -637,13 +702,14 @@ export class Link {
   /** A list from an own device (or in its handshake): taken if newer. Left out of it, this device forgets the account. */
   async onList(acc) {
     if (!this.acct) return;
-    const v = await this.verify(acc);
-    if (!v || v.p !== this.acct.p || v.a !== this.acct.a || v.list.v <= this.acct.list.v) return;
-    if (!keepsGone(this.acct.list, v.list)) return;
+    const v = await this.verify(acc), cur = await this.verify(this.hello());
+    if (!v || !newer(cur, v)) return;
     const meIn = v.list.devs.some(d => d.id === this.core.devId);
-    this.acct = { ...this.acct, as: acc.as, l: v.l, ls: acc.ls, list: v.list };
+    const newKey = !cur || v.ak !== cur.ak;
+    this.acct = { ...this.acct, as: acc.as, l: v.l, ls: acc.ls, list: v.list, ch: v.ch, ...(v.rot ? { ls2: acc.ls2 } : {}) };
+    if (newKey) delete this.acct.sealedR;               // its sealed copy follows from the central device (self-sealed)
     if (!meIn) { await this.core.wipe('unlinked'); return; }
-    if (v.list.central !== this.core.devId && this.key) { this.key = null; await S.kv.set('acctKey', null); }
+    if (v.list.central !== this.core.devId && this.key) { this.key = null; this.keyR = null; await S.kv.set('acctKey', null); await S.kv.set('acctKeyR', null); }
     await S.kv.set('acct', this.acct);
     for (const [dev, conn] of this.mine) if (!v.list.devs.some(d => d.id === dev)) conn.channel.close();
     this.pushList();
@@ -651,13 +717,20 @@ export class Link {
     this.core.emit('link', { list: v.list.v });
   }
 
-  /** The central device takes a device off the list (lost, sold…): refused everywhere the new list arrives. */
-  async removeDevice(dev) {
+  /**
+   * The central device takes a device off the list (lost, sold…): refused everywhere the new list arrives. With the
+   * account's password (2.5.1) a new account key is made too, so the sealed copy the device kept is of no more use.
+   * → true, 'wrong' (the password), or false
+   */
+  async removeDevice(dev, password) {
     if (!this.central || dev === this.core.devId) return false;
     const list = this.acct.list;
     if (!list.devs.some(d => d.id === dev)) return false;
-    await this._setList({}, { ...list, v: list.v + 1, devs: list.devs.filter(d => d.id !== dev), gone: goneWith(list, dev) });
+    let nk = {};
+    if (password !== undefined) { nk = await this._newKey(password); if (!nk) return 'wrong'; }
+    await this._setList(nk, { ...list, v: list.v + 1, devs: list.devs.filter(d => d.id !== dev), gone: goneWith(list, dev) });
     this.pushList();
+    this._sendSealed();
     const conn = this.mine.get(dev);
     if (conn) setTimeout(() => conn.channel.close(), 1500);
     delete this.syncFrom[dev]; delete this.devs[dev];
@@ -680,11 +753,22 @@ export class Link {
     // the key must really be this account's
     const probe = C.random(32);
     if (!await C.verify(await C.importVerifyKey(C.unb64(this.acct.a)), probe, await C.sign(key, probe))) return 'wrong';
+    // the newest key too (2.5.1), from its sealed copy; without it this device cannot sign for those who know it
+    let keyR = null;
+    if (this.acct.ch && this.acct.ch.length) {
+      keyR = this.acct.sealedR ? await C.openAccountKey(password, this.acct.sealedR) : null;
+      const probe2 = C.random(32);
+      if (!keyR || !await C.verify(await C.importVerifyKey(C.unb64(this.acct.ch[this.acct.ch.length - 1].a)), probe2, await C.sign(keyR, probe2))) return 'nokey';
+    }
     this.tries = { n: 0, until: 0 }; await S.kv.set('linkTries', this.tries);
-    this.key = key;
-    await S.kv.set('acctKey', key);
+    this.key = key; this.keyR = keyR;
+    await S.kv.set('acctKey', key); await S.kv.set('acctKeyR', keyR);
     const list = this.acct.list, old = list.central;
-    await this._setList({}, { ...list, v: list.v + 1, central: this.core.devId, devs: dropOld ? list.devs.filter(d => d.id !== old) : list.devs, ...(dropOld ? { gone: goneWith(list, old) } : {}) });
+    const nl = { ...list, v: list.v + 1, central: this.core.devId, devs: dropOld ? list.devs.filter(d => d.id !== old) : list.devs, ...(dropOld ? { gone: goneWith(list, old) } : {}) };
+    this.acct.list = { ...list, central: this.core.devId };                // central now, for the new key below
+    const nk = dropOld ? (await this._newKey(password)) || {} : {};         // the lost device kept a sealed copy: a new key
+    await this._setList(nk, nl);
+    this._sendSealed();
     // contacts taken for older ones (reached through the lost device until now) are called at once, not in ten minutes
     for (const k of [...this.core.lastTry.keys()]) if (k.startsWith('old|')) this.core.lastTry.delete(k);
     this.pushList();
@@ -697,7 +781,7 @@ export class Link {
     if (!this.acct) return;
     if (this.central) {
       if (this.acct.list.devs.length > 1) return 'central';
-      await S.kv.set('acct', null); await S.kv.set('acctKey', null); this.acct = null; this.key = null;
+      await S.kv.set('acct', null); await S.kv.set('acctKey', null); await S.kv.set('acctKeyR', null); this.acct = null; this.key = null; this.keyR = null;
       this.core.emit('link', { left: true });
       return 'ok';
     }
