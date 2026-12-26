@@ -816,13 +816,15 @@ function vaultGate() {
     let busy = false, sure = false;
     const finish = () => { const g = $('#vgate'); if (g) g.remove(); document.body.classList.remove('locked'); document.removeEventListener('visibilitychange', seen); res(); };
     const say = x => { msg.textContent = x || ''; };
+    // while the lock is being checked: the button waits too, so a second press is not lost silently
+    const hold = on => { const g = $('#vgatego'); if (g) g.disabled = on; if (pad) pad.disable(on); };
     const submit = async v => {
       if (busy || !v) return;
       if (lock.wait() > 0) { say(t('lockWait', duration(lock.wait()))); return; }
-      busy = true; say(t('vaultOpening'));
+      busy = true; say(t('vaultOpening')); hold(true);
       const r = await lock.check(v).catch(() => 'wrong');
-      if (r !== 'ok') { busy = false; say(r === 'wait' ? t('lockWait', duration(lock.wait())) : t(tl('lockWrong'))); if (pad) { pad.clear(); pad.focus(); } else f.inp.focus(); return; }
-      const ok = await vault.unlock(v); busy = false;
+      if (r !== 'ok') { busy = false; hold(false); say(r === 'wait' ? t('lockWait', duration(lock.wait())) : t(tl('lockWrong'))); if (pad) { pad.clear(); pad.focus(); } else f.inp.focus(); return; }
+      const ok = await vault.unlock(v); busy = false; hold(false);
       if (!ok) { say(t('vaultNoOpen')); return; }
       finish();
     };

@@ -132,7 +132,7 @@ const RAW = async (page, words) => page.evaluate(async words => {
     await sleep(3000);
     check('nothing taken in or written while it is closed', !(await RAW(P, ['أثناء-القفل'])).found.length);
     await P.fill('#vgatepw', 'خطأ-خطأ-خطأ'); await P.press('#vgatepw', 'Enter');
-    check('a wrong lock: still closed, said so', await waitFor(async () => (await P.textContent('#vgatemsg')).length > 3, 8000) && !!(await P.$('#vgate')) && !(await P.$('#list')));
+    check('a wrong lock: still closed, said so', await waitFor(async () => !(await P.isDisabled('#vgatego')) && (await P.textContent('#vgatemsg')).length > 3, 12000) && !!(await P.$('#vgate')) && !(await P.$('#list')));
     await P.fill('#vgatepw', PW); await P.press('#vgatepw', 'Enter');
     const started = await P.waitForSelector('#list', { timeout: 20000 }).then(() => true, () => false) && !(await P.$('#vgate'));
     if (!started) { await P.screenshot({ path: path.join(OUT, 'vault-stuck.png') }); console.log('stuck:', await P.evaluate(() => (document.querySelector('#vgatemsg') || {}).textContent + ' | ' + document.body.innerText.slice(0, 300))); }
@@ -144,7 +144,7 @@ const RAW = async (page, words) => page.evaluate(async words => {
     // ---------------------------------------------------------------- a new password wraps the key again
     await P.evaluate(pw => __sharik.lock.set(pw, 'pw'), PW2);
     await P.reload(); await P.waitForSelector('#vgate', { timeout: 15000 });
-    await P.fill('#vgatepw', PW); await P.press('#vgatepw', 'Enter'); await sleep(1500);
+    await P.fill('#vgatepw', PW); await P.press('#vgatepw', 'Enter'); await waitFor(async () => !(await P.isDisabled('#vgatego')), 12000);
     check('after a change, the old password opens nothing', !!(await P.$('#vgate')) && !(await P.$('#list')));
     await P.fill('#vgatepw', PW2); await P.press('#vgatepw', 'Enter');
     check('the new one opens it', await P.waitForSelector('#list', { timeout: 20000 }).then(() => true, () => false) && await has(P, 'أثناء-القفل'));
