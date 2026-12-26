@@ -126,9 +126,10 @@ const RAW = async (page, words) => page.evaluate(async words => {
     check('the start asks the lock first', await P.waitForSelector('#vgate', { timeout: 15000 }).then(() => true, () => false));
     await P.screenshot({ path: path.join(OUT, 'vault-gate.png') });
     check('nothing of the app behind it (no list, not started)', !(await P.$('#list')) && await P.evaluate(() => typeof window.__sharik === 'undefined'));
-    await sleep(2500);
-    check('not connected to anyone meanwhile', !(await Q.evaluate(a => __sharik.core.isOnline(a), aId)));
+    check('the screen asks in front of everything (visible, focused field)', await P.isVisible('#vgatepw'));
     await Q.evaluate(a => __sharik.core.sendText(a, 'أثناء-القفل'), aId);
+    await sleep(3000);
+    check('nothing taken in or written while it is closed', !(await RAW(P, ['أثناء-القفل'])).found.length);
     await P.fill('#vgatepw', 'خطأ-خطأ-خطأ'); await P.press('#vgatepw', 'Enter');
     check('a wrong lock: still closed, said so', await waitFor(async () => (await P.textContent('#vgatemsg')).length > 3, 8000) && !!(await P.$('#vgate')) && !(await P.$('#list')));
     await P.fill('#vgatepw', PW); await P.press('#vgatepw', 'Enter');

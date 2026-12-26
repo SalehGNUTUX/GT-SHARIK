@@ -681,7 +681,7 @@ svg .pb, .gicon .pb { fill: var(--pb); } svg .stroke.pb { fill: none; stroke: va
 .lockbox input { text-align: center; } .lockbox .lockmsg { min-height: 1.4em; color: var(--danger); font-size: .88rem; }
 .lockform { display: flex; flex-direction: column; gap: .6rem; margin-top: .6rem; }
 #lockset .seg { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
-body.locked > *:not(#lock):not(#call) { visibility: hidden !important; opacity: 0 !important; }
+body.locked > *:not(#lock):not(#vgate):not(#call) { visibility: hidden !important; opacity: 0 !important; }
 
 /* a video call's buttons and name go after a few seconds (ui.js autoHideCtl); a tap brings them back */
 .callscreen .callctl, .callscreen .who.small { transition: opacity .3s, visibility .3s; }
