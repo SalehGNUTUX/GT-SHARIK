@@ -1303,7 +1303,6 @@ html[dir=ltr] .composer .tawrap textarea { padding-right: 2.6rem; }
 .composer .emoin { position: absolute; inset-inline-end: .35rem; bottom: .3rem; width: 34px; height: 34px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
 .composer .emoin:hover, .composer .emoin.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .composer .emoin svg { width: 19px; height: 19px; }
-html[dir=rtl] .composer textarea:placeholder-shown { direction: rtl; }
 
 /* the guide */
 .tour { display: flex; flex-direction: column; gap: .8rem; }

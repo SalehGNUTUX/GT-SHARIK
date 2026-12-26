@@ -20,6 +20,7 @@
   - وإن كانت تستعمل النسخة المحلية يُشرح لها الانتقال إلى الشاملة وتُفتح لها صفحة التحديثات.
   - ويصلك ردها في الحالتين.
 - **مخرج صوت المكالمة (إصلاح):** مع سماعة سلكية أو بلوتوث كانت قائمة المخرج تُغلق فور فتحها، فلا يمكن التبديل إلى مكبر الصوت. الآن تبقى مفتوحة: مكبر الصوت، أو سماعة الأذن، أو السماعة السلكية، أو البلوتوث.
+- **اتجاه الكتابة:** مؤشر حقل الكتابة الفارغ في الجهة الصحيحة قبل الكتابة: جهة آخر لغة كتبت بها على الجهاز، وإلا جهة لغة الواجهة. ويتبع أول حرف تكتبه فوراً، عربياً كان أو لاتينياً.
 - **القوائم:** النقر مرة أخرى على الزر الذي فتح القائمة (مثل سهم تبديل الحساب) يطويها.
 - **جودة الصوت مع عزل الضوضاء:**
   - لم يعد الصوت يُنقّى مرتين (منقّي المتصفح ثم RNNoise)، فقد كان ذلك يرقّق الصوت.
@@ -27,7 +28,7 @@
   - الرسائل الصوتية تُسجّل بجودة 64 كيلوبت/ث بدل 32.
 - **دراسة تشفير الملفات:** انظر صفحة الأمان والخصوصية في الويكي.
 
-**English:** Emoji styles: six sets (the device's own, Twemoji, Noto colour, one-colour lines in thin, regular and bold), chosen in Settings → Appearance or by holding the emoji button; hold any emoji in the panel to add it to Favourites, a first tab that mixes sets (the look is this device's only). Text size: five sizes for the whole interface and the writing fields. A live wave while recording a voice message. Android notifications: a tap always opens its chat (even after the app was closed by the system), a Reply button in the notification (not with the app lock on), one notification per chat. Ask a contact met at home to talk over the internet too (global edition): they turn it on, or are shown how to move from the local edition. Fixed: with a headset the call output menu closed at once; a menu's button closes it again. Voice cleaning: no double noise suppression, a fuller voice while speaking, voice messages at 64 kbps.
+**English:** Emoji styles: six sets (the device's own, Twemoji, Noto colour, one-colour lines in thin, regular and bold), chosen in Settings → Appearance or by holding the emoji button; hold any emoji in the panel to add it to Favourites, a first tab that mixes sets (the look is this device's only). Text size: five sizes for the whole interface and the writing fields. A live wave while recording a voice message. Android notifications: a tap always opens its chat (even after the app was closed by the system), a Reply button in the notification (not with the app lock on), one notification per chat. Ask a contact met at home to talk over the internet too (global edition): they turn it on, or are shown how to move from the local edition. The cursor of an empty writing field is on the right side before typing (the language last written in, else the interface's) and follows the first letter at once. Fixed: with a headset the call output menu closed at once; a menu's button closes it again. Voice cleaning: no double noise suppression, a fuller voice while speaking, voice messages at 64 kbps.
 
 ## 2026-12-24 — 2.5.1: صوت للرسالة المرسلة، وأصوات لانتهاء المكالمة، و«يسجّل…»، ومفتاح جديد للحساب عند إزالة جهاز
 

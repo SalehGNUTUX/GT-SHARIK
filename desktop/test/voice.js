@@ -31,16 +31,18 @@ const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + 
     await fake([{ id: 'default', g: 'g1', label: 'Default' }, MON, { id: 'r1', g: 'g2', label: 'Built-in Audio Analog Stereo' }]);
     let r = await ask(); check('a default that is the computer\'s own sound: the real microphone instead', r.id === 'r1' && r.ok === 'live', JSON.stringify(r));
     await fake([{ id: 'default', g: 'g2', label: 'Default' }, MON, { id: 'r1', g: 'g2', label: 'Built-in Audio Analog Stereo' }, { id: 'r2', g: 'g3', label: 'USB headset' }]);
-    r = await ask(); check('a real default stays the default', r.id === '' && r.ns === true, JSON.stringify(r));
+    // 2.5.2: where RNNoise cleans the voice, the browser's own noise suppression is left off (one cleaning, not two)
+    const rn = await ev(async () => !!(await (await import('./js/voice.js')).rnnoiseModule()));
+    r = await ask(); check('a real default stays the default', r.id === '' && r.ns === !rn, JSON.stringify(r));
     await ev(() => localStorage.setItem('sharik.dev.mic', 'r2')); r = await ask(); check('the one chosen is used', r.id === 'r2', JSON.stringify(r));
     await ev(() => localStorage.setItem('sharik.dev.mic', 'gone')); r = await ask(); check('a chosen one now unplugged: back to the default', r.id === '', JSON.stringify(r));
     await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'off')); r = await ask(); check('no clean-up: the browser\'s own off too, but never the echo canceller', r.ns === false && r.ec === true, JSON.stringify(r));
-    await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'strong')); r = await ask(); check('the strong clean-up gives a live track', r.ok === 'live' && r.ns === true, JSON.stringify(r));
+    await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'strong')); r = await ask(); check('the strong clean-up gives a live track (the browser does not clean it again under RNNoise)', r.ok === 'live' && r.ns === !rn, JSON.stringify(r));
     check('it is kept on this device only, not sent to linked ones', await ev(async () => { const s = await (await fetch('js/link.js')).text(); const m = s.match(/const SETTINGS = (\/.*\/);/); return !!m && !new RegExp(m[1].slice(1, -1)).test('sharik.dev.mic') && !new RegExp(m[1].slice(1, -1)).test('sharik.dev.voiceClean'); }));
     // voice messages (2.1.2): a choice of their own, on from the start; what is recorded is measured
     const asked = on => ev(async on => { const v = await import('./js/voice.js'); if (on !== null) v.setMsgClean(on); const m = await v.messageMic(); m.stream.getTracks().forEach(t => t.stop()); const a = window.__asked.at(-1).audio; return { on: v.msgClean(), ns: a.noiseSuppression, ec: a.echoCancellation, gc: a.autoGainControl, tail: m.tail }; }, on);
     await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'off'));
-    let q = await asked(null); check('voice messages are cleaned from the start, whatever was chosen for calls', q.on && q.ns && q.ec && q.gc && q.tail > 0, JSON.stringify(q));
+    let q = await asked(null); check('voice messages are cleaned from the start, whatever was chosen for calls', q.on && q.ns === !rn && q.ec && q.gc && q.tail > 0, JSON.stringify(q));
     q = await asked(false); check('turned off: recorded as it sounds', !q.on && !q.ns && !q.ec && !q.gc && q.tail === 0, JSON.stringify(q));
     check('during a call the echo canceller stays even then', await ev(async () => { const v = await import('./js/voice.js'); const m = await v.messageMic(true); m.stream.getTracks().forEach(t => t.stop()); return window.__asked.at(-1).audio.echoCancellation; }));
     check('and calls are not touched by it', await ev(async () => (await import('./js/voice.js')).voiceClean()) === 'off');

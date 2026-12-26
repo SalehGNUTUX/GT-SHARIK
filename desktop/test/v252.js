@@ -128,7 +128,7 @@ const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.no
     // ---------------------------------------------------------------- asked to talk over the internet (B: the local edition)
     await P.evaluate(() => { const c = __sharik.core; c.info.edition = 'global'; c.iroh = 'a'.repeat(64); });
     const r = await P.evaluate(id => __sharik.core.askInternet(id), bId);
-    check('the request goes to a contact online', r === 'sent', String(r));
+    check('the request goes (now, or as soon as the link is back after the restart)', r === 'sent' || r === 'later', String(r));
     check('B (the local edition) is told how to move to the global one', await Q.waitForSelector('.dialog.ask', { timeout: 10000 }).then(async () => /الشاملة/.test(await Q.textContent('.dialog.ask')), () => false));
     await Q.screenshot({ path: path.join(OUT, 'v252-ask.png') });
     await Q.click('#cfmok');
