@@ -15,6 +15,7 @@ import { t, getLang, setLang, applyDir, size, time, day, shortWhen, duration, sh
 import { icon, netIcon } from './icons.js';
 import { NetState, describe } from './net-state.js';
 import { AppLock, MIN as LOCK_MIN, AFTER as LOCK_AFTER } from './lock.js';
+import { Vault } from './vault.js';
 import { patternPad, isPattern, DOTS } from './pattern.js';
 import { initEar } from './ear.js';
 import * as sounds from './sounds.js';
@@ -101,8 +102,10 @@ const put = (el, ...kids) => { for (const k of kids.flat()) if (k != null && k !
 // a copy: the desktop's bridge is frozen, and the tests stand in for a phone's parts on this one
 const native = window.sharikNative ? Object.assign({}, window.sharikNative) : null;
 let core, calls, gcalls, games, gui, ear = { hook() {}, takeBack: async () => {}, state: {} };
-const lock = new AppLock(), walls = new Walls();
+const lock = new AppLock(), walls = new Walls(), vault = new Vault();
+lock.onSet = v => vault.open ? vault.rewrap(v) : null;      // 2.5.3: a new password or pattern wraps the data's key again
 const ui = { chat: null, filter: '', typing: new Map(), urls: new Map(), sounds: new Map(), rec: null, dialog: null };
+vault.native = native; vault.on(() => { if (ui.vaultPaint) ui.vaultPaint(); });
 
 // ------------------------------------------------------------------ start
 async function boot() {
@@ -115,17 +118,23 @@ async function boot() {
   if (native.lang) native.lang(getLang());
   // the open account (accounts.js): its own key on the internet, nothing left connected of the one before
   if (native.net && native.net.account) await native.net.account(A.current()).catch(() => {});
+  // 2.5.3: the app's data encrypted: nothing is read before the lock is opened once (as a phone after a restart)
+  await lock.load();
+  const sealedStart = !!(await vault.load());
+  if (sealedStart) await vaultGate();
   core = new Core(native);
   await core.init();
+  if (vault.meta && !vault.meta.done) vault.run().catch(e => console.error(e));      // an encryption not finished last time
   await walls.load(id => core.contacts.has(id) || core.groups.has(id));
   await drafts.load(id => core.contacts.has(id) || core.groups.has(id)).catch(e => console.error(e));
   await lock.load();
+  if (sealedStart) lock.locked = false;                 // just opened, at the start
   calls = new Calls(core);
   gcalls = new GroupCalls(core);
   games = new Games(core);
   ear = initEar({ native, inCall: () => !!(calls.call || gcalls.call) });
   gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall, holdMic: btn => holdMic(btn, () => true), recorded, dropRecording, draftBox, quiet: () => quiet(), mayPlayNext: () => mayPlayNext() });
-  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams, ask, typingText: c => typingText(c), popMenu: (...a) => popMenu(...a), camSheet: chat => cameraSheet(chat), earTest: n => { ear = initEar({ native: n, inCall: () => !!(calls.call || gcalls.call) }); return ear; } };
+  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, vault, lockNow, ui, refreshCams, ask, typingText: c => typingText(c), popMenu: (...a) => popMenu(...a), camSheet: chat => cameraSheet(chat), earTest: n => { ear = initEar({ native: n, inCall: () => !!(calls.call || gcalls.call) }); return ear; } };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
   wire();
@@ -741,7 +750,7 @@ function lockOpened(byHand) {
 /** Turns the fingerprint on: → true when it is. */
 async function bioEnable() {
   const r = await native.bio.enable(t('brand'), t('lockBioTitle'), t('cancel')).catch(() => 'no');
-  if (r === 'ok' && lock.on) { await lock.option('bio', true); toast(t('lockBioOn')); return true; }
+  if (r === 'ok' && lock.on) { await lock.option('bio', true); toast(t('lockBioOn')); if (vault.open) await vaultBio(); return true; }
   if (r !== 'cancel') toast(t('lockBioNo'));
   return false;
 }
@@ -771,7 +780,7 @@ async function bioStart() {
 }
 /** A fingerprint added to the phone since: the password has to be given once more, and the choice made again. */
 async function bioChanged() {
-  await lock.option('bio', false);
+  await lock.option('bio', false); await vault.dropBio(native);
   for (const q of ['#lockbio', '#lockforgot', '.lockfpbox']) { const b = $(q); if (b) b.remove(); }
   $('#lockmsg').textContent = t(tl('lockBioChanged')); $('#lockpw').focus();
 }
@@ -788,6 +797,71 @@ async function bioAsk(forgot) {
   $('#lockpw').focus();
   // the phone's window put away: the sensor is waited for again, unasked, where the phone allows it
   if (native.bio.listen && !$('#lockbio.tap')) bioStart();
+}
+/** 2.5.3: the fingerprint opens the encrypted data too (the phone's key, right after a real fingerprint). */
+async function vaultBio() {
+  if (!vault.open || !native.vault) return false;
+  const ok = await vault.addBio(native);
+  toast(t(ok ? 'vaultBioAdded' : 'vaultBioNot'));
+  return ok;
+}
+/**
+ * 2.5.3: the app's data is encrypted: before anything is read, the lock (or the fingerprint, where it may open the data)
+ * opens the storage key. Nothing of the app runs behind it yet, so nothing else is on the screen.
+ */
+function vaultGate() {
+  return new Promise(res => {
+    document.body.classList.add('locked');
+    const msg = h('p', { class: 'lockmsg', id: 'vgatemsg', role: 'alert' });
+    let busy = false, sure = false;
+    const finish = () => { const g = $('#vgate'); if (g) g.remove(); document.body.classList.remove('locked'); document.removeEventListener('visibilitychange', seen); res(); };
+    const say = x => { msg.textContent = x || ''; };
+    const submit = async v => {
+      if (busy || !v) return;
+      if (lock.wait() > 0) { say(t('lockWait', duration(lock.wait()))); return; }
+      busy = true; say(t('vaultOpening'));
+      const r = await lock.check(v).catch(() => 'wrong');
+      if (r !== 'ok') { busy = false; say(r === 'wait' ? t('lockWait', duration(lock.wait())) : t(tl('lockWrong'))); if (pad) { pad.clear(); pad.focus(); } else f.inp.focus(); return; }
+      const ok = await vault.unlock(v); busy = false;
+      if (!ok) { say(t('vaultNoOpen')); return; }
+      finish();
+    };
+    const pad = lock.pattern ? patternPad(h, 'vgatepw', t('lockPat'), v => { if (v.length < DOTS) { pad.clear(); say(t('lockPatShort', DOTS)); return; } submit(v); }) : null;
+    const f = pad ? null : pwField('vgatepw', t('lockPw'), 'off');
+    const bio = vault.hasBio && native.bio && native.vault ? h('button', { class: 'lockfp', id: 'vgatebio', type: 'button', title: t('lockBioUse'), 'aria-label': t('lockBioUse'), onclick: async () => {
+      if (busy) return; busy = true;
+      const r = await native.bio.ask(t('brand'), t('vaultTitle'), t(tl('lockBioPw'))).catch(() => 'no');
+      const ok = r === 'ok' && await vault.unlockBio(native);
+      busy = false;
+      if (ok) { await lock.passed(); finish(); return; }
+      if (r === 'changed') { await vault.dropBio(native); await lock.option('bio', false); bio.remove(); say(t(tl('lockBioChanged'))); }
+      else if (r === 'ok') say(t('vaultBioFailed'));
+    } }, icon('finger')) : null;
+    let asked = false;
+    const seen = () => { if (!document.hidden && bio && !asked && bio.isConnected) { asked = true; bio.click(); } };
+    const forgot = h('button', { class: 'lockforgot', id: 'vgateforgot', type: 'button', onclick: () => {
+      box.replaceChildren(h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('vaultTitle') }), h('p', { class: 'hint', id: 'vgateforgottext', text: t('vaultForgotText') }), msg,
+        bio ? h('div', { class: 'lockfpbox' }, bio) : null,
+        h('button', { class: 'btn danger wide', id: 'vgateerase', type: 'button', onclick: async () => {
+          if (!sure) { sure = true; say(t('vaultEraseSure')); return; }
+          if (native.bio) native.bio.forget(); if (native.vault) native.vault.forget();
+          await S.wipe(); location.reload();
+        } }, t('vaultErase')),
+        h('button', { class: 'btn wide ghost', id: 'vgateback', type: 'button', onclick: () => { sure = false; say(''); draw(); } }, t('cancel')));
+    } }, t(tl('lockForgot')));
+    const box = h('form', { class: 'lockbox', onsubmit: e => { e.preventDefault(); if (pad) return; const v = f.inp.value; f.inp.value = ''; f.hide(); submit(v); } });
+    const draw = () => {
+      box.replaceChildren(h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('vaultTitle') }), h('p', { class: 'hint', text: t('vaultStartHint') }), pad ? pad.el : f.box, msg,
+        pad ? '' : h('button', { class: 'btn primary wide', id: 'vgatego', type: 'submit' }, icon('lock'), t('lockOpen')),
+        forgot, bio ? h('div', { class: 'lockfpbox' }, bio) : '');
+      setTimeout(() => (pad ? pad.focus() : f.inp.focus()), 0);
+    };
+    draw();
+    document.body.append(h('div', { class: 'lockscreen front', id: 'vgate', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('vaultTitle') }, box));
+    // started by the phone in the background (after it was turned on): the person is told why no message arrives
+    if (document.hidden && native.attention) native.attention(t('brand'), t('vaultWaiting'));
+    document.addEventListener('visibilitychange', seen); seen();
+  });
 }
 /** Locked at the start, and again after the chosen time out of the app (or five minutes untouched in front of it). */
 function initLock() {
@@ -826,7 +900,7 @@ function lockSection() {
     const r = await native.bio.ask(t('brand'), t('lockForgotBio'), t('cancel')).catch(() => 'no');
     if (!box.isConnected || lock.locked) return;
     if (r === 'ok') { draw('new'); return; }
-    if (r === 'changed') { await lock.option('bio', false); toast(t(tl('lockBioChanged'))); draw('change'); }
+    if (r === 'changed') { await lock.option('bio', false); await vault.dropBio(native); toast(t(tl('lockBioChanged'))); draw('change'); }
   } }, t(tl('lockForgot')));
   /** The pattern there is now, then fn. */
   const oldPattern = fn => {
@@ -840,7 +914,46 @@ function lockSection() {
     setTimeout(pad.focus, 0);
     return [h('p', { class: 'lockstep', text: t('lockOldP') }), pad.el];
   };
-  const turnOff = async () => { await lock.off(); if (native.bio) native.bio.forget(); ui.lockSecret(); refreshBar(); draw(); };
+  const turnOff = async () => {
+    // 2.5.3: the data is opened again first: the lock is what opens it
+    if (vault.needed) { toast(t('vaultUndoing')); if (!await vault.disable(native).catch(() => false)) { toast(t('vaultUndoFailed')); draw(); return; } }
+    await lock.off(); if (native.bio) native.bio.forget(); ui.lockSecret(); refreshBar(); draw();
+  };
+  /** The lock there is now (password or pattern), given again: fn(value) once it is right. */
+  const giveLock = (title, go, fn) => {
+    if (lock.pattern) {
+      const pad = patternPad(h, 'vaultpw', title, async v => {
+        if (ui.lockBusy) return;
+        if (v.length < DOTS) { pad.clear(); return; }
+        ui.lockBusy = true; const r = await lock.check(v).finally(() => { ui.lockBusy = false; }); pad.clear();
+        if (r !== 'ok') { said(r); return; }
+        fn(v);
+      });
+      setTimeout(pad.focus, 0);
+      return [h('p', { class: 'lockstep', text: title }), pad.el];
+    }
+    const fo = pwField('vaultpw', title, 'off');
+    setTimeout(() => fo.inp.focus(), 0);
+    return [h('form', { class: 'lockform', onsubmit: async e => {
+      e.preventDefault(); if (ui.lockBusy) return;
+      const v = fo.inp.value; fo.inp.value = ''; fo.hide();
+      ui.lockBusy = true; const r = await lock.check(v).finally(() => { ui.lockBusy = false; });
+      if (r !== 'ok') { said(r); return; }
+      fn(v);
+    } }, fo.box, h('button', { class: 'btn primary', id: 'vaultgo', type: 'submit' }, icon('lock'), go))];
+  };
+  /** 2.5.3: the switch "encrypt the app's data", with what it is doing now. */
+  const vaultRow = () => {
+    const st = h('small', { id: 'vaultstate' });
+    const sw = h('input', { type: 'checkbox', id: 'vaulton', onchange: e => { e.target.checked = vault.enabled; if (!vault.running) draw(vault.enabled ? 'vaultoff' : 'vaulton'); } });
+    const paint = () => {
+      sw.checked = vault.enabled; sw.disabled = !!vault.running;
+      const p = vault.running && vault.progress;
+      st.textContent = p ? t(vault.enabled ? 'vaultSealing' : 'vaultUnsealing', p.d, p.t) : t(vault.enabled ? 'vaultOnHint' : 'vaultOffHint');
+    };
+    paint(); ui.vaultPaint = paint;
+    return h('label', { class: 'pick wide', id: 'vaultrow' }, sw, h('span', {}, h('b', { text: t('vaultName') }), st));
+  };
   const draw = (mode = '') => {
     clear(box).append(h('b', { text: t('lockTitleSet') }), h('p', { class: 'hint', text: t('lockHint') }));
     if (mode === 'change' && lock.pattern) { box.append(...oldPattern(() => draw('new')), forgot() || '', back()); return; }
@@ -850,6 +963,28 @@ function lockSection() {
         await lock.set(v, kind); ui.lockSecret(); ui.used = Date.now();
         toast(t(first ? 'lockSaved' : 'lockChanged')); refreshBar(); draw(); return '';
       }), (mode === 'change' && forgot()) || '', h('p', { class: 'hint', text: t(native.bio ? 'lockForgetBio' : 'lockForget') }), back());
+      return;
+    }
+    if (mode === 'vaulton' || mode === 'vaultoff') {
+      const on = mode === 'vaulton';
+      if (on) box.append(h('p', { class: 'lockadvice', id: 'vaultwarn' }, icon('lock'), h('span', { text: t('vaultWarn') })),
+        h('p', { class: 'hint', id: 'vaultweak', text: t('vaultWeak') }));
+      box.append(...giveLock(t(on ? 'vaultAskOn' : 'vaultAskOff'), t(on ? 'vaultOnGo' : 'vaultOffGo'), async v => {
+        if (on) {
+          await vault.enable(v); draw();
+          // the fingerprint opens it too, where it opens the lock: the phone asks for it once now
+          if (lock.rec.bio && native.bio && native.vault) {
+            const r = await native.bio.ask(t('brand'), t('vaultName'), t('cancel')).catch(() => 'no');
+            if (r === 'ok') await vaultBio(); else toast(t('vaultBioNot'));
+          }
+          await vault.run().catch(e => console.error(e));
+          toast(t('vaultOnDone'));
+        } else {
+          draw(); const ok = await vault.disable(native).catch(() => false);
+          toast(t(ok ? 'vaultOffDone' : 'vaultUndoFailed'));
+        }
+        if (box.isConnected) draw();
+      }), back());
       return;
     }
     if (mode === 'off') {
@@ -869,7 +1004,7 @@ function lockSection() {
       const why = { none: 'lockBioNone', weak: 'lockBioWeak', no: 'lockBioNever' }[st];
       if (!lock.on) { bio.append(h('p', { class: 'hint' }, icon('finger'), t(why || 'lockBioBefore'))); return; }
       const sw = h('input', { type: 'checkbox', id: 'lockbioon', checked: lock.rec.bio, disabled: st !== 'ok' && !lock.rec.bio, onchange: async e => {
-        if (!e.target.checked) { await lock.option('bio', false); native.bio.forget(); draw(); return; }
+        if (!e.target.checked) { await lock.option('bio', false); native.bio.forget(); await vault.dropBio(native); draw(); return; }
         e.target.checked = false; e.target.disabled = true;
         await bioEnable(); draw();
       } });
@@ -883,6 +1018,7 @@ function lockSection() {
           h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', id, checked: on, onchange: async e => { await lock.option(k, e.target.checked); if (k === 'open') { refreshBar(); draw(); } } }),
             h('span', {}, h('b', { text: t('lockG_' + k) }), h('small', { text: t('lockG_' + k + 'Hint') }))))),
       h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', id: 'lockcalls', checked: lock.rec.calls, onchange: e => lock.option('calls', e.target.checked) }), h('span', {}, h('b', { text: t('lockCalls') }), h('small', { text: t('lockCallsHint') }))),
+      vaultRow(),
       h('div', { class: 'seg' }, h('button', { class: 'btn', id: 'lockchange', onclick: () => draw('change') }, t('lockChange')), h('button', { class: 'btn danger', id: 'lockset-off', onclick: () => draw('off') }, t('lockOff'))));
   };
   draw();

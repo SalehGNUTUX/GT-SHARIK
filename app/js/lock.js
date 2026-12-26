@@ -1,6 +1,7 @@
 // The app's lock: a password or a pattern (pattern.js) asked when Sharik is opened (off until the person turns it on, on this device only).
 // What is kept is a salted PBKDF2 hash, never the password. Sharik itself goes on behind the lock, so messages and calls
-// still arrive. It keeps people who hold the device away from the app; it does not encrypt what is on the disk.
+// still arrive. It keeps people who hold the device away from the app. Since 2.5.3 it can also open the app's data
+// encrypted on the disk (vault.js), when the person turns that on.
 import * as C from './crypto.js';
 import * as S from './store.js';
 import { isPattern } from './pattern.js';
@@ -31,6 +32,7 @@ export class AppLock {
     const salt = C.random(16), h = await hash(password, salt, C.PBKDF2_ITER);
     this.rec = { after: 1, calls: false, bio: false, ...(this.rec || {}), kind: kind === 'pattern' ? 'pattern' : 'pw', salt: C.b64(salt), hash: C.b64(h), iter: C.PBKDF2_ITER, n: 0, until: 0, at: 0 };
     await this._save();
+    if (this.onSet) await this.onSet(password);          // 2.5.3: the encrypted data's key, wrapped again (vault.js)
   }
   async option(k, v) { if (!this.rec || !(k === 'calls' || k === 'bio' || k === 'tip' || k === 'open' || k === 'settings' || k === 'dels' ? typeof v === 'boolean' : k === 'after' && AFTER.includes(v))) return; this.rec[k] = v; await this._save(); }
   async off() { this.rec = null; this.locked = false; await S.kv.del('lock'); }

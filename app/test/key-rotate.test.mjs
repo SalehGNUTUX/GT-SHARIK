@@ -88,4 +88,48 @@ await B.L._setList({}, { ...B.L.acct.list, v: B.L.acct.list.v + 1, devs: [...B.L
 assert.equal(await B.L.removeDevice(C2.dev.id), true);
 assert.equal(B.L.acct.ch.length, before, 'no password: no new key');
 assert.ok(await B.L.verify(B.L.hello()), 'and the list still checks');
+
+// 2.5.3: a device that was away when another was taken off still gets the new key's sealed copy later, so it is not cut
+// off from taking over: it asks the central device for it as soon as they are connected again
+{
+  const M = await device(), W = await device('phone'), Y = await device(), R = await device();
+  await M.L.openLinking({ history: 'none', password: PW });
+  const l0 = M.L.acct.list;
+  await M.L._setList({}, { ...l0, v: l0.v + 1, devs: [...l0.devs, W.dev, Y.dev, R.dev] });
+  for (const D of [W, Y, R]) D.L.acct = { ...M.L.acct };
+  // the links between own devices: what is sent is kept, to be handed over by the test
+  const box = { M: [], W: [], R: [] };
+  const pipe = (from, to, name) => ({ dev: to.dev.id, channel: { send: async o => { box[name].push(o); }, close() {} } });
+  M.L.mine.set(R.dev.id, pipe(M, R, 'M'));            // R is connected when Y is taken off; W is away
+  assert.equal(await M.L.removeDevice(Y.dev.id, PW), true);
+  const toR = box.M.filter(o => o.t === 'self-sealed');
+  assert.equal(toR.length, 1, 'the connected device gets the sealed copy at once');
+  // W comes back: it takes the new list (in the central device's hello), has no sealed copy yet, and asks for it
+  W.L.mine.set(M.dev.id, pipe(W, M, 'W'));
+  await W.L._onMessage(W.L.mine.get(M.dev.id), { t: 'self-hi', acc: M.L.hello() });
+  assert.equal(W.L.acct.list.v, M.L.acct.list.v, 'W took the new list');
+  assert.ok(box.W.some(o => o.t === 'self-sealed-ask'), 'W, without the copy, asks the central device for it');
+  box.M.length = 0;
+  M.L.mine.set(W.dev.id, pipe(M, W, 'M'));
+  await M.L._onMessage(M.L.mine.get(W.dev.id), { t: 'self-sealed-ask' });
+  const reply = box.M.find(o => o.t === 'self-sealed');
+  assert.ok(reply && reply.sealedR, 'the central device sends it');
+  await W.L._onMessage({ dev: M.dev.id }, reply);
+  assert.ok(W.L.acct.sealedR && W.L.acct.sealedR.ct === M.L.acct.sealedR.ct, 'W keeps it');
+  // asked again with the copy already here: nothing more is sent
+  box.W.length = 0; await W.L._onMessage(W.L.mine.get(M.dev.id), { t: 'self-hi', acc: M.L.hello() });
+  assert.ok(!box.W.some(o => o.t === 'self-sealed-ask'), 'with the copy, W does not ask again');
+  // a stranger (not one of the account's devices) asking: nothing
+  box.M.length = 0; await M.L._onMessage(pipe(M, Y, 'M'), { t: 'self-sealed-ask' });
+  assert.equal(box.M.length, 0, 'the device taken off gets nothing when it asks');
+  // M is lost: W takes over with the password (it would have answered "nokey" without the copy)
+  W.L.tries = { n: 0, until: 0 };
+  assert.equal(await W.L.takeOver(PW, true), 'ok', 'W can take over');
+  const vw = await W.L.verify(W.L.hello());
+  assert.ok(vw && vw.list.central === W.dev.id && vw.list.devs.some(d => d.id === R.dev.id), 'W central, R still on the list');
+  // R, still connected, follows W's list and stays linked (not erased)
+  await R.L.onList(W.L.hello());
+  assert.equal(R.core.wiped, null, 'R is not cut off');
+  assert.equal(R.L.acct.list.central, W.dev.id, 'R knows W is central now');
+}
 console.log('key-rotate: all passed');

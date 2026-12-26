@@ -1,5 +1,19 @@
 # سجل التغييرات / Changelog
 
+## 2026-12-26 — 2.5.3: تشفير بيانات التطبيق، ومفتاح الحساب يصل إلى الجهاز الغائب
+
+- **تشفير بيانات التطبيق:** خيار جديد في الإعدادات ← الخصوصية والأمان ← قفل التطبيق.
+  - يُشفّر كل ما يحفظه «شارك» على الجهاز: الرسائل، والصور والرسائل الصوتية والملفات المحفوظة في التطبيق، وجهات الاتصال، والمجموعات، والملف الشخصي.
+  - المفتاح لا يُفتح إلا بقفل التطبيق، أو بالبصمة على أندرويد عبر عتاد الهاتف الآمن.
+  - بعد إعادة تشغيل التطبيق يُطلب القفل مرة قبل أن يقرأ أو يتصل بأحد، وما أُرسل إليك أثناءها يصلك بعد الفتح. وإن بدأ في الخلفية يظهر إشعار بذلك.
+  - التفعيل والإلغاء على دفعات تُكمل إن أُغلق التطبيق في منتصفها، دون أن يفسد شيء.
+  - تغيير القفل يعيد تغليف المفتاح فقط. وإيقاف القفل يفك التشفير أولاً.
+  - إن نسيت القفل دون بصمة فلا يمكن فتح البيانات: يُعرض مسح هذا الحساب على هذا الجهاز والبدء من جديد.
+  - الملفات المحفوظة في مجلد التنزيلات تبقى غير مشفّرة لتفتحها التطبيقات الأخرى.
+- **مفتاح الحساب عند إزالة جهاز:** الجهاز الذي كان غير متصل وقت الإزالة كان لا يستلم نسخة المفتاح الجديد، فلا يستطيع تولي الإدارة إن ضاع الجهاز الرئيسي. الآن يطلبها فور اتصاله. واختُبر أن الأجهزة الباقية وجهات الاتصال لا ينقطع اتصالها.
+
+**English:** Encrypt the app's data (Settings → Privacy → App lock): everything Sharik keeps on the device (messages, photos, voice messages, files kept in the app, contacts, groups, profile) is sealed with AES-256-GCM under a random key that only the app lock opens (or the fingerprint on Android, through the phone's secure hardware). After a restart nothing is read or connected until the lock is given; turning it on or off is done in resumable steps; changing the lock rewraps the key only; forgotten without a fingerprint means erase and start again on that device. Files in Downloads stay plain. Linked devices: a device that was offline when another one was removed now asks for the new account key's sealed copy as soon as it reconnects, so it can still take over.
+
 ## 2026-12-26 — 2.5.2: أشكال للرموز التعبيرية ومفضلة، وحجم النص، وموجة التسجيل، والرد من الإشعار، وطلب التواصل عبر الإنترنت
 
 - **الرموز التعبيرية:**

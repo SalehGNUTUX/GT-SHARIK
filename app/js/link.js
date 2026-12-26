@@ -234,6 +234,16 @@ export class Link {
     return { ch: [...ch, { a: C.b64(k.spki), s }], sealedR: k.sealed };
   }
   /** The newest key's sealed copy, to the devices that stay (each needs it to take over one day). */
+  /**
+   * 2.5.3: the newest key's sealed copy was sent only to the devices connected when it was made. One that was away (or
+   * got the new list before the copy) asks the central device for it, so it can still take over if that one is lost.
+   */
+  _wantSealed(conn) {
+    const a = this.acct;
+    if (!a || this.central || !(a.ch && a.ch.length) || a.sealedR || !a.list) return;
+    const c = conn && conn.dev === a.list.central ? conn : this.mine.get(a.list.central);
+    if (c) this._send(c, { t: 'self-sealed-ask' });
+  }
   _sendSealed() {
     if (!this.acct || !this.acct.sealedR) return;
     for (const conn of this.mine.values()) this._send(conn, { t: 'self-sealed', ch: this.acct.ch, sealedR: this.acct.sealedR });
@@ -448,6 +458,7 @@ export class Link {
     switch (m.t) {
       case 'self-hi':
         if (m.acc) await this.onList(m.acc);
+        this._wantSealed(conn);
         if (typeof m.ir === 'string' && IR_RE.test(m.ir) && (this.devs[conn.dev] || {}).ir !== m.ir) { this.devs[conn.dev] = { ir: m.ir }; await S.kv.set('linkDevs', this.devs); this.core._irohAllow(); this.core._tellDevKeys(); }
         return;
       case 'self-state':
@@ -482,6 +493,9 @@ export class Link {
       case 'self-blob': return this._blobEnd(conn, m.id);
       case 'self-sealed':     // the newest account key's sealed copy (2.5.1): only for the chain this device already took
         if (!this.central && Array.isArray(m.ch) && this.acct.ch && JSON.stringify(m.ch) === JSON.stringify(this.acct.ch) && sealedOk(m.sealedR)) { this.acct.sealedR = m.sealedR; await S.kv.set('acct', this.acct); }
+        return;
+      case 'self-sealed-ask': // 2.5.3: a device of mine that was away when the key changed asks for its sealed copy
+        if (this.central && this.acct && this.acct.sealedR && this.acct.ch) this._send(conn, { t: 'self-sealed', ch: this.acct.ch, sealedR: this.acct.sealedR });
         return;
       case 'self-leave':      // the device unlinks itself: the central one takes it off the list
         if (this.central) await this.removeDevice(conn.dev);
@@ -712,6 +726,7 @@ export class Link {
     if (v.list.central !== this.core.devId && this.key) { this.key = null; this.keyR = null; await S.kv.set('acctKey', null); await S.kv.set('acctKeyR', null); }
     await S.kv.set('acct', this.acct);
     for (const [dev, conn] of this.mine) if (!v.list.devs.some(d => d.id === dev)) conn.channel.close();
+    this._wantSealed();
     this.pushList();
     this.core._irohAllow();
     this.core.emit('link', { list: v.list.v });

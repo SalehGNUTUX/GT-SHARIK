@@ -60,6 +60,51 @@ object Bio {
 
     fun stop() { open?.cancel(); open = null }
 
+    // ------------------------------------------------------------------ 2.5.3: the encrypted data opened by the fingerprint
+    // The app's storage key (vault.js) wrapped by a second key in the secure hardware. That key works only for 30 seconds
+    // after a strong fingerprint (on Android 9 and 10 also after the phone's own PIN, a choice Android makes there), and
+    // a finger added to the phone later destroys it, as the lock's key. Nothing of it can be read out of the hardware.
+    private const val VAULT = "sharik-vault"
+    private const val VAULT_SECS = 30
+
+    fun vaultForget() { runCatching { store().deleteEntry(VAULT) } }
+
+    @Suppress("DEPRECATION")
+    private fun makeVault(): SecretKey {
+        val b = KeyGenParameterSpec.Builder(VAULT, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256)
+            .setUserAuthenticationRequired(true).setInvalidatedByBiometricEnrollment(true)
+        if (Build.VERSION.SDK_INT >= 30) b.setUserAuthenticationParameters(VAULT_SECS, KeyProperties.AUTH_BIOMETRIC_STRONG)
+        else b.setUserAuthenticationValidityDurationSeconds(VAULT_SECS)
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply { init(b.build()) }.generateKey()
+    }
+
+    /** The storage key (base64, 32 bytes) wrapped with a new hardware key: base64 of iv + ciphertext, or "" (not now, or not here). */
+    fun vaultWrap(b64: String): String = try {
+        if (Build.VERSION.SDK_INT < 28) "" else {
+            val raw = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            if (raw.size != 32) "" else {
+                vaultForget()
+                val c = Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, makeVault()) }
+                c.updateAAD("gt-sharik vault bio v1".toByteArray())
+                val ct = c.doFinal(raw); raw.fill(0)
+                android.util.Base64.encodeToString(c.iv + ct, android.util.Base64.NO_WRAP)
+            }
+        }
+    } catch (e: Exception) { vaultForget(); "" }
+
+    /** The storage key back (base64), right after a fingerprint: "" when the time is over, the key is gone, or anything else. */
+    fun vaultOpen(b64: String): String = try {
+        val k = store().getKey(VAULT, null) as? SecretKey
+        val box = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+        if (k == null || box.size < 12 + 32 + 16) "" else {
+            val c = Cipher.getInstance(MODE).apply { init(Cipher.DECRYPT_MODE, k, javax.crypto.spec.GCMParameterSpec(128, box, 0, 12)) }
+            c.updateAAD("gt-sharik vault bio v1".toByteArray())
+            val raw = c.doFinal(box, 12, box.size - 12)
+            val out = android.util.Base64.encodeToString(raw, android.util.Base64.NO_WRAP); raw.fill(0); out
+        }
+    } catch (e: KeyPermanentlyInvalidatedException) { vaultForget(); "" } catch (e: Exception) { "" }
+
     /**
      * Waits for a finger on the sensor without covering the screen, so the pattern or the password can be given meanwhile.
      * miss: a finger that is not one of the phone's. done once: "ok", "cancel", "changed", "lockout" (too many tries, for a

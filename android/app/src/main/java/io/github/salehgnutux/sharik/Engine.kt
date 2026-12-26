@@ -575,6 +575,9 @@ object Engine {
                 "bioListen" -> activity?.let { act -> act.runOnUiThread { Bio.listen(act, { web?.evaluateJavascript("(window.__sharikBioMiss ? window.__sharikBioMiss() : 0)", null) }) { r -> answer(id, r) } } } ?: answer(id, "cancel")
                 "bioStop" -> main.post { Bio.stop() }
                 "bioForget" -> Bio.forget()
+                "vaultWrap" -> answer(id, Bio.vaultWrap(a.optString(0)))
+                "vaultOpen" -> answer(id, Bio.vaultOpen(a.optString(0)))
+                "vaultForget" -> Bio.vaultForget()
                 "screenLight" -> { val on = a.optBoolean(0); activity?.runOnUiThread { activity?.window?.let { w -> val lp = w.attributes; lp.screenBrightness = if (on) 1f else -1f; w.attributes = lp } } }
                 "orient" -> { val land = a.optString(0) == "landscape"; activity?.runOnUiThread { activity?.requestedOrientation = if (land) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
                 "fullScreen" -> { val on = a.optBoolean(0); activity?.runOnUiThread { activity?.fullScreen(on) } }

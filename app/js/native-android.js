@@ -128,6 +128,12 @@
       onMiss: function (f) { window.__sharikBioMiss = f; },
       forget: function () { send('bioForget'); },
     },
+    // 2.5.3: the encrypted data's key, wrapped by a key in the phone's secure hardware that works only just after a real fingerprint
+    vault: {
+      wrap: function (b64) { return call('vaultWrap', String(b64)); },
+      open: function (b64) { return call('vaultOpen', String(b64)); },
+      forget: function () { send('vaultForget'); },
+    },
     screenLight: function (on) { send('screenLight', !!on); },
     // 'landscape' turns the screen sideways (billiards), 'auto' gives it back to the phone's own setting
     orient: function (o) { send('orient', o === 'landscape' ? 'landscape' : 'auto'); },
