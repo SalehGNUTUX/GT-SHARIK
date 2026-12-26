@@ -62,6 +62,23 @@ function show(box, nu) {
   clear(box).append(nu); return nu;
 }
 
+// 2.5.2: a writing field's direction. dir="auto" puts the cursor of an empty field on the left (the browser falls back to
+// left-to-right), even in Arabic. Here an empty field takes the direction last written in on this device (the keyboard
+// most likely still in that language), else the interface's; the first strong letter typed turns it at once.
+const RTL_CH = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/, LTR_CH = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF]/;
+function dirOf(text) {
+  for (const ch of String(text || '')) { if (RTL_CH.test(ch)) return 'rtl'; if (LTR_CH.test(ch)) return 'ltr'; }
+  const last = localStorage.getItem('sharik.lastdir');
+  return last === 'rtl' || last === 'ltr' ? last : (document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr');
+}
+function fixDir(el) {
+  if (!el || !el.dataset || el.dataset.dir !== 'auto') return;
+  const d = dirOf(el.value);
+  if (el.dir !== d) el.dir = d;
+  if (el.value && /\S/.test(el.value)) { const typed = [...el.value].find(ch => RTL_CH.test(ch) || LTR_CH.test(ch)); if (typed) localStorage.setItem('sharik.lastdir', RTL_CH.test(typed) ? 'rtl' : 'ltr'); }
+}
+document.addEventListener('input', e => fixDir(e.target), true);
+document.addEventListener('focusin', e => fixDir(e.target), true);
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -73,6 +90,7 @@ function h(tag, props, ...kids) {
     else if (k === 'css') for (const [p, x] of Object.entries(v)) el.style.setProperty(p, x);   // CSSOM: allowed by the CSP, unlike style=""
     else el.setAttribute(k, v === true ? '' : v);
   }
+  if ((tag === 'textarea' || tag === 'input') && el.getAttribute('dir') === 'auto') { el.dataset.dir = 'auto'; el.dir = dirOf(el.value); }
   for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
   return el;
 }
@@ -1918,7 +1936,7 @@ function renderComposer() {
   };
   // 2.4.7: the large writing field — square, above the keyboard — opens by itself when writing starts on a phone (not
   // again once made small for this text); its button makes it small or large at any time
-  const autosize = () => { if (comp.classList.contains('big')) { ta.style.height = ''; return; } ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
+  const autosize = () => { fixDir(ta); if (comp.classList.contains('big')) { ta.style.height = ''; return; } ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
   ta.addEventListener('input', () => {
     if (ta.value && !comp.classList.contains('big') && ui.bigNo !== id && native && native.platform === 'phone') setBig(true);
     if (ui.edit && ui.edit.chat === id) { ui.edit.text = ta.value; autosize(); setAction(); return; }

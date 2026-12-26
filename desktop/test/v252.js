@@ -52,6 +52,20 @@ const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.no
     await P.click('#tmenu'); await P.mouse.click(5, 500); check('a press elsewhere closes it too', !(await menuOpen()));
     await P.evaluate(() => document.querySelector('#tmenu').remove());
 
+    // ---------------------------------------------------------------- the writing field's direction before anything is typed
+    const tdir = () => P.evaluate(() => { const ta = document.querySelector('.composer textarea'); return ta.dir + '|' + getComputedStyle(ta).direction; });
+    await P.evaluate(() => { localStorage.removeItem('sharik.lastdir'); }); await P.click('.composer textarea');
+    check('empty, Arabic interface: the cursor on the right', (await tdir()) === 'rtl|rtl', await tdir());
+    await P.fill('.composer textarea', 'h');
+    check('one Latin letter: left to right at once', (await tdir()) === 'ltr|ltr', await tdir());
+    await P.fill('.composer textarea', '');
+    check('emptied: it keeps the language last written (the keyboard is likely still on it)', (await tdir()) === 'ltr|ltr', await tdir());
+    await P.fill('.composer textarea', 'س');
+    check('one Arabic letter: right to left at once', (await tdir()) === 'rtl|rtl', await tdir());
+    await P.fill('.composer textarea', '12 ');
+    check('digits only: the direction last written', (await tdir()) === 'rtl|rtl', await tdir());
+    await P.fill('.composer textarea', '');
+
     // ---------------------------------------------------------------- the recording, drawn as it goes
     await P.click('.composer .sendbtn'); await P.waitForSelector('#recwave', { timeout: 10000 });
     await sleep(1800);
