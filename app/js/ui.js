@@ -7,7 +7,7 @@ import { initGameUi } from './game-ui.js';
 import * as S from './store.js';
 import * as A from './accounts.js';
 import { Link } from './link.js';
-import { emojiPanel, onlyEmojis, bigEmojis } from './emoji.js';
+import { emojiPanel, onlyEmojis, bigEmojis, EMOJI_SETS, currentSet, inSet } from './emoji.js';
 import { openMediaSheet } from './mediasheet.js';
 import { mdNodes, mdPlain, MD_HELP } from './markdown.js';
 import { Walls, WALLS } from './walls.js';
@@ -107,11 +107,13 @@ async function boot() {
   games = new Games(core);
   ear = initEar({ native, inCall: () => !!(calls.call || gcalls.call) });
   gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall, holdMic: btn => holdMic(btn, () => true), recorded, dropRecording, draftBox, quiet: () => quiet(), mayPlayNext: () => mayPlayNext() });
-  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams, ask, typingText: c => typingText(c), camSheet: chat => cameraSheet(chat), earTest: n => { ear = initEar({ native: n, inCall: () => !!(calls.call || gcalls.call) }); return ear; } };
+  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, lockNow, ui, refreshCams, ask, typingText: c => typingText(c), popMenu: (...a) => popMenu(...a), camSheet: chat => cameraSheet(chat), earTest: n => { ear = initEar({ native: n, inCall: () => !!(calls.call || gcalls.call) }); return ear; } };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
   wire();
   initLock();
+  // 2.5.2: the app opened by a tap on a notification before the page was up: that chat now
+  if (native.takeAct) setTimeout(async () => { try { const a = await native.takeAct(); if (a) window.__sharikAct(a); } catch (e) {} }, 300);
   // a call goes on with the app off the screen: a phone may pause the other side's sound then; it plays on
   document.addEventListener('visibilitychange', () => {
     if (!(calls.call || gcalls.call)) return;
@@ -163,6 +165,20 @@ function wire() {
     setTimeout(() => { renderList(); if (ui.chat === chat) renderTyping(); }, 5100);
   });
   core.on('pair', p => pairDialog(p));
+  // asked to talk over the internet by a contact met at home (2.5.2), and their answer to mine
+  core.on('ir-ask', from => {
+    const who = core.displayName(from), local = core.info.edition !== 'global';
+    if (local) {
+      ask(t('farAskedLocal', who), { ok: t('farToGlobal'), cancel: t('later') }).then(go => { core.answerInternet(from, go ? 'local' : 'later'); if (go) settingsDialog('updates'); });
+      return;
+    }
+    ask(t('farAsked', who), { ok: t('farTurnOn'), cancel: t('later') }).then(go => core.answerInternet(from, go ? 'on' : 'later'));
+  });
+  core.on('ir-ans', (from, a) => {
+    const who = core.displayName(from);
+    toast(t(a === 'ok' ? 'farOk' : a === 'local' ? 'farLocal' : 'farLater', who), 8000);
+    if (ui.dialog === 'info' && ui.chat === from) infoDialog(from);
+  });
   core.on('link', e => onLink(e));
   core.on('wiped', () => { closeDialog(); location.reload(); });
   core.on('refused', (chat, why) => toast(refusedText(why)));
@@ -358,6 +374,7 @@ function outButton(c, eng, btn, id) {
   const many = have.some(k => k === 'wired' || k === 'bt');
   const label = t(OUT_LABEL[now]);
   const b = btn(now === 'speaker' ? 'on' : now === 'bt' || now === 'wired' ? 'on' : '', OUT_ICON[now], label, e => {
+    if (e) e.stopPropagation();       // 2.5.2: or the same tap reaches the page and closes the menu at once (with a headset: no choice)
     if (!many) { eng.setOut(now === 'speaker' ? 'earpiece' : 'speaker'); return; }
     const rect = (e && e.currentTarget ? e.currentTarget : document.getElementById(id)).getBoundingClientRect();
     popMenu(rect.left, rect.top - 8, ['bt', 'wired', 'earpiece', 'speaker'].filter(k => have.includes(k))
@@ -380,6 +397,34 @@ function topBar() {
     h('button', { class: 'chip', title: t('tipSettings'), onclick: () => settingsDialog() }, icon('gear')));
 }
 function setTheme(th) { document.documentElement.dataset.theme = th; localStorage.setItem('sharik.theme', th); }
+// 2.5.2: the size of the text, for the whole interface and the writing fields (as boot.js applies it on start)
+const TEXT_SIZES = { s: 0.9, m: 1, l: 1.12, xl: 1.25, xxl: 1.4 };
+const textSize = () => TEXT_SIZES[localStorage.getItem('sharik.textsize')] ? localStorage.getItem('sharik.textsize') : 'm';
+// 2.5.2: the look of the emoji, in the messages and the writing fields: the system's own, or a font the app carries
+// (Twemoji, Noto in colour, Noto in one colour, line-drawn like the app's icons). Only for this device; nothing is sent.
+const EMOJI_STYLES = EMOJI_SETS;
+const emojiStyle = currentSet;
+function setEmojiStyle(k) {
+  if (!EMOJI_STYLES.includes(k)) return;
+  localStorage.setItem('sharik.emoji', k);
+  if (k === 'system') delete document.documentElement.dataset.emoji; else document.documentElement.dataset.emoji = k;
+}
+/** The styles side by side, each drawn in its own font: chosen with a tap. */
+function emojiStylePicker(after) {
+  const box = h('div', { class: 'emostyles', id: 'emostyles', role: 'radiogroup', 'aria-label': t('emoStyle') });
+  const draw = () => {
+    clear(box);
+    for (const k of EMOJI_STYLES) {
+      const sample = inSet(h('span', { class: 'emosample', text: '😀👍❤️🎉🐟' }), k);
+      if (k === 'system') sample.style.setProperty('font-family', 'system-ui, sans-serif');
+      box.append(h('button', { class: emojiStyle() === k ? 'on' : '', type: 'button', role: 'radio', 'aria-checked': String(emojiStyle() === k), 'data-emo': k,
+        onclick: e => { e.stopPropagation(); setEmojiStyle(k); draw(); if (after) after(k); } }, sample, h('small', { text: t('emo_' + k) })));
+    }
+  };
+  draw();
+  return box;
+}
+function setTextSize(k) { if (!TEXT_SIZES[k]) return; localStorage.setItem('sharik.textsize', k); document.documentElement.style.setProperty('--ts', String(TEXT_SIZES[k])); }
 
 function avatar(id, cls = '') {
   const isGroup = id && id.startsWith('g:');
@@ -1011,6 +1056,7 @@ function openChat(id) {
   if (!core.contacts.has(id) && !core.groups.has(id)) { ui.chat = null; renderWelcome(); $('#app').classList.remove('chatting'); return; }
   if (ui.chat !== id) { quietDrafts(); dropMedia(); ui.sel = null; ui.reply = null; ui.edit = null; }
   ui.chat = id;
+  if (native.notifClear) native.notifClear(id);          // its notifications have been seen (2.5.2)
   ui.msgMap = new Map();
   for (const [k, u] of ui.urls) if (!ui.playing || ui.playing.mid !== k) { URL.revokeObjectURL(u); ui.urls.delete(k); }      // the one being heard goes on
   for (const k of ui.sounds.keys()) if (!ui.playing || ui.playing.mid !== k) ui.sounds.delete(k);
@@ -1707,7 +1753,9 @@ function onMessage(m, notify) {
     // with the app's lock on, an alert says who wrote, never what
     const body = lock.on ? t('newMsg') : m.kind === 'text' ? shown(m).slice(0, 120) : m.kind === 'call' ? callLabel(m) : m.kind === 'game' ? gui.logLabel(m) : m.kind === 'voice' ? t('voiceMsg') : m.kind === 'image' ? t('photo') : (m.file && m.file.name);
     if (native.popup && !document.hasFocus()) native.popup({ kind: 'msg', who: m.from, ref: m.chat, title: core.groups.has(m.chat) ? who + ' — ' + core.groups.get(m.chat).name : who, body: body || '',
-      tag: '💬 ' + t('newMsg'), actions: [{ id: 'close', label: t('close'), style: 'plain' }, { id: 'open', label: t('reply'), style: 'main' }], ttl: 8000 });
+      tag: '💬 ' + t('newMsg'), actions: [{ id: 'close', label: t('close'), style: 'plain' }, { id: 'open', label: t('reply'), style: 'main' }], ttl: 15000,
+      // 2.5.2: a reply from the notification itself, only without the app's lock (the lock keeps the chats for whoever opens it)
+      reply: !lock.on && canCompose(m.chat), replyLabel: t('reply') });
     else native.attention(t('notifMsg', who), body || '');
     if (!(calls.call && calls.call.step === 'live')) sounds.play('msg');
   }
@@ -1717,7 +1765,7 @@ function onMessage(m, notify) {
 // ------------------------------------------------------------------ reactions to a message
 const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 const myRx = m => ((m.rx || {})[core.myId] || {}).e || '';
-const emoLabels = () => ({ hint: t('emoHint'), recent: t('emoRecent'), faces: t('emoFaces'), hands: t('emoHands'), hearts: t('emoHearts'), nature: t('emoNature'), food: t('emoFood'), activity: t('emoActivity') });
+const emoLabels = () => ({ hint: t('emoHint'), fav: t('emoFav'), favHint: t('emoFavHint'), favAdded: t('emoFavAdded'), favRemoved: t('emoFavRemoved'), note: x => toast(x, 1800), recent: t('emoRecent'), faces: t('emoFaces'), hands: t('emoHands'), hearts: t('emoHearts'), nature: t('emoNature'), food: t('emoFood'), activity: t('emoActivity') });
 /** My reaction to m; the same one again takes it back. */
 async function react(m, e) {
   closeMenu(); exitSelect();
@@ -1904,8 +1952,11 @@ function renderComposer() {
     panelBox.replaceChildren(...(mode ? [emojiPanel(h, mode === 'send' ? sendEmo : insert, emoLabels())] : []));
   };
   ui.emoClose = () => togglePanel(false);
-  emoBtn.addEventListener('click', e => { e.stopPropagation(); togglePanel(ui.emoOpen === 'send' ? false : 'send'); });
-  emoIn.addEventListener('click', e => { e.stopPropagation(); togglePanel(ui.emoOpen === 'insert' ? false : 'insert'); });
+  // a long press on either emoji button: the look of the emoji (2.5.2); a tap opens the panel as before
+  const emoLook = () => { togglePanel(false); dialog('emolook', t('emoStyle'), [emojiStylePicker(() => setTimeout(closeDialog, 250)), h('p', { class: 'hint', text: t('emoStyleHint') })]); };
+  onHold(emoBtn, emoLook, () => togglePanel(ui.emoOpen === 'send' ? false : 'send'));
+  onHold(emoIn, emoLook, () => togglePanel(ui.emoOpen === 'insert' ? false : 'insert'));
+  for (const b of [emoBtn, emoIn]) b.addEventListener('click', e => e.stopPropagation());
   ta.addEventListener('focus', () => { if (ui.emoOpen && window.innerWidth <= 760) togglePanel(false); });   // phone: the keyboard or the panel, not both
   // ---- 2.4.7: two rows — the box and its send/record button, then attach, camera, emoji and Markdown
   const sizeBtn = h('button', { class: 'tasize', id: 'tasize', type: 'button' });
@@ -2114,7 +2165,7 @@ async function startRecording() {
   const chat = ui.chat;
   try {
     const r = await Recording.start({ inCall: inCall(), max: 600, onMax: () => stopRecording() });
-    ui.rec = { r, chat, timer: setInterval(() => { const s = $('#rectime'); if (s) s.textContent = duration(r.seconds()); core.typing(chat, 'rec'); }, 250) };
+    ui.rec = { r, chat, timer: setInterval(() => { const s = $('#rectime'); if (s) s.textContent = duration(r.seconds()); drawRecWave(r); core.typing(chat, 'rec'); }, 100) };
     core.typing(chat, 'rec');                                  // the others see "recording…" (2.5.1)
   } catch (e) { toast(t(e.name === 'NoRealMic' ? 'noMicReal' : 'noMedia')); return; }
   finally { ui.recOpening = false; }
@@ -2144,12 +2195,35 @@ async function dropRecording(r) {
   await r.drop();
   return true;
 }
+/** The live wave of a recording (2.5.2): the newest level at the end of the line (left in Arabic), older ones moving away;
+ *  what is not recorded yet shown as small dots. Drawn on a canvas sized to the screen's pixels. */
+function drawRecWave(r) {
+  const cv = $('#recwave'); if (!cv || !r.levels) return;
+  const dpr = window.devicePixelRatio || 1, w = Math.round(cv.clientWidth * dpr), hh = Math.round(cv.clientHeight * dpr);
+  if (!w || !hh) return;
+  if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; }
+  const g = cv.getContext('2d'); g.clearRect(0, 0, w, hh);
+  const bw = Math.max(2, Math.round(3 * dpr)), gap = Math.max(1, Math.round(2 * dpr)), step = bw + gap, n = Math.floor(w / step);
+  const lv = r.levels.slice(-n), rtl = document.documentElement.dir === 'rtl';
+  const col = getComputedStyle(cv).color || '#ef4444';
+  g.fillStyle = col;
+  for (let i = 0; i < n; i++) {
+    const k = i - (n - lv.length);                       // bars fill from the start; the newest is the last
+    const x = rtl ? w - (i + 1) * step : i * step;
+    if (k < 0) { g.globalAlpha = 0.45; g.fillRect(x, hh / 2 - dpr, bw, 2 * dpr); continue; }
+    const v = Math.min(1, Math.sqrt(lv[k]) * 1.1), bh = Math.max(2 * dpr, v * hh * 0.92);
+    g.globalAlpha = 1; g.fillRect(x, (hh - bh) / 2, bw, bh);
+  }
+  g.globalAlpha = 1;
+}
 function renderRecording(el) {
   const x = ui.rec, direct = sendDirect();
   el.append(h('div', { class: 'composer' },
     h('button', { class: 'iconbtn', id: 'recdel', title: t('delete'), 'aria-label': t('delete'), onclick: async () => { if (await dropRecording(x.r) && ui.rec === x) { ui.rec = null; clearInterval(x.timer); renderComposer(); } } }, icon('trash')),
-    h('div', { class: 'recbar' }, h('i', { class: 'dot' }), h('span', { text: t('recording') }), h('span', { id: 'rectime', text: duration(x.r.seconds()) }),
-      x.r.clean ? h('span', { class: 'recclean', title: t('cleanOn') }, icon('clean'), h('span', { text: t('cleanOn') })) : null),
+    // 2.5.2: the voice drawn as it is recorded, bar after bar, beside the red dot and the time
+    h('div', { class: 'recbar', role: 'status', 'aria-label': t('recording') }, h('i', { class: 'dot' }), h('span', { id: 'rectime', text: duration(x.r.seconds()) }),
+      h('canvas', { class: 'recwave', id: 'recwave', 'aria-hidden': 'true' }),
+      x.r.clean ? h('span', { class: 'recclean', title: t('cleanOn'), 'aria-label': t('cleanOn') }, icon('clean')) : null),
     h('button', { class: 'sendbtn', id: 'recend', title: t(direct ? 'sendVoice' : 'recListen'), 'aria-label': t(direct ? 'sendVoice' : 'recListen'), onclick: () => stopRecording() }, icon(direct ? 'send' : 'check'))));
 }
 /** A voice message not sent yet: listen, then send or delete. Drawn once for each place (the chat, a game), so that
@@ -2212,7 +2286,7 @@ function besideMsg(menu, m) {
   menu.style.top = Math.max(8, top) + 'px';
   menu.style.left = Math.max(8, Math.min(b.left + b.width / 2 > innerWidth / 2 ? b.right - w : b.left, innerWidth - w - 8)) + 'px';
 }
-function closeMenu() { const m = $('#menu'); if (m) m.remove(); }
+function closeMenu() { const m = $('#menu'); if (m) m.remove(); ui.menuFrom = null; }
 
 function toast(text, ms = 3500) {
   const el = h('div', { class: 'toast', text });
@@ -2226,8 +2300,8 @@ function layer(el, onClose) { el.classList.add('layer'); el.__close = onClose ||
 function closeTopLayer() { const all = document.querySelectorAll('.layer'); const top = all[all.length - 1]; if (!top) return false; closeMenu(); top.__close(); return true; }
 
 /** A yes / no question in the app's own design (never the browser's box). */
-function ask(text, { ok = t('ok'), danger = false, guard = false, more = null } = {}) {
-  if (guard) return ask(text, { ok, danger, more }).then(y => y && guardDel());
+function ask(text, { ok = t('ok'), danger = false, guard = false, more = null, cancel = t('cancel') } = {}) {
+  if (guard) return ask(text, { ok, danger, more, cancel }).then(y => y && guardDel());
   return new Promise(res => {
     closeMenu();
     let lay = null;
@@ -2236,7 +2310,7 @@ function ask(text, { ok = t('ok'), danger = false, guard = false, more = null } 
     lay = layer(h('div', { class: 'overlay askov', onclick: e => { if (e.target === e.currentTarget) done(false); } },
       h('div', { class: 'dialog ask', role: 'alertdialog', 'aria-modal': 'true' },
         h('div', { class: 'content' }, h('p', { dir: 'auto', text }), more),
-        h('footer', {}, h('button', { class: 'btn', id: 'cfmno', onclick: () => done(false) }, t('cancel')), okBtn))), () => done(false));
+        h('footer', {}, h('button', { class: 'btn', id: 'cfmno', onclick: () => done(false) }, cancel), okBtn))), () => done(false));
     okBtn.focus();
   });
 }
@@ -2253,7 +2327,11 @@ function sheet(title, items) {
 }
 
 function popMenu(x, y, items, top) {
+  // the button that opened the menu closes it when pressed again (2.5.2), as everywhere else
+  const from = (window.event && window.event.currentTarget instanceof Element) ? window.event.currentTarget : null;
+  if (from && $('#menu') && ui.menuFrom === from) { closeMenu(); return; }
   closeMenu();
+  ui.menuFrom = from;
   const menu = h('div', { class: 'menu', id: 'menu' }, top, items.map(([ic, label, fn, cls]) => h('button', { class: cls || '', onclick: ev => { ev.stopPropagation(); closeMenu(); fn(); } }, icon(ic), label)));
   document.body.append(menu);
   const r = menu.getBoundingClientRect();
@@ -3054,6 +3132,7 @@ function infoDialog(id) {
     h('div', { class: 'section seg' },
       h('button', { class: 'btn', onclick: () => { closeDialog(); startCall(id, false); } }, icon('phone'), t('voiceCall')),
       h('button', { class: 'btn', onclick: () => { closeDialog(); startCall(id, true); } }, icon('video'), t('videoCall'))),
+    farBox(id),
     pinButton(id), wallButton(id),
     h('div', { class: 'section' },
       h('button', { class: 'btn wide danger', onclick: async () => { if (await ask(t('confirmClear'), { ok: t('clearChat'), danger: true , guard: true })) { deleted(await core.clearChat(id), 'chatCleared'); closeDialog(); } } }, icon('trash'), t('clearChat'))),
@@ -3070,6 +3149,28 @@ function infoDialog(id) {
   ], [h('button', { class: 'btn primary', onclick: async () => { await core.renameContact(id, nick.value === c.name ? '' : nick.value); closeDialog(); toast(t('saved')); } }, t('save'))]);
 }
 
+/** 2.5.2: a contact met at home, not reachable from afar yet: ask them to talk over the internet too. */
+function farBox(id) {
+  if (core.info.edition !== 'global' || !core.isDirect(id)) return null;
+  if (core.reachesFar(id)) return h('div', { class: 'section', id: 'farbox' }, h('p', { class: 'hint ok' }, icon('globe'), t('farYes')));
+  const c = core.contacts.get(id);
+  const waiting = c && c.irAsk && Date.now() - c.irAsk < 7 * 86400000;
+  return h('div', { class: 'section', id: 'farbox' }, h('b', { text: t('farTitle') }), h('p', { class: 'hint', text: t('farText') }),
+    h('button', { class: 'btn wide', id: 'farask', onclick: () => askFar(id) }, icon('globe'), t(waiting ? 'farAgain' : 'farAsk')),
+    waiting ? h('p', { class: 'hint', text: t('farWaiting') }) : null);
+}
+async function askFar(id) {
+  if (!core.iroh) {
+    if (!await ask(t('farMineOff'), { ok: t('farTurnOn') })) return;
+    if (!await core.setIroh(true)) { toast(t('farFailed'), 6000); return; }
+  }
+  const r = await core.askInternet(id);
+  if (!r) { toast(t('farFailed'), 6000); return; }
+  toast(t(r === 'sent' ? 'farSent' : 'farQueued', core.displayName(id)), 7000);
+  if (ui.dialog === 'info') infoDialog(id);
+  // no answer from a version before 2.5.2: said once, after a while
+  if (r === 'sent') setTimeout(() => { const c = core.contacts.get(id); if (c && c.irAsk && !core.reachesFar(id)) toast(t('farOld', core.displayName(id)), 9000); }, 60000);
+}
 function groupInfo(g) {
   const myRole = core.role(g, core.myId), owner = myRole === 'owner', admin = myRole === 'admin', manage = (owner || admin) && !g.closed && !g.removed, chan = core.isChannel(g);
   const name = h('input', { type: 'text', maxlength: 40, value: g.name, disabled: !owner || g.closed });
@@ -3391,6 +3492,10 @@ const SECTION_BODY = {
       h('div', { class: 'section' }, h('b', { text: t('theme') }), h('div', { class: 'seg' },
         h('button', { class: 'btn' + (dark ? ' on' : ''), onclick: () => { setTheme('dark'); again(); } }, icon('moon'), t('themeDark')),
         h('button', { class: 'btn' + (!dark ? ' on' : ''), onclick: () => { setTheme('light'); again(); } }, icon('sun'), t('themeLight')))),
+      h('div', { class: 'section', id: 'emosec' }, h('b', { text: t('emoStyle') }), emojiStylePicker(), h('p', { class: 'hint', text: t('emoStyleHint') })),
+      h('div', { class: 'section', id: 'textsize' }, h('b', { text: t('textSize') }), h('div', { class: 'seg tsseg' },
+        Object.keys(TEXT_SIZES).map(k => h('button', { class: 'btn' + (textSize() === k ? ' on' : ''), 'data-ts': k, title: t('ts_' + k), 'aria-label': t('ts_' + k), css: { 'font-size': TEXT_SIZES[k] + 'em' }, onclick: () => { setTextSize(k); render(); settingsDialog('appearance'); } }, t('tsLetter')))),
+        h('p', { class: 'hint', text: t('textSizeHint', t('ts_' + textSize())) })),
       h('div', { class: 'section', id: 'wallsec' }, h('b', { text: t('wallTitle') }), wallPicker(null)),
     ]];
   },
@@ -3888,6 +3993,15 @@ window.__sharikAct = a => {
   if (a === 'game:decline') { const s = games.s; if (s && (s.step === 'invited' || s.step === 'ginvited')) games.decline(); return true; }
   if (a.startsWith('open:')) { const id = a.slice(5); unlocked(() => { if (core.contacts.has(id) || core.groups.has(id)) openChat(id); }); return true; }
   return false;
+};
+
+// Android: a reply written in a message notification (2.5.2) → the word the notification shows then ('' when not sent)
+window.__sharikReply = (chat, text) => {
+  chat = String(chat || ''); text = String(text || '').trim().slice(0, 4000);
+  if (!text || lock.on || !(core.contacts.has(chat) || core.groups.has(chat)) || !canCompose(chat)) return '';
+  core.sendText(chat, text);
+  markRead(chat);
+  return t('replySent');
 };
 
 // Android: the answer / decline buttons of the call notification; a computer: its small ringing window (also: silence)

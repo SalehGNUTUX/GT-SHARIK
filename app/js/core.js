@@ -644,7 +644,30 @@ export class Core {
     if (!first) return;
     this._syncGroups(peerId);
     this.flushOutbox(peerId);
+    // asked to talk over the internet while they were away (2.5.2): asked now
+    { const c = this.contacts.get(peerId); if (c && c.irAsk && Date.now() - c.irAsk < 7 * 86400000 && this.isDirect(peerId)) this._send(conn, { t: 'ir-ask' }); }
     this.emit('presence', peerId, true);
+  }
+
+  // ------------------------------------------------------------------ over the internet, asked from home (2.5.2)
+  /** Whether this device can reach the contact from afar: it knows one of its keys on the internet. */
+  reachesFar(id) { const c = this.contacts.get(id); return !!c && !!(c.ir || Object.keys(c.irs || {}).length || Object.keys(c.irv || {}).length); }
+  /** Asks a contact met at home to turn the internet on too (or to take the global edition), so that both stay in
+   *  touch from afar. This device's own must be on (global edition). Kept for a week until they are near. → 'sent' | 'later' | false */
+  async askInternet(id) {
+    const c = this.contacts.get(id);
+    if (!c || !this.isDirect(id) || this.info.edition !== 'global' || !this.iroh) return false;
+    c.irAsk = Date.now(); await this._keep(c);
+    const conns = this._connsOf(id);
+    for (const conn of conns) this._send(conn, { t: 'ir-ask' });
+    return conns.length ? 'sent' : 'later';
+  }
+  /** The answer to that: 'on' (turned on here), 'local' (this edition stays at home), 'later'. */
+  async answerInternet(id, ans) {
+    if (!this.isDirect(id)) return;
+    if (ans === 'on') await this.setIroh(true);
+    const ok = ans === 'on' && !!this.iroh;
+    for (const conn of this._connsOf(id)) this._send(conn, { t: 'ir-ans', ok, ...(ok ? {} : { why: ans === 'local' ? 'local' : 'later' }) });
   }
 
   _closed(conn) {
@@ -1808,6 +1831,21 @@ export class Core {
       case 'ir':      // its key on the internet changed ('': versions before 2.1.2 turning it off; the key is kept)
         if (typeof m.key === 'string') { this._learnKey(c, m.key, conn.dev); this._gotKey(conn, m.key); }
         return;
+      case 'ir-ask': {   // a contact met at home asks to talk over the internet too (2.5.2)
+        if (!c || !this.isDirect(from)) return;
+        if (this.iroh) { this._send(conn, { t: 'ir', key: this.iroh }); this._told(conn); this._send(conn, { t: 'ir-ans', ok: true }); return; }   // already on: its key again
+        const seen = (this._irAsked ||= new Map());
+        if (Date.now() - (seen.get(from) || 0) < 10 * 60000) return;        // asked again and again: once in ten minutes
+        seen.set(from, Date.now());
+        this.emit('ir-ask', from);
+        return;
+      }
+      case 'ir-ans': {
+        if (!c || !this.isDirect(from)) return;
+        if (c.irAsk) { delete c.irAsk; await this._keep(c); }
+        this.emit('ir-ans', from, m.ok === true ? 'ok' : m.why === 'local' ? 'local' : 'later');
+        return;
+      }
       case 'ir-ok':   // it has this device's key (2.1.2)
         if (m.key && m.key === this.iroh) this._knowsNew(conn.dev);
         return;

@@ -38,7 +38,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 
 const MIME = { '.wasm': 'application/wasm', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json',
-  '.ogg': 'audio/ogg', '.jpg': 'image/jpeg' };
+  '.ogg': 'audio/ogg', '.jpg': 'image/jpeg', '.ttf': 'font/ttf' };
 const RELEASES = 'https://github.com/SalehGNUTUX/GT-SHARIK/releases/latest';
 // The edition, fixed when the app is built: 'local' (the home network only, always) or 'global'
 // (electron-builder -c.extraMetadata.sharikEdition=global). Unpackaged runs (the tests) may pick it with SHARIK_EDITION.

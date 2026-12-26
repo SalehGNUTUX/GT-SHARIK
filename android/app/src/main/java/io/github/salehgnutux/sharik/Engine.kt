@@ -334,7 +334,23 @@ object Engine {
         if (!(a == "game:accept" || a == "game:decline" || Regex("open:[0-9a-zA-Z:_-]{1,64}").matches(a))) return
         main.post {
             Notifier.cancelGame(app); Popup.hide(if (a.startsWith("game")) "game" else null)
-            web?.evaluateJavascript("(window.__sharikAct ? window.__sharikAct(${JSONObject.quote(a)}) : false)", null)
+            // 2.5.2: the page not up yet (the app opened by this very tap): kept, and taken by the page once it is ready
+            val w = web
+            if (w == null) pendingAct = a
+            else w.evaluateJavascript("(window.__sharikAct ? window.__sharikAct(${JSONObject.quote(a)}) : false)") { r -> if (r != "true") pendingAct = a }
+        }
+    }
+    @Volatile private var pendingAct: String? = null
+
+    /** A reply written in a message notification (2.5.2): sent by the page; the notification then says so, or why not. */
+    fun reply(ctx: Context, chat: String, text: String) {
+        main.post {
+            val w = web
+            if (w == null) { Notifier.replied(ctx, chat, "⚠ " + ctx.getString(R.string.reply_failed)); return@post }
+            w.evaluateJavascript("(window.__sharikReply ? window.__sharikReply(${JSONObject.quote(chat)}, ${JSONObject.quote(text)}) : '')") { r ->
+                val said = runCatching { org.json.JSONTokener(r ?: "").nextValue() as? String }.getOrNull().orEmpty()
+                Notifier.replied(ctx, chat, if (said.isNotEmpty()) said else "⚠ " + ctx.getString(R.string.reply_failed))
+            }
         }
     }
 
@@ -465,6 +481,8 @@ object Engine {
                         if (kind == "game") wakeScreen()
                     }
                 }
+                "takeAct" -> { val p = pendingAct; pendingAct = null; answer(id, p ?: "") }
+                "notifClear" -> { val c = a.optString(0); if (Regex("(g:)?[0-9a-f]{24,32}").matches(c)) Notifier.clear(app, c) }
                 "popupClose" -> { val k = a.optString(0); Popup.hide(k); if (k == "game") Notifier.cancelGame(app) }
                 "ongoingCall" -> {
                     val o = a.optJSONObject(0)

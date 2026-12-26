@@ -93,6 +93,9 @@
       onProgress: function (f) { L.upd.push(f); },
     },
     attention: function (title, body, kind) { send('attention', title, body, kind || ''); },
+    // 2.5.2: a tap on a notification that opened the app before the page was up; a chat's notifications gone once it is open
+    takeAct: function () { return call('takeAct'); },
+    notifClear: function (chat) { send('notifClear', String(chat || '')); },
     // a card over the other apps (or Android's own alert): { kind: msg | game | gcall, who, title, body, tag, actions, ttl };
     // the app's look (colours, the person's picture, direction) is added by the page before it goes
     popup: function (o) { Promise.resolve(window.__sharikLook ? window.__sharikLook(o) : o).catch(function () { return o; }).then(function (x) { send('popup', x); }); },

@@ -13,6 +13,9 @@ class Denoise extends AudioWorkletProcessor {
     super();
     const p = (o && o.processorOptions) || {};
     this.floor = Math.min(0.2, Math.max(0, Number(p.floor) || 0));
+    // 2.5.2: while someone speaks, more of the voice as it was comes back under the cleaned one (its body, its breath),
+    // hidden by the voice itself; between words only the floor, as before. g follows RNNoise's voice probability.
+    this.voiced = Math.min(0.5, Math.max(this.floor, Number(p.voiced) || this.floor)); this.g = this.floor;
     const imp = {};
     for (const i of WebAssembly.Module.imports(p.module)) (imp[i.module] = imp[i.module] || {})[i.name] = () => 0;
     const x = this.x = new WebAssembly.Instance(p.module, imp).exports;
@@ -31,9 +34,12 @@ class Denoise extends AudioWorkletProcessor {
     const x = this.x, inp = new Float32Array(x.memory.buffer, this.pin, N);
     for (let i = 0; i < N; i++) inp[i] = this.acc[i] * SCALE;
     this.vad = x.rnnoise_process_frame(this.st, this.pout, this.pin);
-    const out = new Float32Array(x.memory.buffer, this.pout, N), f = this.floor, q = this.q, L = q.length, old = this.prev[0];
+    const out = new Float32Array(x.memory.buffer, this.pout, N), q = this.q, L = q.length, old = this.prev[0];
+    const want = this.floor + (this.voiced - this.floor) * Math.max(0, Math.min(1, (this.vad - 0.35) / 0.4));
+    const g0 = this.g, g1 = want > g0 ? g0 + (want - g0) * 0.5 : g0 + (want - g0) * 0.12;    // quick in, slow out
+    this.g = g1;
     for (let i = 0; i < N; i++) {
-      let v = out[i] / SCALE + f * old[i];
+      let v = out[i] / SCALE + (g0 + (g1 - g0) * i / N) * old[i];
       if (v > 1) v = 1; else if (v < -1) v = -1;
       q[this.qw] = v; this.qw = (this.qw + 1) % L;
     }

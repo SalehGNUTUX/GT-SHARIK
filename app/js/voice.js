@@ -45,9 +45,10 @@ export async function mics() {
 
 /** What to ask for: the chosen microphone while it is there, never the computer's own sound. Throws NoRealMic when there is none.
  *  echo: a voice message not cleaned is recorded as it sounds, unless a call is going on (the other side would be in it). */
-export async function micConstraints(level = voiceClean(), echoOn = true) {
+export async function micConstraints(level = voiceClean(), echoOn = true, ownClean = false) {
   // the echo canceller is not part of the cleaning: without it the other side hears their own voice come back (2.1.2)
-  const c = level !== 'off', o = { echoCancellation: c || echoOn, noiseSuppression: c, autoGainControl: c };
+  // ownClean (2.5.2): RNNoise cleans it here, so not the browser too: two cleanings, one after the other, thinned the voice
+  const c = level !== 'off', o = { echoCancellation: c || echoOn, noiseSuppression: c && !ownClean, autoGainControl: c };
   let all = [];
   try { all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch (e) {}
   if (!all.some(d => d.label)) return o;                // not named yet: the first use asks for the default
@@ -63,8 +64,9 @@ export async function micConstraints(level = voiceClean(), echoOn = true) {
 
 /** An open microphone, cleaned as chosen. Its track's stop() lets everything go. */
 export async function micStream() {
-  const s = await navigator.mediaDevices.getUserMedia({ audio: await micConstraints() });
-  return voiceClean() === 'strong' ? isolate(s, FLOOR_CALL) : s;
+  const strong = voiceClean() === 'strong', own = strong && !!(await rnnoiseModule());
+  const s = await navigator.mediaDevices.getUserMedia({ audio: await micConstraints(voiceClean(), true, own) });
+  return strong ? isolate(s, FLOOR_CALL, 0, VOICED_CALL) : s;
 }
 
 const AHEAD = 0.15;
@@ -72,9 +74,10 @@ const AHEAD = 0.15;
  *  the gate is open before a word begins and its first letter is never cut. inCall: a call is going on.
  *  → { stream, tail }: tail ms still to come when the recording is stopped. */
 export async function messageMic(inCall = false) {
-  const on = msgClean(), s = await navigator.mediaDevices.getUserMedia({ audio: await micConstraints(on ? 'strong' : 'off', inCall) });
+  const on = msgClean(), own = on && !!(await rnnoiseModule());
+  const s = await navigator.mediaDevices.getUserMedia({ audio: await micConstraints(on ? 'strong' : 'off', inCall, own) });
   if (!on) return { stream: s, tail: 0 };
-  const stream = await isolate(s, FLOOR_MSG, AHEAD);
+  const stream = await isolate(s, FLOOR_MSG, AHEAD, VOICED_MSG);
   return { stream, tail: stream === s ? 0 : (stream.isolated ? LAG_MS : AHEAD * 1000) + 40 };
 }
 
@@ -83,6 +86,7 @@ export async function messageMic(inCall = false) {
 // the noise out from under the words too, which the gate below could not. Where it cannot run (no WebAssembly SIMD, an
 // old WebView, the file missing), the gate is used as before.
 const FLOOR_CALL = 0.03, FLOOR_MSG = 0.05;      // the sound as it was, kept under the cleaned one: −30 dB / −26 dB
+const VOICED_CALL = 0.22, VOICED_MSG = 0.28;    // …and while someone speaks (2.5.2): about −13 dB / −11 dB, for a fuller voice
 const LAG_MS = 30;                              // RNNoise's own delay (20 ms) and the frame being gathered
 let rnMod;                                      // undefined: not tried yet; null: cannot be used here
 export async function rnnoiseModule() {
@@ -99,23 +103,23 @@ export async function rnnoiseModule() {
 /** How the voice is cleaned now: 'rnnoise', or 'gate' where RNNoise cannot run (for the tests and the settings). */
 export let isolation = '';
 
-async function isolate(s, floor, ahead = 0) {
+async function isolate(s, floor, ahead = 0, voiced = floor) {
   const mod = await rnnoiseModule();
   if (mod) {
-    try { const out = await isolated(s, mod, floor); isolation = 'rnnoise'; return out; } catch (e) { console.warn('voice isolation:', e && e.message); }
+    try { const out = await isolated(s, mod, floor, voiced); isolation = 'rnnoise'; return out; } catch (e) { console.warn('voice isolation:', e && e.message); }
   }
   isolation = 'gate';
   return deeper(s, ahead);
 }
 
-async function isolated(s, mod, floor) {
+async function isolated(s, mod, floor, voiced = floor) {
   const ctx = new AudioContext({ sampleRate: 48000 });
   try {
     await ctx.audioWorklet.addModule('js/denoise-worklet.js');
     const inTrack = s.getAudioTracks()[0];
     const src = ctx.createMediaStreamSource(s);
     const low = ctx.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 80;       // the hum under any voice
-    const node = new AudioWorkletNode(ctx, 'sharik-denoise', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', processorOptions: { module: mod, floor } });
+    const node = new AudioWorkletNode(ctx, 'sharik-denoise', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', processorOptions: { module: mod, floor, voiced } });
     const out = ctx.createMediaStreamDestination();
     src.connect(low); low.connect(node); node.connect(out);
     // should it ever stop on the audio thread, the voice goes on, cleaned only by the browser, rather than silence
@@ -131,14 +135,14 @@ async function isolated(s, mod, floor) {
 }
 
 /** For the tests: a recorded sound (48 kHz, one channel) through the same isolation, off the air. → Float32Array */
-export async function isolateBuffer(f32, floor = FLOOR_MSG) {
+export async function isolateBuffer(f32, floor = FLOOR_MSG, voiced = floor) {
   const mod = await rnnoiseModule();
   if (!mod) return null;
   const ctx = new OfflineAudioContext(1, f32.length, 48000);
   await ctx.audioWorklet.addModule('js/denoise-worklet.js');
   const b = ctx.createBuffer(1, f32.length, 48000); b.copyToChannel(f32, 0);
   const src = ctx.createBufferSource(); src.buffer = b;
-  const node = new AudioWorkletNode(ctx, 'sharik-denoise', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', processorOptions: { module: mod, floor } });
+  const node = new AudioWorkletNode(ctx, 'sharik-denoise', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', processorOptions: { module: mod, floor, voiced } });
   src.connect(node); node.connect(ctx.destination); src.start();
   return (await ctx.startRendering()).getChannelData(0);
 }

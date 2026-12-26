@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.app.RemoteInput
 import androidx.core.app.Person
 
 object Notifier {
@@ -27,7 +28,17 @@ object Notifier {
     const val EXTRA_ACT = "sharik.act"            // game:accept | game:decline | open:<chat>
     // the app's own buttons carry this (made anew each run): another app starting Sharik cannot press them
     const val EXTRA_TOKEN = "sharik.token"
-    val TOKEN: String = java.util.UUID.randomUUID().toString()
+    // 2.5.2: kept in the app's private settings (made once): a notification posted before the app was closed by the
+    // system still opens its chat when tapped later (a token made anew each run refused it). Other apps cannot read it.
+    @Volatile private var token: String? = null
+    fun token(ctx: Context): String = token ?: synchronized(this) {
+        token ?: run {
+            val p = ctx.getSharedPreferences("sharik.notify", Context.MODE_PRIVATE)
+            p.getString("token", null) ?: java.util.UUID.randomUUID().toString().also { p.edit().putString("token", it).apply() }
+        }.also { token = it }
+    }
+    const val EXTRA_REPLY = "sharik.reply"        // the text written in a message notification (2.5.2)
+    const val EXTRA_CHAT = "sharik.chat"
 
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -40,7 +51,7 @@ object Notifier {
 
     fun appIntent(ctx: Context, action: String? = null, act: String? = null): Intent =
         Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(EXTRA_TOKEN, TOKEN)
+            .putExtra(EXTRA_TOKEN, token(ctx))
             .apply { if (action != null) putExtra(EXTRA_CALL, action); if (act != null) putExtra(EXTRA_ACT, act) }
 
     private fun openApp(ctx: Context, req: Int, action: String? = null, act: String? = null) =
@@ -94,7 +105,8 @@ object Notifier {
             .setContentText(o.optString("body").take(200))
             .setSubText(o.optString("tag").take(40).ifBlank { null })
             .setLargeIcon(face(o.optString("avatar")))
-            .setContentIntent(if (game) openApp(app, 10) else openApp(app, 11, act = if (ref.isNotEmpty()) "open:$ref" else null))
+            // each chat its own request code: a tap opens that chat, not the last one written to (2.5.2)
+            .setContentIntent(if (game) openApp(app, 10) else openApp(app, 0x10000 + (ref.hashCode() and 0xffff), act = if (ref.isNotEmpty()) "open:$ref" else null))
             .setAutoCancel(true).setSilent(!peek)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(if (game) NotificationCompat.CATEGORY_EVENT else if (kind == "gcall") NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
@@ -108,7 +120,26 @@ object Notifier {
             b.addAction(0, label("decline"), later).addAction(0, label("accept"), openApp(app, 13, act = "game:accept"))
                 .setTimeoutAfter(o.optLong("ttl", 60_000).coerceIn(5_000, 120_000))
         }
-        runCatching { app.getSystemService(NotificationManager::class.java).notify(if (game) GAME_ID else MSG_ID, b.build()) }
+        // 2.5.2: a reply written in the notification itself (only when the page offers it: no app lock)
+        if (kind == "msg" && ref.isNotEmpty() && o.optBoolean("reply")) {
+            val ri = RemoteInput.Builder(EXTRA_REPLY).setLabel(o.optString("replyLabel").take(40).ifBlank { "…" }).build()
+            val pi = PendingIntent.getBroadcast(app, 0x20000 + (ref.hashCode() and 0xffff),
+                Intent(app, ReplyReceiver::class.java).putExtra(EXTRA_CHAT, ref),
+                PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0))
+            b.addAction(NotificationCompat.Action.Builder(0, o.optString("replyLabel").take(30).ifBlank { "↩" }, pi)
+                .addRemoteInput(ri).setAllowGeneratedReplies(false).setShowsUserInterface(false)
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).build())
+        }
+        // one notification for each chat (the tag), so that several chats wait side by side and each reply reaches its own
+        runCatching { val nm = app.getSystemService(NotificationManager::class.java); if (game) nm.notify(GAME_ID, b.build()) else nm.notify(if (ref.isNotEmpty()) "c:$ref" else null, MSG_ID, b.build()) }
+    }
+
+    /** After a reply from the notification: a short word in its place, then gone. */
+    fun replied(ctx: Context, chat: String, text: String) {
+        val b = NotificationCompat.Builder(ctx, CH_MSG).setSmallIcon(R.drawable.ic_notify).setContentText(text.take(120))
+            .setSilent(true).setTimeoutAfter(4_000).setAutoCancel(true)
+            .setContentIntent(openApp(ctx, 0x10000 + (chat.hashCode() and 0xffff), act = "open:$chat"))
+        runCatching { ctx.getSystemService(NotificationManager::class.java).notify("c:$chat", MSG_ID, b.build()) }
     }
 
     fun cancelGame(ctx: Context) { ctx.getSystemService(NotificationManager::class.java).cancel(GAME_ID) }
@@ -168,10 +199,25 @@ object Notifier {
 
     fun cancelCall(ctx: Context) { ctx.getSystemService(NotificationManager::class.java).cancel(CALL_ID) }
 
-    fun clear(ctx: Context) { ctx.getSystemService(NotificationManager::class.java).cancel(MSG_ID) }
+    /** The message notifications: all of them, or one chat's (opened in the app). */
+    fun clear(ctx: Context, chat: String? = null) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        runCatching { for (n in nm.activeNotifications) if (n.id == MSG_ID && (chat == null || n.tag == "c:$chat")) nm.cancel(n.tag, n.id) }
+            .onFailure { nm.cancel(MSG_ID) }
+    }
 
     fun canFullScreen(ctx: Context) = Build.VERSION.SDK_INT < 34 || ctx.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
     fun enabled(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+}
+
+/** A reply written in a message notification (2.5.2): handed to the page, which sends it as from the chat. */
+class ReplyReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val chat = intent.getStringExtra(Notifier.EXTRA_CHAT) ?: return
+        val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.EXTRA_REPLY)?.toString()?.trim() ?: return
+        if (text.isEmpty() || !Regex("(g:)?[0-9a-f]{24,32}").matches(chat)) return
+        Engine.reply(ctx, chat, text.take(4000))
+    }
 }
 
 /** "Decline" from the call notification, without opening the app. */

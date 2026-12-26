@@ -1,7 +1,7 @@
 // Recording a voice message, and the one recorded but not sent yet (when "send directly" is off, it is heard first).
 // Used by the chat and by the chat of a game. An unsent one is kept on this device until it is sent or deleted, so
 // closing the app, a call or the lock does not lose it.
-import { messageMic, msgClean } from './voice.js';
+import { messageMic, msgClean, meter } from './voice.js';
 import * as S from './store.js';
 
 export class Recording {
@@ -13,10 +13,13 @@ export class Recording {
   constructor(stream, tail, max, onMax) {
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
     this.stream = stream; this.tail = tail; this.clean = msgClean(); this.parts = []; this.before = 0; this.from = Date.now();
-    this.rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
+    this.rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : {});
     this.rec.ondataavailable = e => { if (e.data.size) this.parts.push(e.data); };
     this.timer = setInterval(() => { if (this.seconds() >= max) { clearInterval(this.timer); onMax(); } }, 250);
     this.rec.start(250);
+    // the voice's level as it is recorded (2.5.2), for the live wave: kept small (the last few minutes, 20 a second)
+    this.levels = [];
+    try { this.unmeter = meter(stream, v => { if (this.from && !this.ended) { this.levels.push(v); if (this.levels.length > 2400) this.levels.splice(0, 600); } }); } catch (e) { this.unmeter = null; }
   }
   seconds() { return (this.before + (this.from ? Date.now() - this.from : 0)) / 1000; }
   pause() { if (!this.from) return; this.before += Date.now() - this.from; this.from = 0; try { this.rec.pause(); } catch (e) {} }
@@ -24,6 +27,7 @@ export class Recording {
   async _stop(wait) {
     if (this.ended) return; this.ended = true;
     clearInterval(this.timer);
+    if (this.unmeter) { this.unmeter(); this.unmeter = null; }
     if (wait) await new Promise(r => setTimeout(r, wait));
     if (this.rec.state !== 'inactive') await new Promise(r => { this.rec.onstop = r; this.rec.stop(); });
     this.stream.getTracks().forEach(x => x.stop());

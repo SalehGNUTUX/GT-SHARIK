@@ -189,7 +189,7 @@ class MainActivity : ComponentActivity() {
     private fun callFrom(i: Intent?) {
         if (i == null) return
         // only the app's own buttons (they carry this run's token): another app cannot answer a call or a game
-        val mine = i.getStringExtra(Notifier.EXTRA_TOKEN) == Notifier.TOKEN
+        val mine = i.getStringExtra(Notifier.EXTRA_TOKEN) == Notifier.token(this)
         val action = i.getStringExtra(Notifier.EXTRA_CALL); val act = i.getStringExtra(Notifier.EXTRA_ACT)
         i.removeExtra(Notifier.EXTRA_CALL); i.removeExtra(Notifier.EXTRA_ACT); i.removeExtra(Notifier.EXTRA_TOKEN)
         if (!mine) return

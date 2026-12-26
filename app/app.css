@@ -19,7 +19,24 @@
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body, #root { height: 100%; }
-body { background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, "Noto Sans Arabic", "Noto Sans", Tahoma, sans-serif; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+html { font-size: calc(16px * var(--ts, 1)); }
+/* the look of the emoji (2.5.2): only the emoji take these fonts (unicode-range); letters and digits stay as they are */
+@font-face { font-family: 'SharikEmojiTw'; src: url('vendor/emoji/twemoji.ttf') format('truetype'); font-display: swap; unicode-range: U+00A9, U+00AE, U+203C, U+2049, U+20E3, U+2122, U+2139, U+2194-2199, U+21A9-21AA, U+231A-231B, U+2328, U+23CF, U+23E9-23F3, U+23F8-23FA, U+24C2, U+25AA-25AB, U+25B6, U+25C0, U+25FB-25FE, U+2600-27BF, U+2934-2935, U+2B05-2B07, U+2B1B-2B1C, U+2B50, U+2B55, U+3030, U+303D, U+3297, U+3299, U+FE0F, U+200D, U+1F000-1FAFF, U+E0020-E007F; }
+@font-face { font-family: 'SharikEmojiNoto'; src: url('vendor/emoji/noto-color.ttf') format('truetype'); font-display: swap; unicode-range: U+00A9, U+00AE, U+203C, U+2049, U+20E3, U+2122, U+2139, U+2194-2199, U+21A9-21AA, U+231A-231B, U+2328, U+23CF, U+23E9-23F3, U+23F8-23FA, U+24C2, U+25AA-25AB, U+25B6, U+25C0, U+25FB-25FE, U+2600-27BF, U+2934-2935, U+2B05-2B07, U+2B1B-2B1C, U+2B50, U+2B55, U+3030, U+303D, U+3297, U+3299, U+FE0F, U+200D, U+1F000-1FAFF, U+E0020-E007F; }
+@font-face { font-family: 'SharikEmojiThin'; src: url('vendor/emoji/noto-mono.ttf') format('truetype'); font-weight: 300; font-display: swap; unicode-range: U+00A9, U+00AE, U+203C, U+2049, U+20E3, U+2122, U+2139, U+2194-2199, U+21A9-21AA, U+231A-231B, U+2328, U+23CF, U+23E9-23F3, U+23F8-23FA, U+24C2, U+25AA-25AB, U+25B6, U+25C0, U+25FB-25FE, U+2600-27BF, U+2934-2935, U+2B05-2B07, U+2B1B-2B1C, U+2B50, U+2B55, U+3030, U+303D, U+3297, U+3299, U+FE0F, U+200D, U+1F000-1FAFF, U+E0020-E007F; }
+@font-face { font-family: 'SharikEmojiMono'; src: url('vendor/emoji/noto-mono.ttf') format('truetype'); font-weight: 450; font-display: swap; unicode-range: U+00A9, U+00AE, U+203C, U+2049, U+20E3, U+2122, U+2139, U+2194-2199, U+21A9-21AA, U+231A-231B, U+2328, U+23CF, U+23E9-23F3, U+23F8-23FA, U+24C2, U+25AA-25AB, U+25B6, U+25C0, U+25FB-25FE, U+2600-27BF, U+2934-2935, U+2B05-2B07, U+2B1B-2B1C, U+2B50, U+2B55, U+3030, U+303D, U+3297, U+3299, U+FE0F, U+200D, U+1F000-1FAFF, U+E0020-E007F; }
+@font-face { font-family: 'SharikEmojiBold'; src: url('vendor/emoji/noto-mono.ttf') format('truetype'); font-weight: 700; font-display: swap; unicode-range: U+00A9, U+00AE, U+203C, U+2049, U+20E3, U+2122, U+2139, U+2194-2199, U+21A9-21AA, U+231A-231B, U+2328, U+23CF, U+23E9-23F3, U+23F8-23FA, U+24C2, U+25AA-25AB, U+25B6, U+25C0, U+25FB-25FE, U+2600-27BF, U+2934-2935, U+2B05-2B07, U+2B1B-2B1C, U+2B50, U+2B55, U+3030, U+303D, U+3297, U+3299, U+FE0F, U+200D, U+1F000-1FAFF, U+E0020-E007F; }
+html[data-emoji="tw"] body { font-family: 'SharikEmojiTw', system-ui, "Noto Sans Arabic", "Noto Sans", Tahoma, sans-serif; }
+html[data-emoji="noto"] body { font-family: 'SharikEmojiNoto', system-ui, "Noto Sans Arabic", "Noto Sans", Tahoma, sans-serif; }
+html[data-emoji="mono"] body { font-family: 'SharikEmojiMono', system-ui, "Noto Sans Arabic", "Noto Sans", Tahoma, sans-serif; }
+html[data-emoji="thin"] body { font-family: 'SharikEmojiThin', system-ui, "Noto Sans Arabic", "Noto Sans", Tahoma, sans-serif; }
+html[data-emoji="bold"] body { font-family: 'SharikEmojiBold', system-ui, "Noto Sans Arabic", "Noto Sans", Tahoma, sans-serif; }
+.emogrid .emo.fav { position: relative; } .emogrid .emo.fav::after { content: ''; position: absolute; top: 3px; inset-inline-end: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--gold, #fbbf24); }
+.emostyles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .5rem; }
+.emostyles button { display: flex; flex-direction: column; align-items: center; gap: .25rem; padding: .55rem; border-radius: 14px; border: 1px solid var(--line); background: var(--panel2); }
+.emostyles button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.emostyles .emosample { font-size: 1.5rem; line-height: 1.2; letter-spacing: .1em; } .emostyles small { color: var(--muted); }
+body { background: var(--bg); color: var(--text); font: calc(15px * var(--ts, 1))/1.5 system-ui, "Noto Sans Arabic", "Noto Sans", Tahoma, sans-serif; overflow: hidden; -webkit-tap-highlight-color: transparent; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 input, textarea { font: inherit; color: inherit; }
 .ic { width: 1.15em; height: 1.15em; fill: currentColor; flex: none; overflow: visible; }
@@ -224,6 +241,9 @@ input, textarea { font: inherit; color: inherit; }
 .vdraft .voice { min-width: 0; } .vdraft .voice .play { width: 36px; height: 36px; background: var(--accent); color: var(--on-accent); } .vdraft .voice .wave { min-width: 0; overflow: hidden; } .vdraft .vdel { color: var(--danger); flex: none; }
 .gcdraft:not(:empty) { padding: .4rem .5rem; border-top: 1px solid var(--line); } .gcsay[hidden] { display: none; }
 .recbar .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--danger); animation: pulse 1s infinite; }
+.recbar #rectime { flex: none; font-variant-numeric: tabular-nums; min-width: 2.6em; }
+.recwave { flex: 1; min-width: 40px; height: 34px; color: var(--danger); display: block; }
+.recbar .recclean { margin-inline-start: 0; flex: none; }
 @keyframes pulse { 50% { opacity: .3; } }
 .notice { padding: .6rem 1rem; text-align: center; font-size: .85rem; color: var(--muted); background: var(--panel); border-top: 1px solid var(--line); }
 

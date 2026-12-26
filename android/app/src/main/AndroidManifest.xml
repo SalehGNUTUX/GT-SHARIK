@@ -114,6 +114,7 @@
                 android:value="Local-network family messenger: keeps the encrypted LAN connections open so messages and calls from family devices arrive." />
         </service>
         <receiver android:name=".CallActionReceiver" android:exported="false" />
+        <receiver android:name=".ReplyReceiver" android:exported="false" />
         <receiver android:name=".WakeReceiver" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="false">
             <intent-filter>

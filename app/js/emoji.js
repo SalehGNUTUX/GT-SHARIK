@@ -1,7 +1,31 @@
 // Emojis: the panel under the message box, and messages made only of emojis (1–3), shown large and animated.
-// The pictures are the device's own emoji font: nothing is bundled or fetched. The animations are CSS only.
+// The pictures are the device's own emoji font, or (2.5.2) one of the sets the app carries (app/vendor/emoji): nothing
+// is fetched. Only the look on this device changes: a message carries the emoji itself, seen in the other side's set.
+// The animations are CSS only.
+
+/** The emoji sets (2.5.2), as Font Awesome has several: the device's own, two in colour, and lines in three weights. */
+export const EMOJI_SETS = ['system', 'tw', 'noto', 'thin', 'mono', 'bold'];
+export const SET_FONT = { system: '', tw: 'SharikEmojiTw', noto: 'SharikEmojiNoto', thin: 'SharikEmojiThin', mono: 'SharikEmojiMono', bold: 'SharikEmojiBold' };
+export const currentSet = () => EMOJI_SETS.includes(localStorage.getItem('sharik.emoji')) ? localStorage.getItem('sharik.emoji') : 'system';
+/** An element drawn in a set's font (the favourites keep the set each was chosen in). */
+export function inSet(el, set) { const f = SET_FONT[set]; if (f) el.style.setProperty('font-family', `'${f}', system-ui, sans-serif`); return el; }
+
+// favourites (2.5.2): from any set, kept with it; the first tab of the panel once there is one
+const FAV = 'sharik.emoji.fav', FAV_MAX = 64;
+export function favourites() {
+  try { return JSON.parse(localStorage.getItem(FAV) || '[]').filter(x => x && typeof x.e === 'string' && x.e.length <= 32 && EMOJI_SETS.includes(x.s)).slice(0, FAV_MAX); } catch (e) { return []; }
+}
+const isFav = e => favourites().some(x => x.e === e);
+/** Adds the emoji in the set used now, or takes it away. → true when it is a favourite now */
+export function toggleFavourite(e, set = currentSet()) {
+  const all = favourites(), had = all.some(x => x.e === e);
+  const next = had ? all.filter(x => x.e !== e) : [{ e, s: set }, ...all].slice(0, FAV_MAX);
+  localStorage.setItem(FAV, JSON.stringify(next));
+  return !had;
+}
 
 const CATS = [
+  ['fav', '⭐', []],
   ['recent', '🕘', []],
   ['faces', '😀', '😀 😃 😄 😁 😆 😅 😂 🤣 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😙 😋 😛 😜 🤪 😝 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 😌 😔 😪 😴 😷 🤒 🤕 🥵 🥶 🥴 😵 🤯 🤠 🥳 😎 🤓 🧐 😕 😟 🙁 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 💀 🤡 👻 👽 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾'],
   ['hands', '👍', '👋 🤚 🖐️ ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💪 🫶 👀 👂 👃 🧠 👶 🧒 👦 👧 🧑 👨 👩 🧓 👴 👵 👪 👨‍👩‍👧 👨‍👩‍👦 👨‍👩‍👧‍👦 🧕 🤵 👰 🤰 🤱 👼 🎅 🧑‍🎓 🧑‍🏫 🧑‍⚕️ 🧑‍🍳 🧑‍💻 🧑‍🔧'],
@@ -21,16 +45,30 @@ function remember(e) { localStorage.setItem(RECENT, JSON.stringify([e, ...recent
 export function emojiPanel(h, onPick, labels) {
   const grid = h('div', { class: 'emogrid', role: 'listbox' });
   const tabs = h('div', { class: 'emotabs', role: 'tablist' });
+  let cur = '';
+  // a long press (or the right button) on an emoji: a favourite, or not any more (2.5.2); a tap picks it as before
+  const emoBtn = (e, set) => {
+    const b = h('button', { class: 'emo' + (isFav(e) ? ' fav' : ''), type: 'button', text: e, title: e, 'data-e': e });
+    if (set) inSet(b, set);
+    let timer = null, held = false, x0 = 0, y0 = 0;
+    const hold = () => { held = true; timer = null; const on = toggleFavourite(e, set || currentSet()); if (labels.note) labels.note(on ? labels.favAdded : labels.favRemoved); if (cur === 'fav') show('fav'); else b.classList.toggle('fav', on); };
+    b.addEventListener('pointerdown', ev => { held = false; x0 = ev.clientX; y0 = ev.clientY; clearTimeout(timer); timer = setTimeout(hold, 500); });
+    b.addEventListener('pointermove', ev => { if (timer && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) { clearTimeout(timer); timer = null; } });
+    for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, () => { clearTimeout(timer); timer = null; });
+    b.addEventListener('contextmenu', ev => { ev.preventDefault(); if (!held) hold(); });
+    b.addEventListener('click', () => { if (held) { held = false; return; } remember(e); onPick(e); });
+    return b;
+  };
   const show = k => {
-    const list = k === 'recent' ? recent() : BY[k];
-    grid.replaceChildren(...(list.length ? list.map(e => h('button', { class: 'emo', type: 'button', text: e, title: e,
-      onclick: () => { remember(e); onPick(e); } })) : [h('p', { class: 'emohint', text: labels.hint })]));
+    cur = k;
+    const list = k === 'fav' ? favourites() : (k === 'recent' ? recent() : BY[k]).map(e => ({ e }));
+    grid.replaceChildren(...(list.length ? list.map(x => emoBtn(x.e, x.s)) : [h('p', { class: 'emohint', text: k === 'fav' ? labels.favHint : labels.hint })]));
     for (const b of tabs.children) b.classList.toggle('on', b.dataset.cat === k);
     grid.scrollTop = 0;
   };
   for (const [k, ic] of CATS) tabs.append(h('button', { type: 'button', class: 'emotab', 'data-cat': k, title: labels[k] || k, 'aria-label': labels[k] || k, text: ic, onclick: () => show(k) }));
   const panel = h('div', { class: 'emopanel', id: 'emopanel' }, tabs, grid);
-  show(recent().length ? 'recent' : 'faces');
+  show(favourites().length ? 'fav' : recent().length ? 'recent' : 'faces');
   return panel;
 }
 
