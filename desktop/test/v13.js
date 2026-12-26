@@ -182,7 +182,7 @@ const shot = (d, n) => d.page.screenshot({ path: path.join(OUT, `v13-${d.name}-$
     // inside the box: it goes into the text
     await A.page.click('#emoin');
     await A.page.waitForSelector('#emopanel');
-    check('emojis: the panel opens with its categories', await A.page.locator('#emopanel .emotab').count() === 7 && await A.page.locator('#emopanel .emo').count() > 0);
+    check('emojis: the panel opens with its categories (and favourites, 2.5.2)', await A.page.locator('#emopanel .emotab').count() === 8 && await A.page.locator('#emopanel .emo').count() > 0);
     await A.page.click('#emopanel .emotab[data-cat="hearts"]'); await A.page.click('#emopanel .emo >> nth=0');
     check('emojis: a tap puts it in the box', (await A.page.inputValue('#composer textarea')) === '❤️');
     await A.page.press('#composer textarea', 'Enter');
