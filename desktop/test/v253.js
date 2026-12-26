@@ -18,6 +18,7 @@ async function launch(name, home) {
   const page = await app.firstWindow(); await page.waitForLoadState('domcontentloaded');
   await page.setViewportSize({ width: 1280, height: 860 }).catch(() => {});
   page.on('pageerror', e => { console.log('pageerror', name, e.message); fails++; });
+  page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log(`[${name} ${m.type()}]`, m.text().slice(0, 400)); });
   return { app, page, home };
 }
 async function onboard(d, nm) {
@@ -133,7 +134,9 @@ const RAW = async (page, words) => page.evaluate(async words => {
     await P.fill('#vgatepw', 'خطأ-خطأ-خطأ'); await P.press('#vgatepw', 'Enter');
     check('a wrong lock: still closed, said so', await waitFor(async () => (await P.textContent('#vgatemsg')).length > 3, 8000) && !!(await P.$('#vgate')) && !(await P.$('#list')));
     await P.fill('#vgatepw', PW); await P.press('#vgatepw', 'Enter');
-    check('the right one: the app starts', await P.waitForSelector('#list', { timeout: 20000 }).then(() => true, () => false) && !(await P.$('#vgate')));
+    const started = await P.waitForSelector('#list', { timeout: 20000 }).then(() => true, () => false) && !(await P.$('#vgate'));
+    if (!started) { await P.screenshot({ path: path.join(OUT, 'vault-stuck.png') }); console.log('stuck:', await P.evaluate(() => (document.querySelector('#vgatemsg') || {}).textContent + ' | ' + document.body.innerText.slice(0, 300))); }
+    check('the right one: the app starts', started);
     check('not asked a second time', !(await P.$('#lock')) && !(await P.evaluate(() => __sharik.lock.locked)));
     check('the chats are all there', await has(P, 'نص-سري-قبل-التشفير') && await has(P, 'وصلت-بعد-التشفير'));
     check('what was sent while it was closed arrives now', await waitFor(() => has(P, 'أثناء-القفل'), 40000));
