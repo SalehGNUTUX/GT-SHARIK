@@ -163,7 +163,7 @@ const RAW = async (page, words) => page.evaluate(async words => {
     check('the next start finishes it: all open, the key forgotten', await waitFor(() => P.evaluate(() => !__sharik.vault.meta && !__sharik.vault.running), 30000));
     raw = await RAW(P, WORDS);
     check('nothing sealed is left, nothing lost', raw.sealed === 0 && WORDS.every(w => raw.found.includes(w)), JSON.stringify(raw));
-    await P.reload(); await P.waitForSelector('#lock, #list', { timeout: 15000 });
+    await P.reload(); await P.waitForSelector('#lock, #list', { timeout: 15000, state: 'attached' }); await sleep(800);
     check('then the start no longer asks for the data (only the lock, as before)', !(await P.$('#vgate')));
     if (await P.$('#lock')) { await P.fill('#lockpw', PW2); await P.press('#lockpw', 'Enter'); await P.waitForSelector('#list'); }
 
