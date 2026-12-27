@@ -1584,7 +1584,7 @@ export class Core {
     for (const [mid, o] of Object.entries(this.edOut)) if (o.todo.includes(peerId)) await this._sendEdit(mid, peerId);
     // receipts that could not be sent while the other device was away (or I looked offline, 2.5.4)
     await this._flushReads(peerId);
-    this._sendStatus(this._conn(peerId));
+    { const c = this._conn(peerId); if (c) this._sendStatus(c); }      // my status (or none), to one just connected (2.5.4)
   }
 
   async _deliver(m, peerId) {

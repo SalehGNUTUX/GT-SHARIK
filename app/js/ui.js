@@ -136,7 +136,7 @@ async function boot() {
   games = new Games(core);
   ear = initEar({ native, inCall: () => !!(calls.call || gcalls.call) });
   gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall, holdMic: btn => holdMic(btn, () => true), recorded, dropRecording, draftBox, quiet: () => quiet(), mayPlayNext: () => mayPlayNext() });
-  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, vault, lockNow, ui, refreshCams, ask, typingText: c => typingText(c), popMenu: (...a) => popMenu(...a), camSheet: chat => cameraSheet(chat), earTest: n => { ear = initEar({ native: n, inCall: () => !!(calls.call || gcalls.call) }); return ear; } };
+  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, vault, lockNow, ui, refreshCams, ask, sealedBlob: m => sealedBlob(m), openChat: id => openChat(id), galleryDialog: () => galleryDialog(), typingText: c => typingText(c), popMenu: (...a) => popMenu(...a), camSheet: chat => cameraSheet(chat), earTest: n => { ear = initEar({ native: n, inCall: () => !!(calls.call || gcalls.call) }); return ear; } };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
   wire();
