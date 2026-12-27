@@ -283,15 +283,48 @@ export class Core {
   goOnline() { this.native.discovery.start(this.me.info()); }
 
   /** pvFrom: the profile as another own device changed it (kept as is, not sent back). */
-  async saveProfile(name, avatar, pvFrom) {
+  async saveProfile(name, avatar, pvFrom, more) {
     name = String(name).trim().slice(0, 40);
     const pv = pvFrom || ((this.profile && this.profile.pv) || 0) + 1;
-    this.profile = { name, avatar: isAvatar(avatar) ? avatar : 'av:0', pv };
+    const was = this.profile || {}, wasAway = !!was.away;
+    // 2.5.4: the status said to my contacts and "invisible" go with the profile (to my linked devices too)
+    const st = more ? cleanStatus(more.st) : cleanStatus(was.st), away = more ? more.away === true : wasAway;
+    this.profile = { name, avatar: isAvatar(avatar) ? avatar : 'av:0', pv, ...(st ? { st } : {}), ...(away ? { away } : {}) };
     await S.kv.set('profile', this.profile);
     this.native.discovery.update(this.me.info());
     this.goOnline();
     for (const c of this.conns.values()) c.channel.send({ t: 'prof', name, avatar: this.profile.avatar, pv });
+    this._sendStatus();
+    if (wasAway && !away) this._backFromAway().catch(() => {});
     if (!pvFrom) this.link.pushProfile();
+    if (pvFrom) this.emit('profile');      // changed on another device of mine: the screen shows it (2.5.4)
+  }
+
+  /** 2.5.4: a status for my contacts (null: none) and/or "invisible" (true/false); undefined leaves it as it is. */
+  async setStatus(st, away) {
+    const p = this.profile;
+    await this.saveProfile(p.name, p.avatar, 0, { st: st === undefined ? p.st : st, away: away === undefined ? !!p.away : !!away });
+  }
+  get away() { return !!(this.profile && this.profile.away); }
+  /** What a contact said of itself (2.5.4): { st, off }; off = it chose to look offline. */
+  statusOf(id) { const c = this.contacts.get(id); return c && this.isOnline(id) ? { st: c.st || null, off: !!c.off } : { st: null, off: false }; }
+  /** Online as it is shown: a contact that chose to look offline is shown so, though its messages still come and go. */
+  seenOnline(id) { return this.isOnline(id) && !this.statusOf(id).off; }
+  _statusMsg() { const p = this.profile || {}; return { t: 'st', ...(p.st ? { s: p.st } : {}), ...(p.away ? { off: true } : {}) }; }
+  _sendStatus(conn) {
+    const msg = this._statusMsg();
+    if (conn) { if (this.contacts.has(conn.peerId)) this._send(conn, msg); return; }
+    for (const c of this.conns.values()) if (this.contacts.has(c.peerId)) this._send(c, msg);
+  }
+  /** Back from "invisible": the receipts of what was read meanwhile go now. */
+  async _backFromAway() {
+    for (const id of this.contacts.keys()) if (this.isOnline(id)) await this._flushReads(id);
+  }
+  async _flushReads(peerId) {
+    if (this.away) return;
+    const unsentReads = (await S.messages.byState('read-unsent')).filter(m => m.from === peerId);
+    const ids = unsentReads.map(m => m.id);
+    if (ids.length && this.sendTo(peerId, { t: 'read', ids })) for (const m of unsentReads) { m.state = 'read'; await this._touch(m.id, x => { x.state = 'read'; }); }
   }
 
   // ------------------------------------------------------------------ discovery & reconnecting
@@ -1372,6 +1405,9 @@ export class Core {
     this.emit('contacts');
   }
 
+  /** 2.5.4: the chat of notes to myself has my own account's id: one chat, the same on every linked device. */
+  isNotes(chat) { return !!chat && chat === this.myId; }
+
   recipients(chat) {
     if (GID_RE.test(chat)) { const g = this.groups.get(chat); return g && !g.closed && !g.removed ? g.members.filter(id => id !== this.myId) : []; }
     return this.contacts.has(chat) ? [chat] : [];
@@ -1455,6 +1491,14 @@ export class Core {
 
   async _newOutgoing(chat, body, blob) {
     const to = this.recipients(chat);
+    if (this.isNotes(chat)) {
+      // 2.5.4: notes to myself: sent to nobody, kept here and copied to my linked devices like any other chat
+      const m = { id: C.randomId(), chat, from: this.myId, ts: Date.now(), ...body, to: [], todo: [], acks: {}, state: 'sent' };
+      if (blob && m.file.inApp) await S.blobs.put(m.id, blob);
+      await this._put(m);
+      this.emit('message', m);
+      return m;
+    }
     if (!to.length) return null;
     if (!GID_RE.test(chat) && !this.isDirect(chat)) { this.emit('refused', chat, { why: 'pairFirst' }); return null; }
     if (GID_RE.test(chat)) {
@@ -1519,10 +1563,9 @@ export class Core {
     for (const [mid, o] of Object.entries(this.rxOut)) if (o.todo.includes(peerId)) await this._sendReact(mid, peerId);
     await this._carryFlush(peerId).catch(() => {});
     for (const [mid, o] of Object.entries(this.edOut)) if (o.todo.includes(peerId)) await this._sendEdit(mid, peerId);
-    // receipts that could not be sent while the other device was away
-    const unsentReads = await S.messages.byState('read-unsent');
-    const ids = unsentReads.filter(m => m.from === peerId).map(m => m.id);
-    if (ids.length && this.sendTo(peerId, { t: 'read', ids })) for (const m of unsentReads.filter(m => m.from === peerId)) { m.state = 'read'; await this._touch(m.id, x => { x.state = 'read'; }); }
+    // receipts that could not be sent while the other device was away (or I looked offline, 2.5.4)
+    await this._flushReads(peerId);
+    this._sendStatus(this._conn(peerId));
   }
 
   async _deliver(m, peerId) {
@@ -1744,8 +1787,9 @@ export class Core {
     const bySender = new Map();
     for (const m of list) { (bySender.get(m.from) || bySender.set(m.from, []).get(m.from)).push(m); }
     for (const [from, ms] of bySender) {
-      const sent = this.sendTo(from, { t: 'read', ids: ms.map(m => m.id) });
-      if (!sent && GID_RE.test(chat)) this._carrySend(chat, from, { t: 'read', ids: ms.map(m => m.id) }).catch(() => {});
+      // 2.5.4: looking offline: read here, the receipt waits until I am back
+      const sent = !this.away && this.sendTo(from, { t: 'read', ids: ms.map(m => m.id) });
+      if (!sent && !this.away && GID_RE.test(chat)) this._carrySend(chat, from, { t: 'read', ids: ms.map(m => m.id) }).catch(() => {});
       for (const m of ms) { m.state = sent ? 'read' : 'read-unsent'; await this._touch(m.id, x => { x.state = m.state; }); }
     }
     this.emit('unread');
@@ -1757,6 +1801,7 @@ export class Core {
     if (this._lastTyping && this._lastTyping.chat === chat && this._lastTyping.k === k && now - this._lastTyping.at < 3000) return;
     this._lastTyping = { chat, at: now, k };
     const g = GID_RE.test(chat) ? chat : undefined;
+    if (this.away) return;                 // looking offline: no "typing" either (2.5.4)
     for (const id of this.recipients(chat)) this.sendTo(id, { t: 'typing', g, ...(k === 'rec' ? { k } : {}) });
   }
 
@@ -1912,7 +1957,14 @@ export class Core {
         if (c) { c.needsRepair = true; await this._keep(c); this.emit('contacts'); }
         conn.channel.close();
         return;
+      case 'st':      // 2.5.4: its status, and whether it looks offline; kept for while it is connected
+        if (!c) return;
+        { const st = cleanStatus(m.s), off = m.off === true;
+          if (JSON.stringify(c.st || null) !== JSON.stringify(st) || !!c.off !== off) { c.st = st || undefined; c.off = off || undefined; if (!st) delete c.st; if (!off) delete c.off; await this._keep(c); this.emit('contacts'); this.emit('presence', from); } }
+        return;
       default:
+        // 2.5.4: looking offline takes no calls: a call or a group call's ring is not heard (the other side sees no answer)
+        if (this.away && (m.t === 'call' || m.t === 'gcall-inv')) return;
         if (!this._pinFrom(conn, m)) return;
         if (m.t.startsWith('call')) { if (this.isDirect(from)) this.emit('signal', from, m); }
         else if (m.t.startsWith('gcall-') && this.contacts.has(from)) this.emit('gsignal', from, m);
@@ -2100,7 +2152,7 @@ export class Core {
     const list = (await S.messages.byState('pending')).filter(m => m.from === this.myId && GID_RE.test(m.chat) && Date.now() - m.ts < CARRY_KEEP && (m.todo || []).some(id => id !== peerId && !this.isOnline(id)));
     for (const m of list.sort((a, b) => a.ts - b.ts).slice(-50)) if (this._memberOf(m.chat, peerId)) await this._carryPending(m.id, peerId);
     // receipts not yet said to members away
-    const reads = (await S.messages.byState('read-unsent')).filter(m => GID_RE.test(m.chat) && m.from !== peerId && !this.isOnline(m.from) && this._memberOf(m.chat, peerId));
+    const reads = this.away ? [] : (await S.messages.byState('read-unsent')).filter(m => GID_RE.test(m.chat) && m.from !== peerId && !this.isOnline(m.from) && this._memberOf(m.chat, peerId));
     const by = new Map(); for (const m of reads) { const k = m.chat + ' ' + m.from; (by.get(k) || by.set(k, []).get(k)).push(m.id); }
     for (const [k, ids] of by) { const [g, from] = k.split(' '); await this._carrySend(g, from, { t: 'read', ids: ids.slice(-500) }, peerId); }
     // my private requests not answered yet, to members this one may reach
@@ -2281,7 +2333,10 @@ export class Core {
     // the pinned ones first, in the order they were put in; a new message lifts its chat only up to them
     const at = new Map(this.topped.map((id, i) => [id, i]));
     for (const o of out) o.pin = at.has(o.id);
-    return out.sort((a, b) => (b.pin - a.pin) || (a.pin ? at.get(a.id) - at.get(b.id) : b.ts - a.ts));
+    out.sort((a, b) => (b.pin - a.pin) || (a.pin ? at.get(a.id) - at.get(b.id) : b.ts - a.ts));
+    // 2.5.4: notes to myself, always on top of the pinned ones (once there is an account)
+    if (this.myId && this.notesShown !== false) { const last = await S.messages.last(this.myId); out.unshift({ id: this.myId, type: 'notes', name: '', last, unread: 0, ts: last ? last.ts : 0, pin: true, notes: true }); }
+    return out;
   }
 
   /** Keeps a chat on top (below those already there), or lets it go back among the others. */
@@ -2309,6 +2364,15 @@ export class Core {
   }
 }
 
+/** 2.5.4: a status said to the contacts: one of the known ones, or a short text of one's own (with an emoji). */
+export const STATUS_KEYS = ['meeting', 'work', 'study', 'busy', 'sleep', 'travel', 'drive', 'gym', 'shop', 'eat', 'pray', 'sick'];
+export function cleanStatus(s) {
+  if (!s || typeof s !== 'object') return null;
+  if (STATUS_KEYS.includes(s.k)) return { k: s.k };
+  if (s.k !== 'x') return null;
+  const x = cleanName(s.x).slice(0, 40), e = typeof s.e === 'string' ? s.e.replace(/[\u0000-\u001f\u007f\s<>]/g, '').slice(0, 16) : '';
+  return x || e ? { k: 'x', ...(x ? { x } : {}), ...(e ? { e } : {}) } : null;
+}
 function cleanName(n) { return String(n || '').replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, '').trim().slice(0, 40); }
 function cleanFileName(n) {
   n = String(n || 'file').split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, '').replace(/^\.+/, '').trim();

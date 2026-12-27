@@ -533,7 +533,7 @@ object Engine {
                     }
                 }
                 "bgSet" -> { if (a.optString(0) == "awake") setAwake(a.optBoolean(1)); answer(id, null) }
-                "bgStatus" -> answer(id, JSONObject().put("awake", awakeWanted()).put("battery", Background.battery(app)).put("fullScreen", Notifier.canFullScreen(app)).put("notifications", Notifier.enabled(app))
+                "bgStatus" -> answer(id, JSONObject().put("awake", awakeWanted()).put("battery", Background.battery(app)).put("fullScreen", Notifier.canFullScreen(app)).put("notifications", Notifier.enabled(app)).put("chans", !Notifier.enabled(app) || Notifier.quietChannel(app) == null)
                     .put("overlay", Settings.canDrawOverlays(app)).put("diag", diag() ?: JSONObject.NULL).put("freeze", freezes() ?: JSONObject.NULL).put("maker", Build.MANUFACTURER.lowercase()).put("stay", Stay.status(app))
                     .put("mic", has(android.Manifest.permission.RECORD_AUDIO)).put("cam", has(android.Manifest.permission.CAMERA)).put("photos", Gallery.access(app) != "none")
                     .put("nearby", Build.VERSION.SDK_INT < 31 || has(android.Manifest.permission.BLUETOOTH_CONNECT)))

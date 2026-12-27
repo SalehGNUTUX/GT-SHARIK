@@ -699,7 +699,7 @@ export class Link {
   pushProfile() { if (this.acct) for (const conn of this.mine.values()) this._send(conn, { t: 'self-prof', profile: this.core.profile }); }
   async _profileIn(p) {
     if (!p || typeof p.name !== 'string' || !(Number(p.pv) > ((this.core.profile && this.core.profile.pv) || 0))) return;
-    await this.core.saveProfile(p.name, p.avatar, Number(p.pv));
+    await this.core.saveProfile(p.name, p.avatar, Number(p.pv), { st: p.st, away: p.away === true });     // 2.5.4: with the status
   }
 
   // ------------------------------------------------------------------ the list: news, removing a device, taking over

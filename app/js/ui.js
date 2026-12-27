@@ -1,5 +1,5 @@
 // The messenger interface. Only DOM calls and textContent: nothing a peer sends is ever parsed as HTML.
-import { Core } from './core.js';
+import { Core, STATUS_KEYS, cleanStatus } from './core.js';
 import { Calls } from './calls.js';
 import { GroupCalls } from './gcalls.js';
 import { Games } from './games.js';
@@ -160,6 +160,7 @@ async function boot() {
 function wire() {
   core.on('contacts', () => { renderList(); if (ui.chat) renderHead(); });
   core.on('nearby', () => { renderList(); if (ui.dialog === 'add') renderAddList(); });
+  core.on('profile', () => { refreshBar(); renderMe(); });
   core.on('presence', id => { renderList(); paintNet(); if (ui.chat === id) { renderHead(); renderComposer(); } });
   core.on('message', (m, notify) => onMessage(m, notify));
   core.on('reacted', (m, from, e) => onReacted(m, from, e));
@@ -415,6 +416,7 @@ function topBar() {
   return h('header', { class: 'bar' },
     h('img', { class: 'logo', src: 'mark.png', alt: '' }),
     h('div', { class: 'title' }, t('brand'), h('small', { text: 'GT-SHARIK' })),
+    core && core.profile ? myStatusChip() : null,
     h('div', { class: 'grow' }),
     lock.opens ? h('button', { class: 'chip', id: 'locknow', title: t('lockNow'), 'aria-label': t('lockNow'), onclick: () => lockNow() }, icon('lock')) : null,
     // 2.4.9: the file gallery at hand (2.5.0: behind the settings' lock when there is one)
@@ -422,6 +424,38 @@ function topBar() {
     h('button', { class: 'chip', title: t('tipLang'), onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); } }, icon('translate'), h('span', { class: 'txt', text: t('lang') })),
     h('button', { class: 'chip', title: t('tipTheme'), onclick: () => { setTheme(dark ? 'light' : 'dark'); render(); } }, icon(dark ? 'sun' : 'moon'), h('span', { class: 'txt', text: dark ? t('themeLight') : t('themeDark') })),
     h('button', { class: 'chip', title: t('tipSettings'), onclick: () => settingsDialog() }, icon('gear')));
+}
+// ------------------------------------------------------------------ my status and "invisible" (2.5.4)
+const STATUS_EMOJI = { meeting: '👥', work: '💼', study: '📚', busy: '⛔', sleep: '😴', travel: '✈️', drive: '🚗', gym: '🏋️', shop: '🛒', eat: '🍽️', pray: '🕌', sick: '🤒' };
+/** A status as words, with its emoji: the known ones in the reader's language, one's own as it was written. */
+function statusText(st) {
+  if (!st) return '';
+  if (st.k === 'x') return [st.e, st.x].filter(Boolean).join(' ');
+  return STATUS_EMOJI[st.k] + ' ' + t('st_' + st.k);
+}
+/** Beside the logo: how I am shown now (online, invisible, or my status); a tap changes it. */
+function myStatusChip() {
+  const p = core.profile, away = !!p.away;
+  const txt = p.st ? statusText(p.st) : t(away ? 'presAway' : 'presOn');
+  return h('button', { class: 'stchip' + (away ? ' away' : '') + (p.st ? ' has' : ''), id: 'stchip', type: 'button', title: t('stTitle'), 'aria-label': t('stTitle') + ': ' + txt, onclick: () => statusDialog() },
+    h('i', { class: 'stdot' }), h('span', { class: 'sttxt', dir: 'auto', text: txt }));
+}
+function statusDialog() {
+  const p = core.profile;
+  const save = async (st, away) => { await core.setStatus(st, away); refreshBar(); renderMe(); closeDialog(); toast(t('stSaved')); };
+  const pres = h('div', { class: 'seg', id: 'stpres' },
+    h('button', { class: 'btn' + (!p.away ? ' primary' : ''), id: 'preson', type: 'button', onclick: () => save(undefined, false) }, h('i', { class: 'stdot' }), t('presOn')),
+    h('button', { class: 'btn' + (p.away ? ' primary' : ''), id: 'presaway', type: 'button', onclick: () => save(undefined, true) }, h('i', { class: 'stdot off' }), t('presAway')));
+  const grid = h('div', { class: 'stgrid', id: 'stgrid' }, STATUS_KEYS.map(k => h('button', { class: 'stpick' + (p.st && p.st.k === k ? ' on' : ''), type: 'button', 'data-st': k,
+    onclick: () => save({ k }) }, h('span', { class: 'ste', text: STATUS_EMOJI[k] }), h('span', { text: t('st_' + k) }))));
+  const own = h('input', { id: 'stown', maxlength: 40, dir: 'auto', placeholder: t('stOwn'), value: p.st && p.st.k === 'x' ? p.st.x || '' : '' });
+  const emo = h('input', { id: 'stownemo', maxlength: 8, class: 'stemo', placeholder: '🙂', value: p.st && p.st.k === 'x' ? p.st.e || '' : '' });
+  dialog('status', t('stTitle'), [
+    h('b', { text: t('presTitle') }), pres, h('p', { class: 'hint', text: t('presHint') }),
+    h('b', { text: t('stSay') }), grid,
+    h('form', { class: 'strow', onsubmit: e => { e.preventDefault(); const st = cleanStatus({ k: 'x', x: own.value, e: emo.value }); if (st) save(st); } }, emo, own, h('button', { class: 'btn primary', type: 'submit', id: 'stownsave' }, icon('check'))),
+    p.st ? h('button', { class: 'btn wide', id: 'stclear', type: 'button', onclick: () => save(null) }, icon('close'), t('stClear')) : null,
+    h('p', { class: 'hint', text: t('stHint') })]);
 }
 function setTheme(th) { document.documentElement.dataset.theme = th; localStorage.setItem('sharik.theme', th); }
 // 2.5.2: the size of the text, for the whole interface and the writing fields (as boot.js applies it on start)
@@ -458,7 +492,7 @@ function avatar(id, cls = '') {
   const wrap = h('div', { class: 'av ' + cls + (isGroup ? ' group' : '') });
   if (isGroup) { const g = core.groups.get(id); wrap.append(...groupFace(g && g.pic, !!g && core.isChannel(g))); }
   else if (id === core.myId) wrap.append(h('img', { src: avatarUrl(core.profile.avatar, id), alt: '' }));
-  else { const c = core.contacts.get(id); wrap.append(h('img', { src: avatarUrl(c && c.avatar, id), alt: '' })); if (core.isOnline(id)) wrap.append(h('i', { class: 'dot' })); }
+  else { const c = core.contacts.get(id); wrap.append(h('img', { src: avatarUrl(c && c.avatar, id), alt: '' })); if (core.seenOnline(id)) wrap.append(h('i', { class: 'dot' })); }
   return wrap;
 }
 
@@ -493,7 +527,7 @@ function renderMe() {
   put(clear($('#me')),
     h('button', { title: t('tipSettings'), onclick: () => settingsDialog() }, avatar(core.myId, 'sm')),
     h('button', { class: 'who', id: 'netstate', onclick: netDialog }, h('b', { dir: 'auto', text: core.profile.name }), h('span', {})),
-    A.list().length > 1 ? h('button', { class: 'iconbtn', id: 'acctbtn', title: t('acctSwitch'), 'aria-label': t('acctSwitch'), onclick: e => accountsMenu(e) }, icon('chevronDown')) : null,
+    h('button', { class: 'iconbtn', id: 'acctbtn', title: t('acctMenu'), 'aria-label': t('acctMenu'), onclick: e => accountsMenu(e) }, icon('chevronDown')),     // 2.5.4: always, with the status
     h('button', { class: 'iconbtn', id: 'playalone', title: t('tipPlay'), 'aria-label': t('tipPlay'), onclick: () => gui.pickLocal(dialog, closeDialog) }, icon('gamepad')),
     h('button', { class: 'iconbtn', id: 'newgroupbtn', title: t('tipGroup'), onclick: e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect();
       popMenu(r.left, r.bottom, [['group', t('newGroup'), () => groupDialog('group')], ['volume', t('newChannel'), () => groupDialog('channel')]]); } }, icon('group')),
@@ -593,7 +627,10 @@ const acctPic = a => h('div', { class: 'av sm' }, h('img', { src: avatarUrl(a.av
 function accountsMenu(e) {
   e.stopPropagation();
   const others = A.list().filter(a => a.slot !== A.current());
-  const items = others.map(a => ['user', a.name || '?', () => switchAccount(a.slot)]);
+  const p = core.profile;
+  const items = [['smile', t('stTitle'), () => statusDialog()],
+    ['eyeOff', p.away ? t('presBack') : t('presGoAway'), async () => { await core.setStatus(undefined, !p.away); refreshBar(); toast(t(p.away ? 'presOnNow' : 'presAwayOn')); }],
+    ...others.map(a => ['user', a.name || '?', () => switchAccount(a.slot)])];
   if (A.list().length < A.MAX_ACCOUNTS) items.push(['plus', t('acctAdd'), addAccount]);
   items.push(['gear', t('acctManage'), () => settingsDialog('accounts')]);
   const r = e.currentTarget.getBoundingClientRect();
@@ -614,6 +651,11 @@ function unlocked(fn, call) {
 }
 /** fn once the person has shown again who they are: the settings are not for whoever finds the app open. */
 function confirmMe(fn) { if (!lock.on) { fn(); return; } ui.gate = fn; drawLock(); }
+/** The same as a promise: true once the lock (or the fingerprint) was given, false when it was turned away (2.5.4). */
+function askMe() { if (!lock.on) return Promise.resolve(true); return new Promise(res => { ui.gateNo = () => res(false); ui.gate = () => res(true); drawLock(); }); }
+// 2.5.4: notes to myself can ask for the lock each time they are opened; leaving the app closes them again
+const notesLocked = () => lock.on && localStorage.getItem('sharik.notesLock') === '1';
+document.addEventListener('visibilitychange', () => { if (document.hidden && notesLocked()) { ui.notesOk = false; if (ui.chat && core.isNotes(ui.chat)) closeChat(); } });
 function resetEnd() { ui.reset = 0; drawLock(true); }
 function lockCancel() { if (ui.reset) { resetEnd(); return; } const no = ui.gateNo; ui.lockAsk = null; ui.gate = null; ui.gateNo = null; drawLock(); if (no) no(); }
 /** Deleting (and what cannot be undone, 2.4.0): asks the lock first when the person chose so. True once shown. */
@@ -1020,6 +1062,9 @@ function lockSection() {
           h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', id, checked: on, onchange: async e => { await lock.option(k, e.target.checked); if (k === 'open') { refreshBar(); draw(); } } }),
             h('span', {}, h('b', { text: t('lockG_' + k) }), h('small', { text: t('lockG_' + k + 'Hint') }))))),
       h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', id: 'lockcalls', checked: lock.rec.calls, onchange: e => lock.option('calls', e.target.checked) }), h('span', {}, h('b', { text: t('lockCalls') }), h('small', { text: t('lockCallsHint') }))),
+      // 2.5.4: notes to myself ask for the lock each time they are opened
+      h('label', { class: 'pick wide' }, h('input', { type: 'checkbox', id: 'locknotes', checked: localStorage.getItem('sharik.notesLock') === '1', onchange: e => { localStorage.setItem('sharik.notesLock', e.target.checked ? '1' : '0'); ui.notesOk = false; if (e.target.checked && ui.chat && core.isNotes(ui.chat)) closeChat(); renderList(); } }),
+        h('span', {}, h('b', { text: t('lockNotes') }), h('small', { text: t('lockNotesHint') }))),
       vaultRow(),
       h('div', { class: 'seg' }, h('button', { class: 'btn', id: 'lockchange', onclick: () => draw('change') }, t('lockChange')), h('button', { class: 'btn danger', id: 'lockset-off', onclick: () => draw('off') }, t('lockOff'))));
   };
@@ -1086,12 +1131,19 @@ async function renderList() {
   morphKids($('#nearby'), banners);
   const rows = [];
   const f = ui.filter.trim().toLowerCase();
-  const shown = items.filter(i => !f || i.name.toLowerCase().includes(f));
-  if (!items.length) {
+  const shown = items.filter(i => !f || (i.notes ? t('notesTitle') : i.name).toLowerCase().includes(f));
+  if (!items.filter(i => !i.notes).length && !f) {
     rows.push(h('div', { class: 'empty' }, h('img', { src: 'logo.png', alt: '' }), h('b', { text: t('noChats') }), h('p', { text: t('noChatsHint') }),
       h('button', { class: 'btn primary', onclick: addDialog }, icon('personAdd'), t('addFirst'))));
   }
   for (const it of shown) {
+    if (it.notes) {         // 2.5.4: notes to myself, on top
+      rows.push(h('button', { class: 'row notesrow' + (ui.chat === it.id ? ' active' : ''), 'data-chat': it.id, id: 'notesrow', onclick: () => openChat(it.id) },
+        h('div', { class: 'av notesav' }, icon(notesLocked() ? 'lock' : 'edit')),
+        h('div', { class: 'mid' }, h('div', { class: 'l1' }, h('span', { class: 'name', text: t('notesTitle') })),
+          h('div', { class: 'l2' }, notesLocked() ? h('span', { class: 'prev', text: t('notesLockedPrev') }) : it.last ? previewOf(it) : h('span', { class: 'prev', text: t('notesHint') })))));
+      continue;
+    }
     const typing = typingText(it.id);
     const prev = typing ? h('span', { class: 'prev typing', text: typing }) : previewOf(it);
     rows.push(h('button', { class: 'row' + (ui.chat === it.id ? ' active' : '') + (it.unread ? ' unread' : '') + (it.pin ? ' pinned' : ''), 'data-chat': it.id, onclick: () => openChat(it.id) },
@@ -1116,6 +1168,7 @@ const pinButton = id => {
 };
 /** A chat's menu in the list: right click, or a long press on a phone. */
 function rowMenu(x, y, id) {
+  if (core.isNotes(id)) return;
   const on = core.topped.includes(id), rows = [...$('#list').querySelectorAll('.row.pinned')].map(r => r.dataset.chat), i = rows.indexOf(id);
   const swap = d => { const l = [...core.topped], a = l.indexOf(id), b = l.indexOf(rows[i + d]); if (a >= 0 && b >= 0) { [l[a], l[b]] = [l[b], l[a]]; core.setPins(l); } };
   popMenu(x, y, [['comments', t('chatOpen'), () => openChat(id)], ['pin', on ? t('pinOff') : t('pinOn'), () => core.pin(id, !on)],
@@ -1181,7 +1234,7 @@ function listHands(list) {
 
 function previewOf(it) {
   const m = it.last, p = h('span', { class: 'prev' });
-  if (!m) { p.textContent = it.type === 'group' ? t('members', (core.groups.get(it.id) || { members: [] }).members.length) : (core.isOnline(it.id) ? t('online') : ''); return p; }
+  if (!m) { p.textContent = it.type === 'group' ? t('members', (core.groups.get(it.id) || { members: [] }).members.length) : (core.statusOf(it.id).st ? statusText(core.statusOf(it.id).st) : core.seenOnline(it.id) ? t('online') : ''); return p; }
   if (m.from === core.myId && m.kind !== 'game') p.append(stateIcon(m));
   if (it.type === 'group' && m.from !== core.myId && m.from !== 'sys') p.append(h('span', { class: 'who', text: core.displayName(m.from) + ':' }));
   const k = { text: null, image: ['image', t('photo')], voice: ['mic', t('voiceMsg')], file: ['file', m.file && m.file.name], call: ['phone', callLabel(m)], game: ['gamepad', gui.logLabel(m)] }[m.kind];
@@ -1209,7 +1262,8 @@ function renderWelcome() {
 }
 
 function openChat(id) {
-  if (!core.contacts.has(id) && !core.groups.has(id)) { ui.chat = null; renderWelcome(); $('#app').classList.remove('chatting'); return; }
+  if (core.isNotes(id) && notesLocked() && !ui.notesOk) { askMe().then(y => { if (y) { ui.notesOk = true; openChat(id); } }); return; }
+  if (!core.contacts.has(id) && !core.groups.has(id) && !core.isNotes(id)) { ui.chat = null; renderWelcome(); $('#app').classList.remove('chatting'); return; }
   if (ui.chat !== id) { quietDrafts(); dropMedia(); ui.sel = null; ui.reply = null; ui.edit = null; }
   ui.chat = id;
   if (native.notifClear) native.notifClear(id);          // its notifications have been seen (2.5.2)
@@ -1252,11 +1306,20 @@ function renderHead() {
   const id = ui.chat, el = $('#head'); if (!el) return;
   if (ui.sel) { renderSelBar(el); return; }
   el.classList.remove('selbar');
+  if (core.isNotes(id)) {
+    put(clear(el), h('div', { class: 'hwho' },
+      h('button', { class: 'iconbtn backbtn', onclick: closeChat, title: '←' }, icon('back')),
+      h('div', { class: 'av sm notesav' }, icon('edit')),
+      h('div', { class: 'mid' }, h('b', { text: t('notesTitle') }), h('span', { text: t(core.link.linked ? 'notesSubSync' : 'notesSub') }))));
+    renderTyping(); return;
+  }
   const g = core.groups.get(id), c = core.contacts.get(id);
   const direct = !g && core.isDirect(id);
   let status;
   if (g && core.isChannel(g)) status = h('span', { text: t('channel') + ' · ' + t('followersN', core.followers(g)) });
   else if (g) status = h('span', { text: g.members.map(m => m === core.myId ? t('you') : core.displayName(m)).join('، ') });
+  else if (core.statusOf(id).st) status = h('span', { class: 'stline', text: statusText(core.statusOf(id).st) });       // 2.5.4: what it says of itself
+  else if (core.statusOf(id).off) status = h('span', { text: t('offline') });
   else if (core.isOnline(id)) status = h('span', { class: 'on', text: core.via(id) === 'bt' ? t('onlineBt') : core.via(id) === 'vpn' ? t('onlineVpn') : core.via(id) === 'net' ? t('onlineNet') : t('online') });
   else status = h('span', { text: c && c.lastSeen ? t('lastSeen', shortWhen(c.lastSeen)) : t('offline') });
   // two lines on a phone: who (name and status, full width) above the action buttons
@@ -1496,17 +1559,18 @@ function mediaBox(m, mine, keep = true) {
 // or plays it here; a long press (or the right button) offers sharing it and showing it in the chat it came from. Built
 // from the app's own messages: it shows nothing of the phone but what came or went through Sharik.
 const IMG_EXT = /\.(jpe?g|png|webp|gif|heic|heif|bmp)$/i;
-const chatTitle = id => core.groups.has(id) ? (core.groups.get(id).name || '?') : core.displayName(id);
+const chatTitle = id => core.isNotes(id) ? t('notesTitle') : core.groups.has(id) ? (core.groups.get(id).name || '?') : core.displayName(id);
 function galKind(m) {
   const f = m.file || {};
   if (m.kind === 'image' || /^image\//.test(f.mime || '') || IMG_EXT.test(f.name || '')) return 'photo';
-  if (m.kind === 'voice' || AUDIO_EXT.test(f.name || '')) return 'audio';
+  if (m.kind === 'voice') return 'voice';            // 2.5.4: a tab of their own: they are kept in the app, in no folder
+  if (AUDIO_EXT.test(f.name || '')) return 'audio';
   if (VIDEO_EXT.test(f.name || '')) return 'video';
   return 'doc';
 }
 // 2.5.0: its top (the folder, the title, the tabs) stays in view while the list scrolls under it
 function fileGallery(head = []) {
-  const KINDS = [['all', 'galAll'], ['photo', 'galPhotos'], ['video', 'galVideos'], ['audio', 'galAudio'], ['doc', 'galDocs']];
+  const KINDS = [['all', 'galAll'], ['photo', 'galPhotos'], ['video', 'galVideos'], ['voice', 'galVoice'], ['audio', 'galAudio'], ['doc', 'galDocs']];
   let kind = 'all', list = [], shown = 120;
   const tabs = h('div', { class: 'galtabs', role: 'tablist' });
   const grid = h('div', { class: 'galgrid', id: 'galgrid' });
@@ -1528,10 +1592,10 @@ function fileGallery(head = []) {
   };
   const cell = ({ m, k }) => {
     const img = h('img', { alt: '', draggable: 'false' });
-    const ic = { photo: 'image', video: 'video', audio: m.kind === 'voice' ? 'mic' : 'music', doc: 'file' }[k];
+    const ic = { photo: 'image', video: 'video', voice: 'mic', audio: 'music', doc: 'file' }[k];
     const c = h('button', { class: 'galcell g' + k, type: 'button', 'data-mid': m.id, title: m.file.name, 'aria-label': m.file.name },
       (k === 'photo' || k === 'video') ? img : null, h('span', { class: 'galic' }, icon(ic)),
-      (k === 'audio' || k === 'doc') ? h('span', { class: 'galname', dir: 'auto', text: m.kind === 'voice' ? t('voiceMsg') : m.file.name }) : null,
+      (k === 'audio' || k === 'doc' || k === 'voice') ? h('span', { class: 'galname', dir: 'auto', text: m.kind === 'voice' ? (m.from === core.myId ? t('galVoiceMine') : t('voiceMsg')) + (m.file.dur ? ' · ' + duration(Math.round(m.file.dur)) : '') : m.file.name }) : null,
       h('span', { class: 'galsub', text: chatTitle(m.chat) + ' · ' + shortWhen(m.ts) }));
     if (k === 'photo' || k === 'video') thumbOf(m, k, img);
     let lt = 0, long = false;
@@ -1552,7 +1616,7 @@ function fileGallery(head = []) {
     let all = [];
     try { all = await S.messages.all(); } catch (e) {}
     list = all.filter(m => m && m.file && (m.kind === 'image' || m.kind === 'voice' || m.kind === 'file') && !['failed', 'cancelled', 'receiving'].includes(m.state)
-        && (m.file.path || m.file.inApp) && (core.contacts.has(m.chat) || core.groups.has(m.chat)))
+        && (m.file.path || m.file.inApp) && (core.contacts.has(m.chat) || core.groups.has(m.chat) || core.isNotes(m.chat)))
       .sort((a, b) => b.ts - a.ts).map(m => ({ m, k: galKind(m) }));
     paintTabs(); draw();
   })();
@@ -1562,7 +1626,7 @@ function fileGallery(head = []) {
 /** A tap in the gallery: a photo in the photo view, a video or a sound in the app's player, a document as ever. */
 async function galOpen(m, k, photos = null) {
   if (k === 'photo' && m.kind === 'image') { const g = photos && photos.some(x => x.id === m.id) ? photos : [m]; const u = await blobUrl(m.id).catch(() => null); if (u) { viewer(m, u, g.length > 1 ? g : null, { gal: true }); return; } }
-  if (k === 'audio' && m.kind === 'voice') {
+  if (k === 'voice' && m.kind === 'voice') {
     const u = await blobUrl(m.id).catch(() => null); if (!u) { toast(t('fileGone')); return; }
     const a = h('audio', { class: 'mplay', controls: '', src: u, autoplay: '' }); ear.hook(a);
     dialog('galplay', t('voiceMsg'), [h('p', { class: 'muted', dir: 'auto', text: chatTitle(m.chat) + ' · ' + day(m.ts) + ' ' + time(m.ts) }), a], null, galBack);
@@ -1594,6 +1658,8 @@ function galMenu(m) {
     ['comments', t('galInChat'), chatTitle(m.chat), () => galToChat(m), 'galchat'],
     m.file.path ? ['download', t('openWithApp'), '', () => openReceived(m.file), 'galopen'] : null,
     m.file.path ? ['folder', t('showFolder'), '', () => native.files.show(m.file.path), 'galfolder'] : null,
+    // 2.5.4: what is kept only in the app (voice messages, photos): a copy in the Downloads folder, to keep or play elsewhere
+    !m.file.path && m.file.inApp && native.files && native.files.open ? ['save', t('saveCopy'), t('galSaveHint'), () => saveCopy(m), 'galsave'] : null,
   ]);
 }
 // ------------------------------------------------------------------ the video player (2.4.1)
@@ -2499,6 +2565,7 @@ function popMenu(x, y, items, top) {
 const whoName = id => id === core.myId ? t('you') : core.displayName(id);
 const REPLYABLE = new Set(['text', 'image', 'voice', 'file']);
 function canCompose(id) {
+  if (core.isNotes(id)) return true;
   if (core.groups.has(id)) { const may = core.canPost(id); return may.ok || may.why === 'slow'; }
   const c = core.contacts.get(id);
   return !!c && !c.needsRepair && core.isDirect(id);
@@ -2754,6 +2821,8 @@ async function copyImage(m) {
 }
 /** A copy in Downloads › GT-SHARIK (where received files go), through the same safe writer. */
 async function saveCopy(m) {
+  // 2.5.4: with the app's data encrypted, a copy in the clear outside the app is given only after the lock (or the fingerprint)
+  if (vault.enabled && !(await askMe())) return;
   const blob = await msgBlob(m); if (!blob) { toast(t('forwardNoFile')); return; }
   let hd = null;
   try {
@@ -3282,7 +3351,7 @@ function infoDialog(id) {
   const c = core.contacts.get(id); if (!c) return;
   const nick = h('input', { type: 'text', maxlength: 40, value: c.nick || c.name });
   dialog('info', t('contactInfo'), [
-    h('div', { class: 'profilehead' }, avatar(id, 'xl'), h('b', { text: c.name }), h('span', { text: core.isOnline(id) ? t('online') : (c.lastSeen ? t('lastSeen', shortWhen(c.lastSeen)) : t('offline')) })),
+    h('div', { class: 'profilehead' }, avatar(id, 'xl'), h('b', { text: c.name }), h('span', { text: core.statusOf(id).st ? statusText(core.statusOf(id).st) : core.seenOnline(id) ? t('online') : (c.lastSeen ? t('lastSeen', shortWhen(c.lastSeen)) : t('offline')) })),
     h('label', { class: 'field' }, h('span', { text: t('nickname') }), nick),
     h('div', { class: 'section' }, h('b', { text: t('fingerprint') }), h('div', { class: 'fp', text: fp(id) })),
     h('div', { class: 'section seg' },
@@ -4056,7 +4125,7 @@ async function startCall(id, video) {
 
 // the phone: what Sharik still needs to reach you (notifications, the pop-ups, no battery limits, the lock screen),
 // on the main screen, one tap each; gone when all is given (or put away for a day)
-const PERMS = [['notifications', 'bell', 'permNotif'], ['overlay', 'window', 'permOverlay'], ['battery', 'bolt', 'permBattery'], ['fullScreen', 'phone', 'permFull']];
+const PERMS = [['notifications', 'bell', 'permNotif'], ['chans', 'bell', 'permChans'], ['overlay', 'window', 'permOverlay'], ['battery', 'bolt', 'permBattery'], ['fullScreen', 'phone', 'permFull']];
 async function renderPermBar() {
   const el = $('#permbar');
   if (!el || native.platform !== 'phone' || !native.background) return;
@@ -4078,7 +4147,7 @@ async function renderPermBar() {
 // Android's settings, which open one after the other (a switch to turn on there, then Back).
 const PERMS_ALL = [
   ['mic', 'mic', 'permMic', 'permMicWhy', 'runtime'], ['cam', 'video', 'permCam', 'permCamWhy', 'runtime'],
-  ['notifications', 'bell', 'permNotif', 'permNotifWhy', 'runtime'], ['nearby', 'smartphone', 'permNearby', 'permNearbyWhy', 'runtime'],
+  ['notifications', 'bell', 'permNotif', 'permNotifWhy', 'runtime'], ['chans', 'bell', 'permChans', 'permChansWhy'], ['nearby', 'smartphone', 'permNearby', 'permNearbyWhy', 'runtime'],
   ['photos', 'image', 'permPhotos', 'permPhotosWhy'],
   ['overlay', 'window', 'permOverlay', 'permOverlayWhy'], ['battery', 'bolt', 'permBattery', 'permBatteryWhy'], ['fullScreen', 'phone', 'permFull', 'permFullWhy'],
 ];

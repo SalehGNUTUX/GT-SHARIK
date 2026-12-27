@@ -22,8 +22,8 @@ object Notifier {
     // treat the app as a hidden background one (a channel's importance cannot be raised later: a new channel)
     private const val CH_RUN = "running-v2"
     // silent channels: the app plays the user's chosen tone itself (and follows silent / vibrate mode)
-    private const val CH_MSG = "messages-v2"
-    private const val CH_CALL = "calls-v2"
+    const val CH_MSG = "messages-v2"
+    const val CH_CALL = "calls-v2"
     const val EXTRA_CALL = "sharik.call"          // accept | acceptVideo | decline
     const val EXTRA_ACT = "sharik.act"            // game:accept | game:decline | open:<chat>
     // the app's own buttons carry this (made anew each run): another app starting Sharik cannot press them
@@ -208,6 +208,20 @@ object Notifier {
 
     fun canFullScreen(ctx: Context) = Build.VERSION.SDK_INT < 34 || ctx.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
     fun enabled(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
+    /**
+     * 2.5.4: the messages and calls channels as the person left them. Android lets a long press on a notification mute a
+     * channel (or turn it off) while the app's notifications stay "on": then nothing pops up and nothing is heard.
+     * → the first channel that is muted or off ("messages-v2" / "calls-v2"), or null when both may alert.
+     */
+    fun quietChannel(ctx: Context): String? {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        for (id in listOf(CH_MSG, CH_CALL)) {
+            val c = nm.getNotificationChannel(id) ?: continue
+            if (c.importance < NotificationManager.IMPORTANCE_DEFAULT) return id
+        }
+        return null
+    }
 }
 
 /** A reply written in a message notification (2.5.2): handed to the page, which sends it as from the chat. */
