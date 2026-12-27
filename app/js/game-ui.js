@@ -564,7 +564,7 @@ export function initGameUi(x) {
       else if (s.step !== 'playing' || await ask(T_.confirmLeave, { ok: T_.leave, danger: true })) { if (games.s === s) games.leave(); }
     } }, icon('close'));
     const head = side ? h('header', {},
-      chatOf(s) ? h('button', { class: 'iconbtn gchatbtn' + (chatOn(s) ? ' on' : ''), id: 'gchatbtn', type: 'button', title: chatOn(s) ? T_.chatHide : T_.chat, 'aria-label': T_.chat, 'aria-expanded': String(chatOn(s)), onclick: () => setChat(s, !chatOn(s)) }, icon('comments'), ui.missed ? h('i', { class: 'gbadge', text: String(Math.min(99, ui.missed)) }) : null) : gameIcon(s.g),
+      chatOf(s) ? h('button', { class: 'iconbtn gchatbtn' + (chatOn(s) ? ' on' : ''), id: 'gchatbtn', type: 'button', title: chatOn(s) ? T_.chatHide : T_.chat, 'aria-label': T_.chat, 'aria-expanded': String(chatOn(s)), onclick: () => setChat(s, !chatOn(s)) }, icon('logo'), ui.missed ? h('i', { class: 'gbadge', text: String(Math.min(99, ui.missed)) }) : null) : gameIcon(s.g),
       h('span', { class: 'gap' }),
       h('button', { class: 'iconbtn' + (ui.more ? ' on' : ''), id: 'gamemore', type: 'button', title: T_.more, 'aria-label': T_.more, 'aria-expanded': String(ui.more), onclick: () => { ui.more = !ui.more; render(); } }, icon('dots')), quit)
     : h('header', {}, gameIcon(s.g), h('b', { text: T_.names[s.g] + optLabel(s) }), BETA.has(s.g) ? h('em', { class: 'gtag beta', text: T_.beta }) : null,
@@ -574,7 +574,7 @@ export function initGameUi(x) {
       h('button', { class: 'iconbtn' + (gameMuted() ? ' off' : ''), id: 'gamemute', type: 'button', title: gameMuted() ? T_.soundOn : T_.soundOff, 'aria-label': gameMuted() ? T_.soundOn : T_.soundOff, 'aria-pressed': String(gameMuted()),
         onclick: () => { localStorage.setItem('sharik.gameSound', gameMuted() ? 'on' : 'off'); render(); } }, icon(gameMuted() ? 'volumeOff' : 'volume')),
       h('button', { class: 'iconbtn', id: 'gameinfo', title: T_.info, 'aria-label': T_.info, onclick: () => infoSheet(s.g) }, icon('info')),
-      deskFull(s) && chatOf(s) ? h('button', { class: 'iconbtn gchatbtn' + (chatOn(s) ? ' on' : ''), id: 'gchatbtn', type: 'button', title: chatOn(s) ? T_.chatHide : T_.chat, 'aria-label': T_.chat, 'aria-expanded': String(chatOn(s)), onclick: () => setChat(s, !chatOn(s)) }, icon('comments')) : null,
+      deskFull(s) && chatOf(s) ? h('button', { class: 'iconbtn gchatbtn' + (chatOn(s) ? ' on' : ''), id: 'gchatbtn', type: 'button', title: chatOn(s) ? T_.chatHide : T_.chat, 'aria-label': T_.chat, 'aria-expanded': String(chatOn(s)), onclick: () => setChat(s, !chatOn(s)) }, icon('logo')) : null,
       h('button', { class: 'iconbtn', id: 'gamesize', type: 'button', title: gwin.free(s.g === 'pool') ? T_.winFull : T_.winFree, 'aria-label': gwin.free(s.g === 'pool') ? T_.winFull : T_.winFree, onclick: () => { gwin.toggle(); render(); } }, icon(gwin.free(s.g === 'pool') ? 'expand' : 'window')),
       s.step === 'playing' ? h('button', { class: 'iconbtn', id: 'gamemin', title: T_.minimize, 'aria-label': T_.minimize, onclick: () => { ui.min = true; render(); } }, icon('minus')) : null,
       quit);

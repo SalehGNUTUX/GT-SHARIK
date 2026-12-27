@@ -425,7 +425,7 @@ function outButton(c, eng, btn, id) {
 function topBar() {
   const dark = document.documentElement.dataset.theme !== 'light';
   return h('header', { class: 'bar' },
-    h('img', { class: 'logo', src: 'mark.png', alt: '' }),
+    h('img', { class: 'logo white', src: 'logo-white.png', alt: '' }),      // 2.5.5: the white mark, the same as the icons
     h('div', { class: 'title' }, t('brand'), h('small', { text: 'GT-SHARIK' })),
     core && core.profile ? myStatusChip() : null,
     h('div', { class: 'grow' }),
@@ -437,6 +437,8 @@ function topBar() {
     h('button', { class: 'chip', title: t('tipSettings'), onclick: () => settingsDialog() }, icon('gear')));
 }
 // ------------------------------------------------------------------ my status and "invisible" (2.5.4)
+// 2.5.5: none of the ready statuses' own emoji again (filtered below as well, should a ready one be added)
+const STATUS_EMOJI_PICK = ['🙂', '😊', '😎', '🤓', '🥳', '😂', '🤩', '😇', '🤔', '🙏', '💪', '🙌', '❤️', '🔥', '⭐', '🎉', '🎂', '☕', '🍿', '🎮', '🎨', '🎵', '🎬', '💻', '📞', '🏠', '🏖️', '🌴', '🏃', '⚽', '👶', '🐱', '🌙', '☀️', '🌧️', '🔇'];
 const STATUS_EMOJI = { meeting: '👥', work: '💼', study: '📚', busy: '⛔', sleep: '😴', travel: '✈️', drive: '🚗', gym: '🏋️', shop: '🛒', eat: '🍽️', pray: '🕌', sick: '🤒' };
 /** A status as words, with its emoji: the known ones in the reader's language, one's own as it was written. */
 function statusText(st) {
@@ -460,11 +462,17 @@ function statusDialog() {
   const grid = h('div', { class: 'stgrid', id: 'stgrid' }, STATUS_KEYS.map(k => h('button', { class: 'stpick' + (p.st && p.st.k === k ? ' on' : ''), type: 'button', 'data-st': k,
     onclick: () => save({ k }) }, h('span', { class: 'ste', text: STATUS_EMOJI[k] }), h('span', { text: t('st_' + k) }))));
   const own = h('input', { id: 'stown', maxlength: 40, dir: 'auto', placeholder: t('stOwn'), value: p.st && p.st.k === 'x' ? p.st.x || '' : '' });
-  const emo = h('input', { id: 'stownemo', maxlength: 8, class: 'stemo', placeholder: '🙂', value: p.st && p.st.k === 'x' ? p.st.e || '' : '' });
+  // 2.5.5: the emoji of one's own status is picked from a few, not typed
+  let pick = p.st && p.st.k === 'x' ? p.st.e || '' : '';
+  const emo = h('button', { id: 'stownemo', class: 'stemo', type: 'button', title: t('stEmoji'), 'aria-label': t('stEmoji'), 'aria-expanded': 'false', text: pick || '🙂',
+    onclick: () => { const open = grid2.hidden; grid2.hidden = !open; emo.setAttribute('aria-expanded', String(open)); } });
+  const grid2 = h('div', { class: 'stemogrid', id: 'stemogrid', hidden: true, role: 'listbox' },
+    STATUS_EMOJI_PICK.filter(e => !Object.values(STATUS_EMOJI).includes(e)).map(e => h('button', { type: 'button', class: 'stemopick' + (e === pick ? ' on' : ''), role: 'option', 'data-e': e, text: e,
+      onclick: () => { pick = e; emo.textContent = e; grid2.hidden = true; emo.setAttribute('aria-expanded', 'false'); for (const b of grid2.children) b.classList.toggle('on', b.dataset.e === e); own.focus(); } })));
   dialog('status', t('stTitle'), [
     h('b', { text: t('presTitle') }), pres, h('p', { class: 'hint', text: t('presHint') }),
     h('b', { text: t('stSay') }), grid,
-    h('form', { class: 'strow', onsubmit: e => { e.preventDefault(); const st = cleanStatus({ k: 'x', x: own.value, e: emo.value }); if (st) save(st); } }, emo, own, h('button', { class: 'btn primary', type: 'submit', id: 'stownsave' }, icon('check'))),
+    h('form', { class: 'strow', onsubmit: e => { e.preventDefault(); const st = cleanStatus({ k: 'x', x: own.value, e: pick }); if (st) save(st); } }, emo, own, h('button', { class: 'btn primary', type: 'submit', id: 'stownsave' }, icon('check'))), grid2,
     p.st ? h('button', { class: 'btn wide', id: 'stclear', type: 'button', onclick: () => save(null) }, icon('close'), t('stClear')) : null,
     h('p', { class: 'hint', text: t('stHint') })]);
 }
@@ -1200,7 +1208,7 @@ function rowMenu(x, y, id) {
   if (core.isNotes(id)) return;
   const on = core.topped.includes(id), rows = [...$('#list').querySelectorAll('.row.pinned')].map(r => r.dataset.chat), i = rows.indexOf(id);
   const swap = d => { const l = [...core.topped], a = l.indexOf(id), b = l.indexOf(rows[i + d]); if (a >= 0 && b >= 0) { [l[a], l[b]] = [l[b], l[a]]; core.setPins(l); } };
-  popMenu(x, y, [['comments', t('chatOpen'), () => openChat(id)], ['pin', on ? t('pinOff') : t('pinOn'), () => core.pin(id, !on)],
+  popMenu(x, y, [['logo', t('chatOpen'), () => openChat(id)], ['pin', on ? t('pinOff') : t('pinOn'), () => core.pin(id, !on)],
     on && i > 0 && ['up', t('pinUp'), () => swap(-1)], on && i >= 0 && i < rows.length - 1 && ['down', t('pinDown'), () => swap(1)]].filter(Boolean));
 }
 /** The pinned chats change places by being carried: a long press then a move on a phone, a plain drag with a mouse. */
@@ -1393,7 +1401,14 @@ let msgSeq = 0;
 async function renderMessages() {
   const el = $('#msgs'); if (!el) return;
   const seq = ++msgSeq, chat = ui.chat;
-  const list = await S.messages.chat(chat, 300);
+  let list = await S.messages.chat(chat, 300);
+  // 2.5.5: a message to be shown (from the gallery) older than these: the chat is drawn from a little before it on
+  const want = ui.jumpTarget; ui.jumpTarget = null;
+  if (want && !list.some(x => x.id === want)) {
+    const all = await S.messages.chat(chat, 100000);
+    const at = all.findIndex(x => x.id === want);
+    if (at >= 0) list = all.slice(Math.max(0, at - 60));
+  }
   if (seq !== msgSeq || chat !== ui.chat) return;
   clear(el);
   el.append(h('div', { class: 'sys' }, icon('lock'), t(core.iroh ? 'e2eNet' : core.overlay ? 'e2eVpn' : 'e2e')));
@@ -1401,7 +1416,7 @@ async function renderMessages() {
   for (const m of list) ui.msgMap.set(m.id, m);                   // an album's parts are all known before its first is drawn
   for (const m of list) { el.append(...msgNodes(m, prev)); prev = m; }
   ui.lastMsg = prev;
-  el.scrollTop = el.scrollHeight;
+  if (!want) el.scrollTop = el.scrollHeight;
 }
 
 function msgNodes(m, prev) {
@@ -1633,9 +1648,9 @@ function fileGallery(head = []) {
       h('span', { class: 'galsub', text: chatTitle(m.chat) + ' · ' + shortWhen(m.ts) }));
     if (k === 'photo' || k === 'video') thumbOf(m, k, img);
     let lt = 0, long = false;
-    c.addEventListener('pointerdown', () => { long = false; lt = setTimeout(() => { long = true; lt = 0; galMenu(m); }, 500); });
+    c.addEventListener('pointerdown', () => { long = false; clearTimeout(lt); lt = setTimeout(() => { long = true; lt = 0; galMenu(m); }, 500); });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave', 'pointermove']) c.addEventListener(ev, e => { if (ev !== 'pointermove' || e.movementX * e.movementX + e.movementY * e.movementY > 64) { clearTimeout(lt); lt = 0; } });
-    c.addEventListener('contextmenu', e => { e.preventDefault(); if (!long) { long = true; galMenu(m); } });
+    c.addEventListener('contextmenu', e => { e.preventDefault(); clearTimeout(lt); lt = 0; if (!long) { long = true; galMenu(m); } });
     c.addEventListener('click', () => { if (long) { long = false; return; } galOpen(m, k, photosShown()); });
     return c;
   };
@@ -1669,7 +1684,7 @@ async function galOpen(m, k, photos = null) {
   if ((k === 'video' || k === 'audio') && mediaKind(m)) {
     const box = mediaBox(m, m.from === core.myId, false);
     dialog('galplay', m.file.name, [h('p', { class: 'muted', dir: 'auto', text: chatTitle(m.chat) + ' · ' + day(m.ts) + ' ' + time(m.ts) }), box],
-      [h('button', { class: 'btn', onclick: () => { closeDialog(); galToChat(m); } }, icon('comments'), t('galInChat'))], galBack);
+      [h('button', { class: 'btn', onclick: () => { closeDialog(); galToChat(m); } }, icon('logo'), t('galInChat'))], galBack);
     return;
   }
   if (m.file.path) openReceived(m.file, false, m); else toast(t('fileGone'));
@@ -1682,15 +1697,20 @@ function galleryDialog() {
 }
 function galBack() { if (ui.galTop) galleryDialog(); else settingsDialog('files'); }
 function galToChat(m) {
-  closeDialog(); openChat(m.chat);
-  let n = 0; const tryJump = () => { if (document.getElementById('m-' + m.id)) jumpTo(m.id); else if (++n < 20) setTimeout(tryJump, 150); };
+  closeDialog();
+  ui.jumpTarget = m.id;                     // 2.5.5: the chat is drawn from this message on, however old it is
+  if (ui.chat === m.chat) renderMessages(); else openChat(m.chat);
+  let n = 0; const tryJump = () => { if (document.getElementById('m-' + m.id)) jumpTo(m.id, true); else if (++n < 40) setTimeout(tryJump, 150); };
   tryJump();
 }
 function galMenu(m) {
+  // 2.5.5: the phone reports a long press more than once (the pointer, then its own long press): one menu only
+  if (ui.galMenuAt && Date.now() - ui.galMenuAt.t < 900 && ui.galMenuAt.id === m.id) return;
+  ui.galMenuAt = { t: Date.now(), id: m.id };
   sheet(m.kind === 'voice' ? t('voiceMsg') : m.file.name, [
     ['share', t('shareMsg'), '', () => shareSheet([m]), 'galshare'],
-    ['comments', t('galInChat'), chatTitle(m.chat), () => galToChat(m), 'galchat'],
-    m.file.path ? ['download', t(m.file.enc ? 'sealedOpen' : 'openWithApp'), '', () => openReceived(m.file, false, m), 'galopen'] : null,
+    ['logo', t('galInChat'), chatTitle(m.chat), () => galToChat(m), 'galchat'],
+    m.file.path && !m.file.enc ? ['download', t('openWithApp'), '', () => openReceived(m.file, false, m), 'galopen'] : null,       // a sealed one opens here with a tap
     m.file.enc ? ['save', t('saveCopy'), t('sealedPlainHint'), () => saveCopy(m), 'galsaveplain'] : null,
     m.file.path ? ['folder', t('showFolder'), '', () => native.files.show(m.file.path), 'galfolder'] : null,
     // 2.5.4: what is kept only in the app (voice messages, photos): a copy in the Downloads folder, to keep or play elsewhere
@@ -2650,10 +2670,26 @@ function replyBar() {
   return h('div', { class: 'replybar', id: 'replybar' }, icon('reply'), quoteBox(ui.reply.re),
     h('button', { class: 'iconbtn', id: 'replyclose', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => { ui.reply = null; renderComposer(); } }, icon('close')));
 }
-function jumpTo(id) {
+/**
+ * steady (2.5.5): kept in the middle for a few seconds while the photos and videos above it take their size (the
+ * chat would otherwise move it away); a touch, the wheel or a key gives the chat back to the person at once.
+ */
+function jumpTo(id, steady = false) {
   const el = document.getElementById('m-' + id); if (!el) return;
-  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.scrollIntoView({ block: 'center', behavior: steady ? 'auto' : 'smooth' });
   el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  if (!steady) return;
+  const box = $('#msgs'); if (!box) return;
+  let stop = false, k = 0;
+  const quit = () => { stop = true; };
+  for (const ev of ['touchstart', 'wheel', 'keydown', 'mousedown']) box.addEventListener(ev, quit, { once: true, passive: true });
+  const tick = () => {
+    if (stop || !el.isConnected || ++k > 30) return;
+    const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (Math.abs((r.top + r.bottom) / 2 - (b.top + b.bottom) / 2) > 24) el.scrollIntoView({ block: 'center' });
+    setTimeout(tick, 120);
+  };
+  setTimeout(tick, 120);
 }
 
 // ------------------------------------------------------------------ touch and mouse on a message
@@ -2814,13 +2850,16 @@ async function sealedView(m) {
   else if (kind === 'audio') { const a = h('audio', { class: 'mplay', controls: '', src: url }); ear.hook(a, () => b); body.push(a); }
   else body.push(h('p', { class: 'hint' }, icon('lock'), t('sealedDocHint')));
   body.push(h('p', { class: 'hint' }, icon('shield'), t('sealedPlainHint')));
-  dialog('sealed', f.name, body, [plain, h('button', { class: 'btn', type: 'button', onclick: () => { closeDialog(); galToChat(m); } }, icon('comments'), t('galInChat'))]);
+  dialog('sealed', f.name, body, [plain, h('button', { class: 'btn', type: 'button', onclick: () => { closeDialog(); galToChat(m); } }, icon('logo'), t('galInChat'))]);
 }
 /** A sealed file opened from the file manager: its message (and so its key) is looked for on this device. */
 async function sealedFromOutside(mid) {
   const m = await S.messages.get(mid).catch(() => null);
   if (!m || !m.file || !m.file.enc) { toast(t('sealedUnknown'), 8000); return; }
-  sealedView(m);
+  // 2.5.5: the person chooses: see it, or its place in the chat
+  dialog('sealedask', m.file.name, [h('p', { class: 'muted', dir: 'auto', text: chatTitle(m.chat) + ' · ' + day(m.ts) + ' ' + time(m.ts) }), h('p', { class: 'hint' }, icon('lock'), t('sealedAsk'))],
+    [h('button', { class: 'btn primary', id: 'sealedview', type: 'button', onclick: () => { closeDialog(); sealedView(m); } }, icon('eye'), t('sealedView')),
+     h('button', { class: 'btn', id: 'sealedgo', type: 'button', onclick: () => { closeDialog(); galToChat(m); } }, icon('logo'), t('galInChat'))]);
 }
 /** Chats one can write to now: contacts added with the code, and groups that accept my messages. */
 function chatTargets() {
@@ -3004,7 +3043,7 @@ function viewer(m, src, album = null, opts = {}) {
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();
     popMenu(r.left, r.bottom + 4, [
-      opts.gal ? ['comments', t('galInChat'), () => { close(); galToChat(m); }] : null,
+      opts.gal ? ['logo', t('galInChat'), () => { close(); galToChat(m); }] : null,
       canReply(m) ? ['reply', t(album ? 'replyThis' : 'reply'), () => { close(); startReply(m); }] : null,
       ['forward', t('forward'), () => { close(); forwardDialog([m]); }],
       native.platform === 'phone' && native.share && native.share.outSend ? ['share', t('shareOutApp'), () => shareOut([m])] : null,
@@ -3017,7 +3056,7 @@ function viewer(m, src, album = null, opts = {}) {
     h('header', {},
       h('button', { class: 'iconbtn', id: 'vclose', title: t('close'), 'aria-label': t('close'), onclick: close }, icon('close')),
       h('div', { class: 'vwho' }, h('b', { dir: 'auto', text: opts.gal ? chatTitle(m.chat) + ' · ' + whoName(m.from) : whoName(m.from) }), h('small', { text: day(m.ts) + ' · ' + time(m.ts) + (album ? ' · ' + (at + 1) + '/' + album.length : '') })),
-      opts.gal ? h('button', { class: 'iconbtn', id: 'vinchat', title: t('galInChat'), 'aria-label': t('galInChat'), onclick: () => { close(); galToChat(m); } }, icon('comments')) : null,
+      opts.gal ? h('button', { class: 'iconbtn', id: 'vinchat', title: t('galInChat'), 'aria-label': t('galInChat'), onclick: () => { close(); galToChat(m); } }, icon('logo')) : null,
       album && canReply(m) && !opts.gal ? h('button', { class: 'iconbtn', id: 'vreply', title: t('replyThis'), 'aria-label': t('replyThis'), onclick: () => { close(); startReply(m); } }, icon('reply')) : null,
       more),
     stage,

@@ -47,6 +47,9 @@ input, textarea { font: inherit; color: inherit; }
 .bar { display: flex; align-items: center; gap: .5rem; padding: .45rem .8rem; background: linear-gradient(90deg, #04102a, #0b2a63 60%, #0d3a80); color: #fff; border-bottom: 1px solid rgba(255,255,255,.08); }
 [data-theme="light"] .bar { background: linear-gradient(90deg, #0b3b7a, #0b63c5); }
 .bar .logo { width: 34px; height: 34px; border-radius: 9px; }
+/* 2.5.5: the app's mark as an icon (icons.js 'logo'): the colour of the text, the shape of logo-white.png */
+.ic.logoic { display: inline-block; background-color: currentColor; -webkit-mask: url('logo-white.png') center / contain no-repeat; mask: url('logo-white.png') center / contain no-repeat; }
+.bar .logo.white { border-radius: 0; object-fit: contain; }
 .bar .title { font-weight: 800; font-size: 1.1rem; letter-spacing: .2px; display: flex; align-items: baseline; gap: .45rem; white-space: nowrap; }
 .bar .title small { font-size: .72rem; font-weight: 700; color: var(--gold); opacity: .95; }
 .bar .grow { flex: 1; }
@@ -1602,3 +1605,9 @@ details.more > summary::-webkit-details-marker { display: none; }
 details.more > summary .ic { width: 14px; height: 14px; }
 details.more[open] > summary { color: var(--accent); }
 .stepnext { opacity: .8; }
+/* 2.5.5: the emoji of one's own status, picked from a few */
+.strow button.stemo { flex: none; width: 3.2rem; height: 2.5rem; font-size: 1.35rem; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); cursor: pointer; }
+.stemogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr)); gap: .3rem; margin: -.2rem 0 .7rem; padding: .5rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); }
+.stemogrid[hidden] { display: none; }
+.stemopick { font-size: 1.4rem; height: 2.6rem; border: 0; border-radius: 10px; background: none; cursor: pointer; }
+.stemopick:hover, .stemopick.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }

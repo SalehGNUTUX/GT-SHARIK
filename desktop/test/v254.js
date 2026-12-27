@@ -75,7 +75,7 @@ const files = home => { const out = []; const walk = d => { for (const f of fs.e
     await Q.evaluate(a => __sharik.openChat(a), aId);
     check('in the chat\'s head', await waitFor(async () => /اجتماع/.test(await Q.textContent('#head'))));
     await P.click('#stchip'); await P.waitForSelector('#stown');
-    await P.fill('#stownemo', '🎨'); await P.fill('#stown', 'أرسم <b>لوحة</b>'); await P.click('#stownsave');
+    await P.click('#stownemo'); check('the emoji is picked from a few, not typed', await P.isVisible('#stemogrid') && (await P.$$('#stemogrid button')).length > 20); await P.click('#stemogrid [data-e="🎨"]'); await P.fill('#stown', 'أرسم <b>لوحة</b>'); await P.click('#stownsave');
     check('a status of my own, as words only', await waitFor(() => Q.evaluate(a => { const s = __sharik.core.statusOf(a).st; return !!s && s.k === 'x' && s.e === '🎨' && s.x === 'أرسم <b>لوحة</b>'; }, aId)));
     check('shown as text, never as markup', await waitFor(async () => (await Q.textContent('#head')).includes('أرسم <b>لوحة</b>')) && !(await Q.$('#head b b')));
     // what a contact may say of itself: only a known status or a short text; anything else is dropped
@@ -134,6 +134,8 @@ const files = home => { const out = []; const walk = d => { for (const f of fs.e
     check('the app opens it as it was', await P.evaluate(async id => { const m = await __sharik.S.messages.get(id); const b = await __sharik.sealedBlob(m); return b && (await b.text()); }, got.id) === SECRET);
     // opened "from the file manager": Sharik shows it
     await P.evaluate(id => window.__sharikAct('file:' + id), got.id);
+    check('opened from outside: it asks, see it or its place (2.5.5)', await P.waitForSelector('.dialog #sealedview', { timeout: 8000 }).then(() => true, () => false) && await P.isVisible('#sealedgo'));
+    await P.click('#sealedview');
     check('opened from outside: shown in the app', await P.waitForSelector('.dialog #sealedplain', { timeout: 8000 }).then(() => true, () => false));
     await P.screenshot({ path: path.join(OUT, 'sealed-open.png') });
     await P.click('#sealedplain');

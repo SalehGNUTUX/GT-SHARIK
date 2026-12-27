@@ -127,6 +127,9 @@ export function netIcon(kind, level = null, off = false) {
 }
 
 export function icon(name, cls = '') {
+  // 2.5.5: the app's own mark (the shark with the shared folder), where a chat of Sharik is opened: drawn from
+  // logo-white.png as a mask, so it takes the colour of the text around it like the other icons
+  if (name === 'logo') { const s = document.createElement('span'); s.setAttribute('aria-hidden', 'true'); s.className = 'ic logoic ' + cls; return s; }
   const [w, h, d] = P[name] || P.info;
   const s = document.createElementNS(NS, 'svg');
   s.setAttribute('viewBox', `0 0 ${w} ${h}`);
