@@ -118,6 +118,7 @@
     },
     // the app's lock is on: no picture of the app among the recent ones
     secret: function (on) { send('secret', !!on); },
+    noShots: function (on) { send('noshots', !!on); },              // 2.5.6: no screenshots or screen recording of the app
     // the lock opened by a fingerprint: state() is 'ok', 'none' (no finger set up) or 'no'; the others answer 'ok', 'cancel', 'changed' or 'no'
     bio: {
       state: function () { return call('bioState'); },

@@ -27,7 +27,9 @@ class PlayerActivity : Activity() {
         window.statusBarColor = Color.BLACK; window.navigationBarColor = Color.BLACK
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // the person's "hide the app's picture" choice holds here too (no picture in the recent apps)
-        if (getSharedPreferences("sharik", MODE_PRIVATE).getBoolean("secret", false)) {
+        // 2.5.6: "no screenshots" holds in the player as well
+        if (getSharedPreferences("sharik", MODE_PRIVATE).getBoolean("noshots", false)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else if (getSharedPreferences("sharik", MODE_PRIVATE).getBoolean("secret", false)) {
             if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false) else window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         val uri = intent.getStringExtra(TOKEN)?.let { Engine.mediaUri(it) }

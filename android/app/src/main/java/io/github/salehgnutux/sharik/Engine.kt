@@ -571,6 +571,7 @@ object Engine {
                 "galForget" -> { Gallery.forget(); answer(id, null) }
                 "shareDone" -> { ShareIn.done(); answer(id, null) }
                 // the front camera's light: the screen at full brightness while it is on (back to normal after)
+                "noshots" -> { prefs().edit().putBoolean("noshots", a.optBoolean(0)).apply(); activity?.runOnUiThread { activity?.applySecret() } }
                 "secret" -> { prefs().edit().putBoolean("secret", a.optBoolean(0)).apply(); activity?.runOnUiThread { activity?.applySecret() } }
                 "bioState" -> answer(id, Bio.state(app))
                 "bioAsk" -> activity?.let { act -> val fresh = a.optBoolean(0); act.runOnUiThread { Bio.ask(act, fresh, a.optString(1).take(80), a.optString(2).take(160), a.optString(3).take(40)) { r -> answer(id, r) } } } ?: answer(id, "cancel")

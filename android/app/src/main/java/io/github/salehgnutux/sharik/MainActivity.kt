@@ -358,11 +358,18 @@ class MainActivity : ComponentActivity() {
 
     /** The app's lock is on (Settings, privacy): the phone keeps no picture of the open app in its list of recent apps. */
     private fun secret() = getSharedPreferences("sharik", MODE_PRIVATE).getBoolean("secret", false)
-    fun applySecret() { if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!secret()) }
+    /** 2.5.6: "no screenshots" (Settings, privacy): no screenshot, no screen recording, no picture among the recent apps, ever. */
+    private fun noShots() = getSharedPreferences("sharik", MODE_PRIVATE).getBoolean("noshots", false)
+    fun applySecret() {
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!secret() && !noShots())
+        val f = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        if (noShots()) window.addFlags(f) else if (Build.VERSION.SDK_INT >= 33 || Engine.foreground) window.clearFlags(f)
+    }
     /** Before Android 13 there is only "no pictures at all": on while the app is not in front, so the user can still take their own. */
     private fun hidePicture(on: Boolean) {
-        if (Build.VERSION.SDK_INT >= 33) return
         val f = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        if (noShots()) { window.addFlags(f); return }
+        if (Build.VERSION.SDK_INT >= 33) return
         if (on && secret()) window.addFlags(f) else window.clearFlags(f)
     }
 

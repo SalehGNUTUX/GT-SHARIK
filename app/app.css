@@ -1611,3 +1611,19 @@ details.more[open] > summary { color: var(--accent); }
 .stemogrid[hidden] { display: none; }
 .stemopick { font-size: 1.4rem; height: 2.6rem; border: 0; border-radius: 10px; background: none; cursor: pointer; }
 .stemopick:hover, .stemopick.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+
+/* 2.5.6: nothing leaves the screen, whatever its width, the text size or the number of buttons.
+   The page's one column is the screen's width (it followed its widest line before, and a full top bar pushed
+   everything under it off the side); the top bar's buttons go under the title, then wrap, when they do not fit;
+   the title and the status shrink before anything overlaps. */
+.app { grid-template-columns: minmax(0, 1fr); }
+.bar { flex-wrap: wrap; row-gap: .35rem; min-width: 0; padding-inline: clamp(.4rem, 2vw, .8rem); }
+.bar .logo { flex: none; }
+.bar .title { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.bar .grow { flex: 1 1 0; min-width: 0; }
+.bartools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .4rem; min-width: 0; max-width: 100%; margin-inline-start: auto; }
+.bartools .chip { flex: none; padding-inline: clamp(.45rem, 1.8vw, .7rem); }
+.me { min-width: 0; flex-wrap: nowrap; }
+.me > * { min-width: 0; }
+.me .who span { flex-wrap: wrap; }
+.side, .side > * { max-width: 100%; }

@@ -136,7 +136,7 @@ async function boot() {
   games = new Games(core);
   ear = initEar({ native, inCall: () => !!(calls.call || gcalls.call) });
   gui = initGameUi({ core, games, h, icon, avatar, toast, ask, sounds, native, getLang, clear, show, listen, S, startCall: (id, v) => startCall(id, v), startGroupCall: id => startGroupCall(id), bubble: (m, mine) => bubble(m, mine), markRead: id => markRead(id), inCall, holdMic: btn => holdMic(btn, () => true), recorded, dropRecording, draftBox, quiet: () => quiet(), mayPlayNext: () => mayPlayNext() });
-  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, vault, lockNow, ui, refreshCams, ask, sealedBlob: m => sealedBlob(m), openChat: id => openChat(id), galleryDialog: () => galleryDialog(), typingText: c => typingText(c), popMenu: (...a) => popMenu(...a), camSheet: chat => cameraSheet(chat), earTest: n => { ear = initEar({ native: n, inCall: () => !!(calls.call || gcalls.call) }); return ear; } };
+  if (core.info.debug) window.__sharik = { core, calls, gcalls, games, S, sounds, native, lock, vault, lockNow, ui, refreshCams, ask, sealedBlob: m => sealedBlob(m), openChat: id => openChat(id), galleryDialog: () => galleryDialog(), settingsDialog: k => settingsDialog(k), typingText: c => typingText(c), popMenu: (...a) => popMenu(...a), camSheet: chat => cameraSheet(chat), earTest: n => { ear = initEar({ native: n, inCall: () => !!(calls.call || gcalls.call) }); return ear; } };
   // Android calls this every few seconds: with the screen off the page's own timers are slowed down a lot
   window.__sharikTick = () => { core._tick(); return 1; };
   wire();
@@ -429,12 +429,14 @@ function topBar() {
     h('div', { class: 'title' }, t('brand'), h('small', { text: 'GT-SHARIK' })),
     core && core.profile ? myStatusChip() : null,
     h('div', { class: 'grow' }),
+    // 2.5.6: the buttons together, to go under the title (and wrap among themselves) when the line is too short
+    h('div', { class: 'bartools' },
     lock.opens ? h('button', { class: 'chip', id: 'locknow', title: t('lockNow'), 'aria-label': t('lockNow'), onclick: () => lockNow() }, icon('lock')) : null,
     // 2.4.9: the file gallery at hand (2.5.0: behind the settings' lock when there is one)
     h('button', { class: 'chip', id: 'galbtn', title: t('secFiles'), 'aria-label': t('secFiles'), onclick: () => galleryDialog() }, icon('image')),
     h('button', { class: 'chip', title: t('tipLang'), onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); } }, icon('translate'), h('span', { class: 'txt', text: t('lang') })),
     h('button', { class: 'chip', title: t('tipTheme'), onclick: () => { setTheme(dark ? 'light' : 'dark'); render(); } }, icon(dark ? 'sun' : 'moon'), h('span', { class: 'txt', text: dark ? t('themeLight') : t('themeDark') })),
-    h('button', { class: 'chip', title: t('tipSettings'), onclick: () => settingsDialog() }, icon('gear')));
+    h('button', { class: 'chip', title: t('tipSettings'), onclick: () => settingsDialog() }, icon('gear'))));
 }
 // ------------------------------------------------------------------ my status and "invisible" (2.5.4)
 // 2.5.5: none of the ready statuses' own emoji again (filtered below as well, should a ready one be added)
@@ -926,10 +928,13 @@ function vaultGate() {
     document.addEventListener('visibilitychange', seen); seen();
   });
 }
+/** 2.5.6: "no screenshots" chosen in the privacy settings (this device only). */
+const noShots = () => localStorage.getItem('sharik.noShots') === '1';
 /** Locked at the start, and again after the chosen time out of the app (or five minutes untouched in front of it). */
 function initLock() {
   const secret = () => { if (native.secret) native.secret(lock.on); };       // the picture of the app among the recent ones
-  secret(); ui.lockSecret = secret; ui.used = Date.now();
+  secret();
+  if (native.noShots) native.noShots(noShots()); ui.lockSecret = secret; ui.used = Date.now();
   const out = () => { if (ui.reset) resetEnd(); if (!lock.opens || lock.locked) return; if (lock.rec.after === 0) lockNow(); else if (!ui.leftAt) ui.leftAt = Date.now(); };
   const due = () => {
     if (ui.reset) resetOpen();
@@ -3976,6 +3981,10 @@ const SECTION_BODY = {
     return [[
       h('div', { class: 'section' }, h('b', { text: t('myFingerprint') }), h('div', { class: 'fp', text: fp(core.myId) })),
       lockSection(),
+      // 2.5.6: no screenshots, no screen recording of the app
+      h('div', { class: 'section', id: 'noshots' }, h('label', { class: 'pick wide' },
+        h('input', { type: 'checkbox', id: 'noshotsbox', checked: noShots(), onchange: e => { localStorage.setItem('sharik.noShots', e.target.checked ? '1' : '0'); if (native.noShots) native.noShots(e.target.checked); toast(t(e.target.checked ? 'noShotsOn' : 'noShotsOff')); } }),
+        h('span', {}, icon('eye'), ' ', t('noShots'))), h('p', { class: 'hint', text: t(native.platform === 'desktop' ? 'noShotsHintPc' : 'noShotsHint') })),
       // 2.5.4: where the chats' files are kept, said plainly
       h('div', { class: 'section', id: 'privfiles' }, h('b', {}, icon('folder'), ' ', t('privFilesT')), h('p', { class: 'hint', text: t('privFilesVoice') }),
         h('p', { class: 'hint', text: t(vault.enabled ? 'privFilesSealed' : 'privFilesPlain') })),

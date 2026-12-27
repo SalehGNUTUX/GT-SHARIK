@@ -12,6 +12,8 @@ for (const ch of Object.keys(listeners)) ipcRenderer.on(ch, (_e, ...args) => lis
 contextBridge.exposeInMainWorld('sharikNative', {
   platform: 'desktop',
   info: () => ipcRenderer.invoke('app:info'),
+  // 2.5.6: "no screenshots": the window is left out of screenshots and screen sharing (Windows and macOS; Linux cannot)
+  noShots: on => ipcRenderer.send('win:noshots', !!on),
   net: {
     listen: port => ipcRenderer.invoke('net:listen', port),
     connect: (host, port) => ipcRenderer.invoke('net:connect', host, port),

@@ -106,6 +106,11 @@ function ringUp(st) {
 function ringDown() { const w = ringWin; ringWin = null; ringInfo = null; if (w && !w.isDestroyed()) w.destroy(); }
 // only the ringing window itself asks and answers here
 ipcMain.handle('ring:info', e => ringWin && e.sender === ringWin.webContents ? ringInfo : null);
+// 2.5.6: "no screenshots" (Settings, privacy): only from the app's own page, for its own window
+ipcMain.on('win:noshots', (e, on) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents) return;
+  try { win.setContentProtection(on === true); } catch (err) {}
+});
 ipcMain.on('ring:act', (e, a) => {
   if (!ringWin || e.sender !== ringWin.webContents || !RING_ACTS.includes(a)) return;
   if (win && !win.isDestroyed()) win.webContents.send('ui:ring', a);
