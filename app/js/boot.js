@@ -7,7 +7,9 @@
   document.documentElement.style.setProperty('--ts', String(ts));
   // the look of the emoji (2.5.2): the phone's or computer's own, or one of the fonts carried by the app
   var em = localStorage.getItem('sharik.emoji');
-  if (['tw', 'noto', 'thin', 'mono', 'bold'].indexOf(em) >= 0) document.documentElement.dataset.emoji = em;
+  var OLD = { noto: 'fluent', thin: 'line', mono: 'line', bold: 'line' };      // 2.5.4: the sets taken away → the nearest
+  if (OLD[em]) { em = OLD[em]; try { localStorage.setItem('sharik.emoji', em); } catch (e) {} }
+  if (['tw', 'fluent', 'open', 'line'].indexOf(em) >= 0) document.documentElement.dataset.emoji = em;
   var l = localStorage.getItem('sharik.lang') || ((navigator.language || '').indexOf('ar') === 0 ? 'ar' : 'en');
   document.documentElement.lang = l; document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr';
 })();

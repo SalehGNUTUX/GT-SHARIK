@@ -3,17 +3,23 @@
 // is fetched. Only the look on this device changes: a message carries the emoji itself, seen in the other side's set.
 // The animations are CSS only.
 
-/** The emoji sets (2.5.2), as Font Awesome has several: the device's own, two in colour, and lines in three weights. */
-export const EMOJI_SETS = ['system', 'tw', 'noto', 'thin', 'mono', 'bold'];
-export const SET_FONT = { system: '', tw: 'SharikEmojiTw', noto: 'SharikEmojiNoto', thin: 'SharikEmojiThin', mono: 'SharikEmojiMono', bold: 'SharikEmojiBold' };
-export const currentSet = () => EMOJI_SETS.includes(localStorage.getItem('sharik.emoji')) ? localStorage.getItem('sharik.emoji') : 'system';
+/**
+ * The emoji sets: the device's own, and (2.5.4) four that truly look apart: Twemoji, Fluent (flat), OpenMoji in colour
+ * (drawn with outlines) and OpenMoji in lines. 2.5.2's Noto in colour looked like the phone's own and its three line
+ * weights alike: they are gone, and whoever chose one finds the nearest (OLD_SET).
+ */
+export const EMOJI_SETS = ['system', 'tw', 'fluent', 'open', 'line'];
+export const SET_FONT = { system: '', tw: 'SharikEmojiTw', fluent: 'SharikEmojiFluent', open: 'SharikEmojiOpen', line: 'SharikEmojiLine' };
+export const OLD_SET = { noto: 'fluent', thin: 'line', mono: 'line', bold: 'line' };
+const setOf = k => OLD_SET[k] || k;
+export const currentSet = () => EMOJI_SETS.includes(setOf(localStorage.getItem('sharik.emoji'))) ? setOf(localStorage.getItem('sharik.emoji')) : 'system';
 /** An element drawn in a set's font (the favourites keep the set each was chosen in). */
 export function inSet(el, set) { const f = SET_FONT[set]; if (f) el.style.setProperty('font-family', `'${f}', system-ui, sans-serif`); return el; }
 
 // favourites (2.5.2): from any set, kept with it; the first tab of the panel once there is one
 const FAV = 'sharik.emoji.fav', FAV_MAX = 64;
 export function favourites() {
-  try { return JSON.parse(localStorage.getItem(FAV) || '[]').filter(x => x && typeof x.e === 'string' && x.e.length <= 32 && EMOJI_SETS.includes(x.s)).slice(0, FAV_MAX); } catch (e) { return []; }
+  try { return JSON.parse(localStorage.getItem(FAV) || '[]').filter(x => x && typeof x.e === 'string' && x.e.length <= 32).map(x => ({ e: x.e, s: setOf(x.s) })).filter(x => EMOJI_SETS.includes(x.s)).slice(0, FAV_MAX); } catch (e) { return []; }
 }
 const isFav = e => favourites().some(x => x.e === e);
 /** Adds the emoji in the set used now, or takes it away. → true when it is a favourite now */

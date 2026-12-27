@@ -57,8 +57,9 @@
 - بصمات خطوط الرموز التعبيرية (SHA-256):
 ```
 6d90152ee0d29e82fe2a87793af5aa4b7ad13e6538360889e141e81ed299ee8e  app/vendor/emoji/twemoji.ttf      (Twemoji Mozilla 0.7.0)
-b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c  app/vendor/emoji/noto-color.ttf   (Noto-COLRv1)
-de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551  app/vendor/emoji/noto-mono.ttf    (Noto Emoji, variable)
+819aaf11c2410f4680c636c5dbb629b2d6cb7f0f6ddcd53c8a1a62b8cce32c11  app/vendor/emoji/fluent-flat.woff2     (Fluent Emoji Flat, COLRv1, 2.5.4)
+918126b7359c661bff26f9de2d917a540541321f7adc008f7ce7893a81e4f165  app/vendor/emoji/openmoji-color.woff2  (OpenMoji 17 colour, 2.5.4)
+25b8550f117e6890c363cf981d6f5fe2e5841ecca8c1dace2ce1b5701a7f7d6b  app/vendor/emoji/openmoji-line.woff2   (OpenMoji 17 black, 2.5.4)
 ```
 
 ## تشفير بيانات التطبيق (منذ 2.5.3)

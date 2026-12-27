@@ -468,7 +468,7 @@ function setTheme(th) { document.documentElement.dataset.theme = th; localStorag
 const TEXT_SIZES = { s: 0.9, m: 1, l: 1.12, xl: 1.25, xxl: 1.4 };
 const textSize = () => TEXT_SIZES[localStorage.getItem('sharik.textsize')] ? localStorage.getItem('sharik.textsize') : 'm';
 // 2.5.2: the look of the emoji, in the messages and the writing fields: the system's own, or a font the app carries
-// (Twemoji, Noto in colour, Noto in one colour, line-drawn like the app's icons). Only for this device; nothing is sent.
+// (2.5.4: Twemoji, Fluent flat, OpenMoji in colour, OpenMoji in lines). Only for this device; nothing is sent.
 const EMOJI_STYLES = EMOJI_SETS;
 const emojiStyle = currentSet;
 function setEmojiStyle(k) {

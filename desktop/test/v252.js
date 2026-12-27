@@ -90,16 +90,16 @@ const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.no
 
     // ---------------------------------------------------------------- the emoji sets, and favourites
     await P.waitForSelector('#emostyles');
-    check('six emoji sets', (await P.$$('#emostyles [data-emo]')).length === 6);
+    check('five emoji sets (2.5.4)', (await P.$$('#emostyles [data-emo]')).length === 5);
     await P.screenshot({ path: path.join(OUT, 'v252-appearance.png') });
     await P.click('#emostyles [data-emo="tw"]');
     const fontOk = await P.evaluate(async () => {
       const r = {};
-      for (const f of ['SharikEmojiTw', 'SharikEmojiNoto', 'SharikEmojiThin', 'SharikEmojiBold']) r[f] = (await document.fonts.load(`24px '${f}'`, '😀')).length;
+      for (const f of ['SharikEmojiTw', 'SharikEmojiFluent', 'SharikEmojiOpen', 'SharikEmojiLine']) r[f] = (await document.fonts.load(`24px '${f}'`, '😀')).length;
       r.digit = (await document.fonts.load(`24px 'SharikEmojiTw'`, '7')).length;      // the letters and digits are left alone
       r.set = document.documentElement.dataset.emoji; return r;
     });
-    check('each set\'s font loads (allowed by the page\'s rules)', fontOk.SharikEmojiTw >= 1 && fontOk.SharikEmojiNoto >= 1 && fontOk.SharikEmojiThin >= 1 && fontOk.SharikEmojiBold >= 1, JSON.stringify(fontOk));
+    check('each set\'s font loads (allowed by the page\'s rules)', fontOk.SharikEmojiTw >= 1 && fontOk.SharikEmojiFluent >= 1 && fontOk.SharikEmojiOpen >= 1 && fontOk.SharikEmojiLine >= 1, JSON.stringify(fontOk));
     check('only for emoji: no font taken for a digit', fontOk.digit === 0 && fontOk.set === 'tw', JSON.stringify(fontOk));
     await P.keyboard.press('Escape'); await P.evaluate(() => document.querySelector('#modals').replaceChildren());
     // reload: both kept before anything is drawn
@@ -110,19 +110,19 @@ const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.no
     const emo = await P.$('#emobtn'), eb = await emo.boundingBox();
     await P.mouse.move(eb.x + eb.width / 2, eb.y + eb.height / 2); await P.mouse.down(); await sleep(700); await P.mouse.up();
     check('a long press on the emoji button shows the sets', await P.waitForSelector('.dialog #emostyles', { timeout: 3000 }).then(() => true, () => false));
-    await P.click('.dialog #emostyles [data-emo="bold"]');
-    check('chosen there, the window closes', await waitFor(async () => !(await P.$('.dialog #emostyles')), 3000) && await P.evaluate(() => document.documentElement.dataset.emoji === 'bold'));
+    await P.click('.dialog #emostyles [data-emo="line"]');
+    check('chosen there, the window closes', await waitFor(async () => !(await P.$('.dialog #emostyles')), 3000) && await P.evaluate(() => document.documentElement.dataset.emoji === 'line'));
     await P.click('#emobtn'); await P.waitForSelector('#emopanel');
     check('a tap opens the panel as before', !!(await P.$('#emopanel .emogrid')));
     await P.click('#emopanel [data-cat="faces"]');
     const e1 = await P.$('#emopanel .emogrid .emo'), b1 = await e1.boundingBox(), first = await e1.getAttribute('data-e');
     await P.mouse.move(b1.x + 10, b1.y + 10); await P.mouse.down(); await sleep(700); await P.mouse.up();
     const fav = await P.evaluate(() => JSON.parse(localStorage.getItem('sharik.emoji.fav') || '[]'));
-    check('a long press on an emoji makes it a favourite, in the set used now', fav.length === 1 && fav[0].e === first && fav[0].s === 'bold', JSON.stringify(fav));
+    check('a long press on an emoji makes it a favourite, in the set used now', fav.length === 1 && fav[0].e === first && fav[0].s === 'line', JSON.stringify(fav));
     check('…and nothing was sent by that press', await P.evaluate(() => !document.querySelector('.composer textarea').value) && !(await Q.evaluate(f => [...document.querySelectorAll('#msgs .msg.in')].some(m => m.textContent.includes(f)), first)));
     await P.click('#emopanel [data-cat="fav"]');
     const favView = await P.evaluate(() => { const b = document.querySelector('#emopanel .emogrid .emo'); return b && { e: b.dataset.e, font: b.style.fontFamily }; });
-    check('the favourites tab shows it in its own set', favView && favView.e === first && /SharikEmojiBold/.test(favView.font), JSON.stringify(favView));
+    check('the favourites tab shows it in its own set', favView && favView.e === first && /SharikEmojiLine/.test(favView.font), JSON.stringify(favView));
     await P.click('#emobtn');
 
     // ---------------------------------------------------------------- asked to talk over the internet (B: the local edition)
