@@ -1573,3 +1573,16 @@ html[dir=ltr] .composer .tawrap textarea { padding-right: 4.6rem; }
 #stpres .btn { display: inline-flex; align-items: center; gap: .4rem; }
 .head .stline { color: var(--accent); }
 @media (max-width: 520px) { .stchip { max-width: 6.5rem; } .bar .title small { display: none; } }
+.banner.open .iconbtn { margin-inline-start: auto; }
+/* 2.5.4: numbered steps, close together, with their explanations folded */
+.step { display: flex; gap: .6rem; align-items: flex-start; padding: .55rem 0; border-bottom: 1px dashed var(--line); }
+.step:last-of-type { border-bottom: 0; }
+.stepn { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; font-weight: 800; font-size: .9rem; }
+.stepb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .4rem; }
+.stepb .section { margin: 0; padding: 0; border: 0; background: none; }
+details.more { font-size: .88rem; }
+details.more > summary { cursor: pointer; color: var(--muted); display: inline-flex; align-items: center; gap: .3rem; list-style: none; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary .ic { width: 14px; height: 14px; }
+details.more[open] > summary { color: var(--accent); }
+.stepnext { opacity: .8; }

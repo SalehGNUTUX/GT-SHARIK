@@ -192,7 +192,13 @@ function wire() {
     renderList(); if (ui.chat === chat) renderTyping();
     setTimeout(() => { renderList(); if (ui.chat === chat) renderTyping(); }, 5100);
   });
-  core.on('pair', p => pairDialog(p));
+  core.on('pair', p => {
+    pairDialog(p);
+    // 2.5.4: "allow adding me" was pressed and the person went elsewhere (the app in the background, to send the key):
+    // the request to confirm calls them back wherever they are
+    if (p && p.step === 'compare' && document.hidden && native.attention) native.attention(t('brand'), t('pairAskAway', (p.peer && p.peer.name) || '?'), 'pair');
+  });
+  core.on('addr-open', () => renderList());
   // asked to talk over the internet by a contact met at home (2.5.2), and their answer to mine
   core.on('ir-ask', from => {
     const who = core.displayName(from), local = core.info.edition !== 'global';
@@ -1071,6 +1077,13 @@ function lockSection() {
   draw();
   return box;
 }
+/** 2.5.4: a numbered step, and what explains it folded under "more" (closed until opened). */
+function step(n, title, ...body) {
+  return h('div', { class: 'step', 'data-step': n }, h('span', { class: 'stepn', text: String(n) }), h('div', { class: 'stepb' }, h('b', { text: title }), ...body));
+}
+function more(text, ...rest) {
+  return h('details', { class: 'more' }, h('summary', {}, icon('info'), t('moreInfo')), text ? h('p', { class: 'hint', text }) : null, ...rest);
+}
 const refreshBar = () => { const b = $('#app .bar'); if (b) b.replaceWith(topBar()); };
 
 // ------------------------------------------------------------------ what this device is connected to (net-state.js)
@@ -1125,6 +1138,17 @@ async function renderList() {
   const banners = [];
   if (ui.share) banners.push(h('button', { class: 'banner share', id: 'sharebanner', onclick: () => shareDialog() }, icon('share'), h('span', { text: t('shareInBanner', ui.share.items.length + (ui.share.text ? 1 : 0)) })));
   if (ui.update && ui.update.available) banners.push(h('button', { class: 'banner', id: 'updbanner', onclick: () => updateDialog() }, icon('download'), h('span', { text: t('updBanner', ui.update.latest) })));
+  // 2.5.4: while others may add me by my key or address: said on the main page, so nobody has to wait on the settings page
+  if (core.addrOpenUntil > Date.now()) {
+    const b = h('div', { class: 'banner open', id: 'openbanner' }, icon('link'), h('span', { id: 'openleft', text: t('openBanner', duration(Math.ceil((core.addrOpenUntil - Date.now()) / 1000))) }),
+      h('button', { class: 'iconbtn', id: 'openclose', type: 'button', title: t('openStop'), 'aria-label': t('openStop'), onclick: () => core.openByAddress(false) }, icon('close')));
+    banners.push(b);
+    if (!ui.openTick) ui.openTick = setInterval(() => {
+      const left = Math.ceil((core.addrOpenUntil - Date.now()) / 1000), el = document.getElementById('openleft');
+      if (left <= 0) { clearInterval(ui.openTick); ui.openTick = 0; renderList(); return; }
+      if (el) el.textContent = t('openBanner', duration(left));
+    }, 1000);
+  }
   if (near.length) banners.push(h('button', { class: 'banner', onclick: addDialog }, icon('house'), h('span', { text: t('nearbyBanner', near.length) })));
   const invs = core.pendingInvites().filter(i => !i.ok);
   if (invs.length) banners.push(h('button', { class: 'banner invite', id: 'invbanner', onclick: () => invitesDialog() }, icon('personAdd'), h('span', { text: invs.length === 1 ? inviteText(invs[0]) : t('invitesN', invs.length) })));
@@ -3053,9 +3077,12 @@ function dialog(name, title, content, footer, back) {
 function closeDialog() { clear($('#modals')); ui.dialog = null; ui.dlgBack = null; ui.setPass = false; ui.setSec = null; sounds.stop('preview-call'); sounds.stop('preview-msg'); }
 
 function addDialog() {
-  dialog('add', t('addTitle'), [h('p', { class: 'muted', text: t('addHint') }), h('div', { id: 'devs', class: 'devlist' }), h('div', { class: 'scan' }, h('i', { class: 'spinner' }), t('searching')),
-    btPairBox(), core.info.edition === 'global' ? h('button', { class: 'btn ghost wide', id: 'addbyaddr', onclick: () => settingsDialog('remote') }, icon('globe'), t('addByAddr')) : null,
-    h('p', { class: 'hint' }, icon('shield'), t('pairWhy'))]);
+  // 2.5.4: the same few steps on both devices, close together; the explanations folded
+  dialog('add', t('addTitle'), [
+    step(1, t('addStep1'), more(t('addHint'))),
+    step(2, t('addStep2'), h('div', { id: 'devs', class: 'devlist' }), h('div', { class: 'scan' }, h('i', { class: 'spinner' }), t('searching'))),
+    step(3, t('addStep3'), more(t('pairWhy'))),
+    btPairBox(), core.info.edition === 'global' ? h('button', { class: 'btn ghost wide', id: 'addbyaddr', onclick: () => settingsDialog('remote') }, icon('globe'), t('addByAddr')) : null]);
   if (native.bt) core.btLookNow();
   renderAddList();
 }
@@ -3076,8 +3103,7 @@ function btPairBox() {
     let ok = false; try { ok = await native.bt.visible(); } catch (e) {}
     say.textContent = t(ok ? 'btVisibleOn' : 'btDenied');
   } }, icon('smartphone'), t('btVisible'));
-  return h('div', { class: 'btpair' }, h('b', {}, icon('link'), ' ', t('btPairTitle')), h('p', { class: 'muted', text: t('btPairHint') }),
-    h('div', { class: 'btrow' }, vis, find), say);
+  return h('div', { class: 'btpair' }, h('b', {}, icon('link'), ' ', t('btPairTitle')), h('div', { class: 'btrow' }, vis, find), say, more(t('btPairHint')));
 }
 
 function renderAddList() {
@@ -3659,9 +3685,12 @@ const SECTION_BODY = {
   },
   devices() {
     const L = core.link, live = () => ui.setSec === 'devices';
-    const out = [h('p', { class: 'hint', text: t('linkIntro') })];
+    const out = [more(t('linkIntro'), h('p', { class: 'hint' }, icon('shield'), t('linkPrivacy')))];
     let hist = histDefault();
-    out.push(h('div', { class: 'field' }, h('span', { text: t('linkHistoryDefault') }), histPicker(() => hist, v => { hist = v; localStorage.setItem('sharik.linkHistory', v); }, 'linkhistdef')));
+    const histField = h('div', { class: 'field' }, h('span', { text: t('linkHistoryDefault') }), histPicker(() => hist, v => { hist = v; localStorage.setItem('sharik.linkHistory', v); }, 'linkhistdef'));
+    // 2.5.4: not linked yet: the three steps, close together (which device does what); the rest folded
+    const steps = !L.linked && !L.openUntil();
+    if (!steps) out.push(histField);
     if (L.linked) {
       out.push(h('div', { class: 'section', id: 'linklist' }, h('b', { text: t('linkMine', L.devices().length) }), L.devices().map(d => h('div', { class: 'dev', 'data-dev': d.id },
         h('div', { class: 'di' }, icon(d.type === 'phone' ? 'smartphone' : 'computer')),
@@ -3679,11 +3708,14 @@ const SECTION_BODY = {
         core.iroh ? h('div', { class: 'fp irkey', dir: 'ltr', text: core.iroh.match(/.{1,8}/g).join(' ') }) : null, keyShareButtons(),
         ui.hasCam ? h('button', { class: 'btn wide', id: 'linkscannew', onclick: () => qrScanDialog('J', text => admitByQr(text), () => settingsDialog('devices')) }, icon('qr'), t('linkScanNew')) : null,
         h('button', { class: 'btn', onclick: () => { L.closeLinking(); settingsDialog('devices'); } }, icon('close'), t('cancel'))));
-    } else if (!L.linked || (L.central && L.devices().length < 4)) out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide primary', id: 'linknew', onclick: () => linkOpenDialog() }, icon('link'), t('linkNew'))));
+    } else if (steps) out.push(step(1, t('linkStep1'), h('button', { class: 'btn wide primary', id: 'linknew', onclick: () => linkOpenDialog() }, icon('link'), t('linkNew')), more(null, histField)));
+    else if (!L.linked || (L.central && L.devices().length < 4)) out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide primary', id: 'linknew', onclick: () => linkOpenDialog() }, icon('link'), t('linkNew'))));
     else if (L.central) out.push(h('p', { class: 'hint', text: t('linkFull') }));
     if (!L.linked) {
       const fresh = !core.contacts.size && !core.groups.size;
-      out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide', id: 'linkjoin', disabled: !fresh, onclick: () => linkJoinDialog() }, icon('smartphone'), t('linkJoin')), h('p', { class: 'hint', text: fresh ? t('linkJoinHint') : t('linkJoinNotFresh') })));
+      const join = h('button', { class: 'btn wide', id: 'linkjoin', disabled: !fresh, onclick: () => linkJoinDialog() }, icon('smartphone'), t('linkJoin'));
+      if (steps) out.push(step(2, t('linkStep2'), join, fresh ? more(t('linkJoinHint')) : h('p', { class: 'hint', text: t('linkJoinNotFresh') })), step(3, t('linkStep3')));
+      else out.push(h('div', { class: 'section' }, join, h('p', { class: 'hint', text: fresh ? t('linkJoinHint') : t('linkJoinNotFresh') })));
       // this device has its own contacts: the other account comes in as a second account here, and this one stays as it is
       if (!fresh && A.list().length < A.MAX_ACCOUNTS) out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide primary', id: 'linkjoinacct', onclick: () => addAccount(true) }, icon('plus'), t('linkJoinNewAcct')), h('p', { class: 'hint', text: t('linkJoinNewAcctHint') })));
     } else if (!L.central) {
@@ -3692,7 +3724,6 @@ const SECTION_BODY = {
     } else if (L.devices().length === 1 && !until) {
       out.push(h('div', { class: 'section' }, h('button', { class: 'btn wide ghost', id: 'linkstop', onclick: async () => { if (!await ask(t('confirmLinkStop'), { ok: t('linkStop'), danger: true })) return; await L.leave(); settingsDialog('devices'); } }, icon('close'), t('linkStop'))));
     }
-    out.push(h('p', { class: 'hint' }, icon('shield'), t('linkPrivacy')));
     return [out, null];
   },
   profile() {
@@ -3878,7 +3909,7 @@ const SECTION_BODY = {
       };
       tickOpen();
       const timer = setInterval(() => { if (!open.isConnected) { clearInterval(timer); return; } tickOpen(); }, 1000);
-      common.append(h('div', { class: 'section' }, open, h('p', { class: 'hint', text: t('vpnOpenHint') })));
+      common.append(h('div', { class: 'section' }, open, more(t('vpnOpenHint'))));
     };
     const adding = async (label, run, found) => {
       pairDialog({ role: 'out', peer: { name: label }, step: 'wait' });
@@ -3893,24 +3924,25 @@ const SECTION_BODY = {
       if (!live()) return;
       clear(ibox);
       if (!native.net.setIroh) { ibox.append(h('p', { class: 'hint', text: t('irPhoneLater') })); return; }
-      ibox.append(h('b', { text: t('irTitle') }), h('p', { class: 'hint', text: t('irText') }),
-        h('p', { class: 'hint', id: 'irvideo' }, icon('video'), t('irVideo')),
+      // 2.5.4: numbered steps close together; what explains them is folded away
+      ibox.append(step(1, t('irStep1'),
         h('label', { class: 'pick' }, h('input', { type: 'checkbox', id: 'iron', checked: !!core.iroh, onchange: async e => {
           const want = e.target.checked; e.target.disabled = true;
           const k = await core.setIroh(want);
           if (want && !k) toast(t('vpnFailed'));
           drawIr(); drawCommon();
-        } }), h('span', { text: t('irOn') })));
-      if (!core.iroh) return;
+        } }), h('span', { text: t('irOn') })),
+        more(t('irText'), h('p', { class: 'hint', id: 'irvideo' }, icon('video'), t('irVideo')), h('p', { class: 'hint' }, icon('shield'), t('irPrivacy')))));
+      if (!core.iroh) { ibox.append(h('p', { class: 'hint stepnext', text: t('irStepsAfter') }), common); return; }
       const key = core.iroh;
-      ibox.append(h('div', { class: 'section' }, h('b', { text: t('irMine') }),
+      ibox.append(step(2, t('irStep2'), common,
         h('div', { class: 'fp irkey', id: 'irkey', dir: 'ltr', text: key.match(/.{1,8}/g).join(' ') }),
         h('div', { class: 'vpnrow' },
           h('button', { class: 'btn', id: 'ircopy', onclick: async () => { await native.share.text(key).catch(() => {}); toast(t('irCopied')); } }, icon('copy'), t('irCopy')),
           core.irohPrev ? null : h('button', { class: 'btn ghost', id: 'irrenew', onclick: async () => {
             if (!(await ask(t('irRenewAsk'), { ok: t('irRenew') }))) return;
             await core.renewIroh(); drawIr();
-          } }, icon('refresh'), t('irRenew')))));
+          } }, icon('refresh'), t('irRenew'))), more(t('irMine'))));
       if (core.irohPrev) {
         const names = core.waitingForKey().map(id => id === core.myId ? t('irMyDevices') : core.displayName(id)), who = names.slice(0, 6).join(t('irComma')) + (names.length > 6 ? '…' : '');
         ibox.append(h('div', { class: 'section notice', id: 'irprev' }, h('b', { text: t('irPrev') }), h('p', { class: 'hint', text: names.length ? t('irPrevText', who) : t('irPrevDone') }),
@@ -3924,8 +3956,7 @@ const SECTION_BODY = {
         if (!k) { toast(t('vpnBad')); return; }
         adding(k.slice(0, 8) + '…', () => core.pairByKey(k), x => x.ir === k);
       } }, icon('personAdd'), t('vpnAdd'));
-      ibox.append(h('div', { class: 'section' }, h('b', { text: t('irAddTitle') }), keyField('irpeer', go), h('p', { class: 'hint', text: t('irAddHint') })),
-        h('p', { class: 'hint' }, icon('shield'), t('irPrivacy')));
+      ibox.append(step(3, t('irStep3'), keyField('irpeer', go), more(t('irAddHint'))));
     };
     // a virtual network
     const draw = async () => {
@@ -3956,7 +3987,7 @@ const SECTION_BODY = {
     drawIr(); draw(); drawCommon();
     // the virtual network is for those who have one already: folded away, open by itself when it is on
     const adv = h('details', { class: 'vpnadv', id: 'vpnadv', ...(core.overlay ? { open: true } : {}) }, h('summary', { text: t('vpnAdvanced') }), box);
-    return [[h('p', { class: 'hint' }, icon('globe'), t('remoteText')), common, ibox, adv]];
+    return [[more(t('remoteText')), native.net.setIroh ? null : common, ibox, adv]];
   },
 
   files() {
