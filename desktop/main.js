@@ -370,6 +370,20 @@ function setupIpc() {
     if (media.size > 500) media.delete(media.keys().next().value);
     return { url: '/__media/' + token, type };
   });
+  // 2.5.4: one of our sealed files, a piece at a time (at most 1 MiB), only from the Downloads folder and only when sealed
+  handle('fs:read', (p, off, len) => {
+    if (!inDownloads(p) || !String(p).endsWith('.sharik') || !(off >= 0) || !(len > 0 && len <= 1 << 20)) return null;
+    const fd = fs.openSync(p, 'r');
+    try {
+      const size = fs.fstatSync(fd).size, head = Buffer.alloc(8);
+      fs.readSync(fd, head, 0, 8, 0);
+      if (head.toString('latin1') !== 'GTSHRK01') return null;
+      const n = Math.max(0, Math.min(len, size - off)), b = Buffer.alloc(n);
+      let got = 0; while (got < n) { const r = fs.readSync(fd, b, got, n - got, off + got); if (!r) break; got += r; }
+      return { b: new Uint8Array(b.buffer, b.byteOffset, got), size };
+    } finally { fs.closeSync(fd); }
+  });
+  handle('fs:sealed-pending', () => { const m = sealedWaiting; sealedWaiting = null; return m; });
   handle('fs:show', p => { if (inDownloads(p)) shell.showItemInFolder(p); else shell.openPath(downloadsDir()); });
   // a received file that could run something (script, launcher, program) is only shown in its folder, never opened
   // a received file in the app the system has for it (2.4.0: also install packages, after the person said yes; the
@@ -523,7 +537,29 @@ app.whenReady().then(() => {
   buildTray();
 });
 
-app.on('second-instance', () => showWindow());
+/**
+ * 2.5.4: a sealed file (".sharik") opened with the app: only its header is read (the format's name and its message's
+ * id); the page finds the message and shows the file after the lock. Any other file given is ignored.
+ */
+function sealedArg(argv) {
+  for (const a of argv || []) {
+    if (typeof a !== 'string' || !a.endsWith('.sharik')) continue;
+    try {
+      const fd = fs.openSync(a, 'r'), b = Buffer.alloc(82); const n = fs.readSync(fd, b, 0, 82, 0); fs.closeSync(fd);
+      if (n < 18 || b.toString('latin1', 0, 8) !== 'GTSHRK01' || b[8] !== 1) continue;
+      const mid = b.toString('latin1', 10, 10 + b[9]);
+      if (/^[0-9a-f]{24}$/.test(mid)) return mid;
+    } catch (e) {}
+  }
+  return null;
+}
+let sealedWaiting = null;
+function sealedOpen(argv) {
+  const mid = sealedArg(argv); if (!mid) return;
+  if (win && !win.isDestroyed() && !win.webContents.isLoading()) emit('ui:sealed', mid); else sealedWaiting = mid;
+}
+app.on('second-instance', (_e, argv) => { showWindow(); sealedOpen(argv); });
+app.whenReady().then(() => { const mid = sealedArg(process.argv); if (mid) sealedWaiting = mid; });     // taken by the page once it is up
 app.on('before-quit', () => {
   quitting = true;
   // quitting always ends: nothing left open (a link, the internet endpoint) may keep the computer waiting

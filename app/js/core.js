@@ -7,6 +7,7 @@ import * as A from './accounts.js';
 import { isAvatar, groupPic } from './avatars.js';
 import { Link, newer } from './link.js';
 import { isEmoji } from './emoji.js';
+import { SealWriter, newFileKey, sealedSize, EXT as SEALED_EXT } from './vault-file.js';
 
 const CHUNK = 256 * 1024;
 const WINDOW = 8 * 1024 * 1024;            // bytes a sender may have in flight before the receiver confirms
@@ -1477,16 +1478,34 @@ export class Core {
     if (!F || !F.open || !F.write || !F.commit || !blob || !blob.size) return null;
     let h = null;
     try {
-      h = await F.open(name, blob.size);
-      for (let at = 0; at < blob.size; at += KEEP_PIECE) await F.write(h, new Uint8Array(await blob.slice(at, at + KEEP_PIECE).arrayBuffer()));
-      const p = await F.commit(h); h = null;
+      h = await this._diskSink(mid, name, blob.size);
+      for (let at = 0; at < blob.size; at += KEEP_PIECE) await h.write(new Uint8Array(await blob.slice(at, at + KEEP_PIECE).arrayBuffer()));
+      const p = await h.commit(); const enc = h.enc; h = null;
       if (typeof p !== 'string' || !p) return null;
-      await this._update(mid, x => { if (x.file && x.from === this.myId) x.file.path = p; });
+      await this._update(mid, x => { if (x.file && x.from === this.myId) { x.file.path = p; if (enc) x.file.enc = enc; } });
       return p;
     } catch (e) {
-      if (h !== null && F.abort) await F.abort(h).catch(() => {});
+      if (h !== null) await h.abort().catch(() => {});
       return null;
     }
+  }
+
+  /**
+   * 2.5.4: where a chat's file is written on the disk: as it is, or sealed ("<name>.sharik", vault-file.js) while the
+   * app's data is encrypted (sealFiles, set by the interface). → { write, commit, abort, enc? }; enc = { k, v } is kept
+   * in the message (itself sealed in the storage) and never leaves this device.
+   */
+  async _diskSink(mid, name, size) {
+    const F = this.native.files;
+    if (!(this.sealFiles && this.sealFiles()) || !F.read) {
+      const h = await F.open(name, size);
+      return { write: b => F.write(h, b), commit: () => F.commit(h), abort: () => F.abort(h) };
+    }
+    const k = newFileKey(), h = await F.open(name + SEALED_EXT, sealedSize(mid, size));
+    let w;
+    try { w = await new SealWriter(k, mid, b => F.write(h, b)).start(); }
+    catch (e) { await F.abort(h).catch(() => {}); throw e; }
+    return { enc: { k, v: 1 }, write: b => w.write(b), commit: async () => { await w.end(); return F.commit(h); }, abort: () => F.abort(h) };
   }
 
   async _newOutgoing(chat, body, blob) {
@@ -2020,7 +2039,7 @@ export class Core {
     const msg = { id: m.id, chat, from, ts, kind, file: { name: cleanFileName(m.file.name), size, mime, inApp, dur: Number(m.file.dur) || undefined }, state: 'receiving', progress: 0, ...this._meta(m) };
     const f = { msg, got: 0, parts: inApp ? [] : null, handle: null, lastAck: 0, lastEmit: 0, dev: conn.dev };
     if (!inApp || kind === 'image') {
-      try { f.handle = await this.native.files.open(msg.file.name, size); }
+      try { f.handle = await this._diskSink(msg.id, msg.file.name, size); if (f.handle.enc) msg.file.enc = f.handle.enc; }
       catch (e) { msg.state = 'failed'; msg.error = /space/.test(e.message) ? 'space' : 'disk'; await this._put(msg); this.emit('message', msg); this._send(conn, { t: 'fcancel', id: m.id, why: msg.error }); return; }
     }
     this.inFiles.set(from + '|' + m.id, f);
@@ -2036,7 +2055,7 @@ export class Core {
     if (!f || f.dev !== conn.dev) return;
     if (f.got + bytes.length > f.msg.file.size) { this._send(conn, { t: 'fcancel', id: fid, why: 'size' }); await this._failIncoming(k, f); return; }
     if (f.parts) f.parts.push(bytes.slice());
-    if (f.handle) await this.native.files.write(f.handle, bytes);
+    if (f.handle) await f.handle.write(bytes);
     f.got += bytes.length;
     if (f.got - f.lastAck >= 2 * 1024 * 1024) { f.lastAck = f.got; this._send(conn, { t: 'fack', id: fid, n: f.got }); }
     if (Date.now() - f.lastEmit > 250) { f.lastEmit = Date.now(); this.emit('progress', fid, f.got / f.msg.file.size); }
@@ -2049,7 +2068,7 @@ export class Core {
     const msg = f.msg;
     if (f.got !== msg.file.size) { await this._failIncoming(k, f); return; }
     if (f.parts) await S.blobs.put(msg.id, new Blob(f.parts, { type: msg.file.mime }));
-    if (f.handle) { try { msg.file.path = await this.native.files.commit(f.handle); } catch (e) { msg.state = 'failed'; } }
+    if (f.handle) { try { msg.file.path = await f.handle.commit(); } catch (e) { msg.state = 'failed'; } }
     if (msg.state !== 'failed') msg.state = 'unread';
     delete msg.progress;
     await this._put(msg);
@@ -2060,7 +2079,7 @@ export class Core {
 
   async _failIncoming(k, f) {
     this.inFiles.delete(k);
-    if (f.handle) await this.native.files.abort(f.handle).catch(() => {});
+    if (f.handle) await f.handle.abort().catch(() => {});
     f.msg.state = f.userCancel ? 'cancelled' : 'failed';
     delete f.msg.progress;
     await this._put(f.msg);

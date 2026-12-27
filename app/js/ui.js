@@ -1,5 +1,6 @@
 // The messenger interface. Only DOM calls and textContent: nothing a peer sends is ever parsed as HTML.
 import { Core, STATUS_KEYS, cleanStatus } from './core.js';
+import { openSealed } from './vault-file.js';
 import { Calls } from './calls.js';
 import { GroupCalls } from './gcalls.js';
 import { Games } from './games.js';
@@ -123,6 +124,7 @@ async function boot() {
   const sealedStart = !!(await vault.load());
   if (sealedStart) await vaultGate();
   core = new Core(native);
+  core.sealFiles = () => vault.enabled;          // 2.5.4: with the app's data encrypted, the chats' files on the disk are sealed too
   await core.init();
   if (vault.meta && !vault.meta.done) vault.run().catch(e => console.error(e));      // an encryption not finished last time
   await walls.load(id => core.contacts.has(id) || core.groups.has(id));
@@ -141,6 +143,9 @@ async function boot() {
   initLock();
   // 2.5.2: the app opened by a tap on a notification before the page was up: that chat now
   if (native.takeAct) setTimeout(async () => { try { const a = await native.takeAct(); if (a) window.__sharikAct(a); } catch (e) {} }, 300);
+  // 2.5.4: a sealed file opened with the app on a computer (now, or what started it)
+  if (native.files && native.files.onSealed) native.files.onSealed(mid => window.__sharikAct('file:' + mid));
+  if (native.files && native.files.sealedPending) setTimeout(async () => { try { const mid = await native.files.sealedPending(); if (mid) window.__sharikAct('file:' + mid); } catch (e) {} }, 300);
   // a call goes on with the app off the screen: a phone may pause the other side's sound then; it plays on
   document.addEventListener('visibilitychange', () => {
     if (!(calls.call || gcalls.call)) return;
@@ -1481,8 +1486,9 @@ async function blobUrl(id) {
  * it (on Android, Android's own choice). An install package only after a yes (the system's installer asks again);
  * what could run something by itself is shown in its folder instead.
  */
-async function openReceived(f, sure = false) {
+async function openReceived(f, sure = false, m = null) {
   if (!f || !f.path) return;
+  if (f.enc) { if (m) sealedView(m); return; }        // 2.5.4: sealed: shown here; outside only as a plain copy
   const said = r => {
     if (r === 'install') { ask(t('installAsk', f.name), { ok: t('installOpen') }).then(y => { if (y) openReceived(f, true); }); return; }
     if (r === 'shown') toast(t('riskyShown'), 6000);
@@ -1509,7 +1515,7 @@ function fileCard(m, mine) {
   const acts = h('div', { class: 'acts' });
   if (busy) acts.append(h('button', { title: t('cancel'), onclick: () => core.cancelTransfer(m.id) }, icon('close')));
   if (f.path && !busy) {
-    acts.append(h('button', { title: t('openWithApp'), 'aria-label': t('openWithApp'), class: 'fopen', onclick: () => openReceived(f) }, icon('download')),
+    acts.append(h('button', { title: t('openWithApp'), 'aria-label': t('openWithApp'), class: 'fopen', onclick: () => openReceived(f, false, m) }, icon(f.enc ? 'lock' : 'download')),
       h('button', { title: t('showFolder'), onclick: () => native.files.show(f.path) }, icon('folder')));
   }
   const card = h('div', { class: 'filecard' },
@@ -1538,7 +1544,7 @@ function mediaBox(m, mine, keep = true) {
   const el = h(kind, { class: 'mplay', preload: 'metadata', ...(kind === 'video' ? { playsinline: '', poster: BLANK } : { controls: '' }) });
   if (kind === 'audio') ear.hook(el);
   const acts = h('div', { class: 'macts' });
-  const outside = () => h('button', { class: 'btn fopen', onclick: () => openReceived(f) }, icon('play'), t('openOutside'));
+  const outside = () => h('button', { class: 'btn fopen', onclick: () => openReceived(f, false, m) }, icon(f.enc ? 'lock' : 'play'), t(f.enc ? 'sealedOpen' : 'openOutside'));
   if (f.path) acts.append(outside(), h('button', { class: 'btn', title: t('showFolder'), onclick: () => native.files.show(f.path) }, icon('folder'), t('showFolder')));
   const head = h('div', { class: 'mhead' }, h('div', { class: 'fi' }, icon(kind === 'video' ? 'video' : 'music')),
     h('div', { class: 'fn' }, rollTitle(f.name), h('span', { text: size(f.size || 0) })));
@@ -1568,7 +1574,11 @@ function mediaBox(m, mine, keep = true) {
   setTimeout(() => { if (el.isConnected && el.getAttribute('src') && el.readyState === 0) cannot(); }, 12000);   // a file of this device answers at once
   el.addEventListener('play', () => quiet(el));
   (async () => {
-    if (f.path && native.files && native.files.media) { const r = await native.files.media(f.path).catch(() => null); if (r && /^\/__media\/[0-9a-f]{24}$/.test(r.url)) src = r.url; }
+    if (f.path && f.enc) {             // 2.5.4: sealed: opened in memory (a very large one only when asked)
+      if (f.size > SEALED_AUTO) { const go = el.closest('.vwrap') || el; go.replaceWith(h('button', { class: 'btn fopen', type: 'button', onclick: () => sealedView(m) }, icon('lock'), t('sealedOpen'))); return; }
+      const b = await sealedBlob(m).catch(() => null);
+      if (b) { src = ui.urls.get(m.id) || URL.createObjectURL(b); ui.urls.set(m.id, src); if (kind === 'audio') ear.hook(el, () => b); }
+    } else if (f.path && native.files && native.files.media) { const r = await native.files.media(f.path).catch(() => null); if (r && /^\/__media\/[0-9a-f]{24}$/.test(r.url)) src = r.url; }
     if (!src && mine) {
       const b = core.outFiles.get(m.id);
       if (b) { src = ui.urls.get(m.id) || URL.createObjectURL(b); ui.urls.set(m.id, src); if (kind === 'audio') ear.hook(el, () => b); }   // kept: the list of files being sent forgets it
@@ -1662,7 +1672,7 @@ async function galOpen(m, k, photos = null) {
       [h('button', { class: 'btn', onclick: () => { closeDialog(); galToChat(m); } }, icon('comments'), t('galInChat'))], galBack);
     return;
   }
-  if (m.file.path) openReceived(m.file); else toast(t('fileGone'));
+  if (m.file.path) openReceived(m.file, false, m); else toast(t('fileGone'));
 }
 /** The file gallery on its own, from the top bar (2.4.9); its inner views come back to where it was opened. */
 function galleryDialog() {
@@ -1680,7 +1690,8 @@ function galMenu(m) {
   sheet(m.kind === 'voice' ? t('voiceMsg') : m.file.name, [
     ['share', t('shareMsg'), '', () => shareSheet([m]), 'galshare'],
     ['comments', t('galInChat'), chatTitle(m.chat), () => galToChat(m), 'galchat'],
-    m.file.path ? ['download', t('openWithApp'), '', () => openReceived(m.file), 'galopen'] : null,
+    m.file.path ? ['download', t(m.file.enc ? 'sealedOpen' : 'openWithApp'), '', () => openReceived(m.file, false, m), 'galopen'] : null,
+    m.file.enc ? ['save', t('saveCopy'), t('sealedPlainHint'), () => saveCopy(m), 'galsaveplain'] : null,
     m.file.path ? ['folder', t('showFolder'), '', () => native.files.show(m.file.path), 'galfolder'] : null,
     // 2.5.4: what is kept only in the app (voice messages, photos): a copy in the Downloads folder, to keep or play elsewhere
     !m.file.path && m.file.inApp && native.files && native.files.open ? ['save', t('saveCopy'), t('galSaveHint'), () => saveCopy(m), 'galsave'] : null,
@@ -2506,7 +2517,8 @@ function msgMenu(e, m) {
   if (m.chat === ui.chat && core.editable(m)) items.push(['edit', t('editMsg'), () => startEdit(m)]);
   if (shareable(m)) items.push(['forward', t('forward'), () => forwardDialog([m])], ['share', t('shareMsg'), () => shareSheet([m])]);
   if (!ui.sel) items.push(['selectAll', t('select'), () => enterSelect(m)]);
-  if (m.file && m.file.path && m.kind === 'file') items.push(['download', t('openWithApp'), () => openReceived(m.file)]);
+  if (m.file && m.file.path && m.kind === 'file') items.push(['download', t(m.file.enc ? 'sealedOpen' : 'openWithApp'), () => openReceived(m.file, false, m)]);
+  if (m.file && m.file.enc) items.push(['save', t('saveCopy'), () => saveCopy(m)]);
   if (m.file && m.file.path) items.push(['folder', t('showFolder'), () => native.files.show(m.file.path)]);
   if (m.from === core.myId && (m.state === 'failed' || (m.state === 'cancelled' && m.file))) items.push(['refresh', t(m.state === 'cancelled' ? 'resend' : 'retry'), () => resend(m)]);
   if (m.state === 'sending' || m.state === 'receiving') items.push(['close', t('cancel'), () => core.cancelTransfer(m.id)]);
@@ -2771,7 +2783,45 @@ function shareable(m) {
   if (!m.file || !['image', 'voice', 'file'].includes(m.kind)) return false;
   return !['receiving', 'failed', 'cancelled'].includes(m.state);
 }
-async function msgBlob(m) { return (m.file && m.file.inApp ? await S.blobs.get(m.id) : null) || core.outFiles.get(m.id) || null; }
+async function msgBlob(m) { return (m.file && m.file.inApp ? await S.blobs.get(m.id) : null) || core.outFiles.get(m.id) || (m.file && m.file.enc ? await sealedBlob(m).catch(() => null) : null) || null; }
+
+// ------------------------------------------------------------------ sealed files (2.5.4, vault-file.js)
+const SEALED_AUTO = 150 * 1024 * 1024;           // larger: opened only when asked (it is opened in memory)
+const SEALED_MAX = 1024 * 1024 * 1024;
+/** A message's sealed file, opened in memory; null when it is gone or not sealed. Throws when it was changed. */
+async function sealedBlob(m) {
+  const f = m && m.file; if (!f || !f.enc || !f.path || !native.files || !native.files.read) return null;
+  const first = await native.files.read(f.path, 0, 82); if (!first) return null;
+  const read = async (off, len) => { const r = await native.files.read(f.path, off, len); if (!r) throw new Error('gone'); return r.b; };
+  return openSealed(f.enc.k, m.id, read, first.size, { mime: m.kind === 'image' ? (f.mime || 'image/jpeg') : sealedMime(f.name), maxBytes: SEALED_MAX });
+}
+const sealedMime = n => /\.(jpe?g)$/i.test(n) ? 'image/jpeg' : /\.png$/i.test(n) ? 'image/png' : /\.webp$/i.test(n) ? 'image/webp' : /\.gif$/i.test(n) ? 'image/gif'
+  : /\.(mp4|m4v|mov)$/i.test(n) ? 'video/mp4' : /\.webm$/i.test(n) ? 'video/webm' : /\.(mp3)$/i.test(n) ? 'audio/mpeg' : /\.(m4a|aac)$/i.test(n) ? 'audio/mp4'
+  : /\.(ogg|oga|opus)$/i.test(n) ? 'audio/ogg' : /\.wav$/i.test(n) ? 'audio/wav' : /\.pdf$/i.test(n) ? 'application/pdf' : /\.txt$/i.test(n) ? 'text/plain' : 'application/octet-stream';
+/** A sealed file shown in the app: a photo, a video or a sound here; any other kind only as a plain copy, after the lock. */
+async function sealedView(m) {
+  const f = m.file;
+  dialog('sealed', f.name, [h('div', { class: 'spinner big' }), h('p', { class: 'center', text: t('sealedOpening') })]);
+  let b = null, err = '';
+  try { b = await sealedBlob(m); } catch (e) { err = String(e && e.message || ''); }
+  if (ui.dialog !== 'sealed') return;
+  if (!b) { closeDialog(); toast(t(err === 'too big' ? 'sealedTooBig' : err ? 'sealedBroken' : 'fileGone'), 7000); return; }
+  const url = URL.createObjectURL(b), kind = b.type.split('/')[0];
+  const plain = h('button', { class: 'btn', id: 'sealedplain', type: 'button', onclick: async () => { closeDialog(); const p = await saveCopy(m); if (p && kind !== 'image' && kind !== 'video' && kind !== 'audio') openReceived({ path: p, name: f.name }); } }, icon('save'), t('saveCopy'));
+  if (kind === 'image') { closeDialog(); viewer(m, url, null, { gal: true }); return; }
+  const body = [h('p', { class: 'muted', dir: 'auto', text: chatTitle(m.chat) + ' · ' + day(m.ts) + ' ' + time(m.ts) + ' · ' + size(f.size || b.size) })];
+  if (kind === 'video') body.push(h('video', { class: 'mplay', controls: '', playsinline: '', src: url }));
+  else if (kind === 'audio') { const a = h('audio', { class: 'mplay', controls: '', src: url }); ear.hook(a, () => b); body.push(a); }
+  else body.push(h('p', { class: 'hint' }, icon('lock'), t('sealedDocHint')));
+  body.push(h('p', { class: 'hint' }, icon('shield'), t('sealedPlainHint')));
+  dialog('sealed', f.name, body, [plain, h('button', { class: 'btn', type: 'button', onclick: () => { closeDialog(); galToChat(m); } }, icon('comments'), t('galInChat'))]);
+}
+/** A sealed file opened from the file manager: its message (and so its key) is looked for on this device. */
+async function sealedFromOutside(mid) {
+  const m = await S.messages.get(mid).catch(() => null);
+  if (!m || !m.file || !m.file.enc) { toast(t('sealedUnknown'), 8000); return; }
+  sealedView(m);
+}
 /** Chats one can write to now: contacts added with the code, and groups that accept my messages. */
 function chatTargets() {
   return [...core.contacts.values()].filter(c => !c.needsRepair && core.isDirect(c.id)).map(c => ({ id: c.id, name: c.nick || c.name }))
@@ -2844,6 +2894,7 @@ async function copyImage(m) {
   catch (e) { toast(t('shareFailed')); }
 }
 /** A copy in Downloads › GT-SHARIK (where received files go), through the same safe writer. */
+/** A plain copy in the Downloads folder (→ where it went, or null). */
 async function saveCopy(m) {
   // 2.5.4: with the app's data encrypted, a copy in the clear outside the app is given only after the lock (or the fingerprint)
   if (vault.enabled && !(await askMe())) return;
@@ -2852,8 +2903,9 @@ async function saveCopy(m) {
   try {
     hd = await native.files.open(m.file.name, blob.size);
     for (let o = 0; o < blob.size; o += 512 * 1024) await native.files.write(hd, new Uint8Array(await blob.slice(o, o + 512 * 1024).arrayBuffer()));
-    await native.files.commit(hd); hd = null;
+    const p = await native.files.commit(hd); hd = null;
     toast(t('savedCopy'));
+    return p;
   } catch (e) {
     if (hd !== null) native.files.abort(hd).catch(() => {});
     toast(/space/.test(e && e.message) ? t('noSpace') : t('shareFailed'));
@@ -3748,7 +3800,7 @@ const SECTION_BODY = {
       h('div', { class: 'section' }, h('b', { text: t('theme') }), h('div', { class: 'seg' },
         h('button', { class: 'btn' + (dark ? ' on' : ''), onclick: () => { setTheme('dark'); again(); } }, icon('moon'), t('themeDark')),
         h('button', { class: 'btn' + (!dark ? ' on' : ''), onclick: () => { setTheme('light'); again(); } }, icon('sun'), t('themeLight')))),
-      h('div', { class: 'section', id: 'emosec' }, h('b', { text: t('emoStyle') }), emojiStylePicker(), h('p', { class: 'hint', text: t('emoStyleHint') })),
+      h('div', { class: 'section', id: 'emosec' }, h('b', { text: t('emoStyle') }), emojiStylePicker(), h('p', { class: 'hint', text: t('emoStyleHint') }), h('p', { class: 'hint small', id: 'emocredits', dir: 'ltr', text: 'Twemoji (CC BY 4.0) · Fluent Emoji by Microsoft (MIT) · All emojis designed by OpenMoji – the open-source emoji and icon project. License: CC BY-SA 4.0' })),
       h('div', { class: 'section', id: 'textsize' }, h('b', { text: t('textSize') }), h('div', { class: 'seg tsseg' },
         Object.keys(TEXT_SIZES).map(k => h('button', { class: 'btn' + (textSize() === k ? ' on' : ''), 'data-ts': k, title: t('ts_' + k), 'aria-label': t('ts_' + k), css: { 'font-size': TEXT_SIZES[k] + 'em' }, onclick: () => { setTextSize(k); render(); settingsDialog('appearance'); } }, t('tsLetter')))),
         h('p', { class: 'hint', text: t('textSizeHint', t('ts_' + textSize())) })),
@@ -3885,6 +3937,9 @@ const SECTION_BODY = {
     return [[
       h('div', { class: 'section' }, h('b', { text: t('myFingerprint') }), h('div', { class: 'fp', text: fp(core.myId) })),
       lockSection(),
+      // 2.5.4: where the chats' files are kept, said plainly
+      h('div', { class: 'section', id: 'privfiles' }, h('b', {}, icon('folder'), ' ', t('privFilesT')), h('p', { class: 'hint', text: t('privFilesVoice') }),
+        h('p', { class: 'hint', text: t(vault.enabled ? 'privFilesSealed' : 'privFilesPlain') })),
       h('p', { class: 'hint' }, icon('shield'), te('privacyText')),
     ]];
   },
@@ -4247,6 +4302,7 @@ window.__sharikAct = a => {
   a = String(a || '');
   if (a === 'game:accept') { const s = games.s; if (s && (s.step === 'invited' || s.step === 'ginvited')) unlocked(() => games.accept()); return true; }
   if (a === 'game:decline') { const s = games.s; if (s && (s.step === 'invited' || s.step === 'ginvited')) games.decline(); return true; }
+  if (/^file:[0-9a-f]{24}$/.test(a)) { if (!core || !core.myId) return false; const mid = a.slice(5); unlocked(() => sealedFromOutside(mid)); return true; }
   if (a.startsWith('open:')) { const id = a.slice(5); unlocked(() => { if (core.contacts.has(id) || core.groups.has(id)) openChat(id); }); return true; }
   return false;
 };

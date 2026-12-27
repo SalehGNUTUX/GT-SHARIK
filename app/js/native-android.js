@@ -86,6 +86,8 @@
       media: function (p) { return call('fmedia', p); },
       thumb: function (url) { return call('fthumb', url); },
       play: function (url, name) { return call('fplay', url, name || ''); },
+      // 2.5.4: a piece of one of our sealed files (".sharik")
+      read: function (p, off, len) { return call('fread', p, off, len).then(function (r) { return r && typeof r.b === 'string' ? { b: unb64(r.b), size: Number(r.size) || 0 } : null; }); },
     },
     updates: {
       check: function (to) { return call('updCheck', to === 'global' ? 'global' : ''); },

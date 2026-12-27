@@ -331,7 +331,7 @@ object Engine {
 
     /** A pop-up's or notification's button for the page: game:accept | game:decline | open:<chat>. */
     fun act(a: String) {
-        if (!(a == "game:accept" || a == "game:decline" || Regex("open:[0-9a-zA-Z:_-]{1,64}").matches(a))) return
+        if (!(a == "game:accept" || a == "game:decline" || Regex("open:[0-9a-zA-Z:_-]{1,64}").matches(a) || Regex("file:[0-9a-f]{24}").matches(a))) return
         main.post {
             Notifier.cancelGame(app); Popup.hide(if (a.startsWith("game")) "game" else null)
             // 2.5.2: the page not up yet (the app opened by this very tap): kept, and taken by the page once it is ready
@@ -453,6 +453,8 @@ object Engine {
                 "fshow" -> { activity?.showFolder(); answer(id, null) }
                 "fopenfile" -> answer(id, openReceived(a.optString(0), a.optBoolean(1)))
                 "fmedia" -> fileIo.execute { call(id) { downloads.media(a.optString(0)) } }
+                "fread" -> fileIo.execute { call(id) { downloads.readSealed(a.optString(0), a.optLong(1), a.optInt(2))?.let { (b, size) ->
+                    JSONObject().put("b", android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP)).put("size", size) } } }
                 "fthumb" -> fileIo.execute { call(id) { downloads.thumb(a.optString(0)) } }
                 // 2.4.6: the app's own player (the phone's decoders) for a file of the player's that the page cannot play
                 "fplay" -> {

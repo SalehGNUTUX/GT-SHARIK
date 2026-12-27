@@ -2,7 +2,7 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 
-const listeners = { 'net:data': [], 'net:conn': [], 'net:closed': [], 'disc:peer': [], 'upd:progress': [], 'ui:away': [], 'ui:ring': [] };
+const listeners = { 'net:data': [], 'net:conn': [], 'net:closed': [], 'disc:peer': [], 'upd:progress': [], 'ui:away': [], 'ui:ring': [], 'ui:sealed': [] };
 // the ringing window shows only these: plain texts, and a picture that is an image's data
 const str = (x, n) => String(x == null ? '' : x).slice(0, n);
 const ring = r => r && typeof r === 'object' ? { name: str(r.name, 60), avatar: /^data:image\//.test(String(r.avatar)) ? str(r.avatar, 200000) : '', dir: r.dir === 'ltr' ? 'ltr' : 'rtl',
@@ -52,6 +52,10 @@ contextBridge.exposeInMainWorld('sharikNative', {
     apps: p => ipcRenderer.invoke('fs:apps', p),
     openWith: (p, id, sure) => ipcRenderer.invoke('fs:open-with', p, id, !!sure),
     media: p => ipcRenderer.invoke('fs:media', p),
+    // 2.5.4: a piece of one of our sealed files (".sharik"), and a sealed file opened from outside (its message id)
+    read: (p, off, len) => ipcRenderer.invoke('fs:read', p, off, len),
+    sealedPending: () => ipcRenderer.invoke('fs:sealed-pending'),
+    onSealed: f => { if (typeof f === 'function') listeners['ui:sealed'].push(mid => f(String(mid || '').slice(0, 24))); },
   },
   // a device key on the clipboard (64 hex digits), or '': nothing else of the clipboard reaches the page
   clipKey: () => ipcRenderer.invoke('clip:key'),

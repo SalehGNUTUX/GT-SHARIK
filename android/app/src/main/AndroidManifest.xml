@@ -86,6 +86,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 2.5.4: a file sealed with the app's data (".sharik"), opened from the file manager: shown in the app after the lock -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/x-gt-sharik" />
+            </intent-filter>
             <!-- "Share" from another app: files of any kind, several at once, or text -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

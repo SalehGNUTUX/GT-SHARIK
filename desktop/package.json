@@ -22,6 +22,15 @@
   "build": {
     "appId": "io.github.salehgnutux.sharik",
     "productName": "GT-SHARIK",
+    "fileAssociations": [
+      {
+        "ext": "sharik",
+        "name": "Sharik sealed file",
+        "description": "A file sealed with Sharik's encrypted data",
+        "mimeType": "application/x-gt-sharik",
+        "role": "Viewer"
+      }
+    ],
     "files": [
       "main.js",
       "preload.js",

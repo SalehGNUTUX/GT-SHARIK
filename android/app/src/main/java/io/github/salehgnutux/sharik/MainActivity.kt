@@ -188,6 +188,7 @@ class MainActivity : ComponentActivity() {
     /** "Answer" / "Answer with camera" pressed in the call notification. */
     private fun callFrom(i: Intent?) {
         if (i == null) return
+        if (i.action == Intent.ACTION_VIEW) { sealedFrom(i); return }
         // only the app's own buttons (they carry this run's token): another app cannot answer a call or a game
         val mine = i.getStringExtra(Notifier.EXTRA_TOKEN) == Notifier.token(this)
         val action = i.getStringExtra(Notifier.EXTRA_CALL); val act = i.getStringExtra(Notifier.EXTRA_ACT)
@@ -195,6 +196,23 @@ class MainActivity : ComponentActivity() {
         if (!mine) return
         if (action != null) Engine.callAction(action)
         if (act != null) Engine.act(act)
+    }
+
+    /**
+     * 2.5.4: a sealed file (".sharik") opened from the file manager: only its header is read here (the format's name
+     * and the message it belongs to); the page finds the message and shows the file after the lock. Nothing else of
+     * the intent is used, and a file that is not one of ours is ignored.
+     */
+    private fun sealedFrom(i: Intent) {
+        val uri = i.data ?: return
+        i.data = null
+        val head = ByteArray(82)
+        val n = runCatching { contentResolver.openInputStream(uri)?.use { s -> var got = 0; while (got < head.size) { val r = s.read(head, got, head.size - got); if (r < 0) break; got += r }; got } ?: 0 }.getOrDefault(0)
+        if (n < 18 || String(head, 0, 8, Charsets.ISO_8859_1) != "GTSHRK01" || head[8].toInt() != 1) return
+        val len = head[9].toInt() and 0xff
+        if (n < 10 + len) return
+        val mid = String(head, 10, len, Charsets.ISO_8859_1)
+        if (Regex("[0-9a-f]{24}").matches(mid)) Engine.act("file:$mid")
     }
 
     /**

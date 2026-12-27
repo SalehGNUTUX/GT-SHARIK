@@ -30,6 +30,7 @@ class Downloads(private val ctx: Context) {
 
     companion object {
         const val FOLDER = "GT-SHARIK"
+        const val SEALED_MIME = "application/x-gt-sharik"      // 2.5.4: a file sealed with the app's data (vault-file.js)
         /** Files that could run something: never opened from the app, only shown in the Downloads list. */
         val RISKY = Regex("\\.(apk|apks|apkm|xapk|aab|dex|desktop|sh|bash|run|bin|appimage|exe|msi|bat|cmd|com|scr|ps1|vbs|js|jar|py|pl|rb|php|deb|rpm|html?|xhtml|mht|mhtml|svg)$", RegexOption.IGNORE_CASE)
 
@@ -62,7 +63,8 @@ class Downloads(private val ctx: Context) {
         val safe = safeName(name)
         if (legacy) return openLegacy(safe)
         val ext = safe.substringAfterLast('.', "").lowercase()
-        val mime = if (RISKY.containsMatchIn(safe)) "application/octet-stream"
+        val mime = if (safe.endsWith(".sharik")) SEALED_MIME          // 2.5.4: opened with Sharik
+                   else if (RISKY.containsMatchIn(safe)) "application/octet-stream"
                    else MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
         val v = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, safe)
@@ -135,6 +137,30 @@ class Downloads(private val ctx: Context) {
         return runCatching {
             ctx.contentResolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.RELATIVE_PATH), null, null, null)?.use { c ->
                 if (c.moveToFirst() && (c.getString(1) ?: "").trimEnd('/').endsWith(FOLDER)) c.getString(0) else null
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * 2.5.4: a piece of one of our sealed files (".sharik"), for the page to open after the lock: only a file of ours,
+     * only one sealed (its first bytes say so), at most 1 MiB at a time. → (bytes read, the file's size)
+     */
+    fun readSealed(uriString: String, off: Long, len: Int): Pair<ByteArray, Long>? {
+        val name = nameOf(uriString) ?: return null
+        if (!name.endsWith(".sharik") || off < 0 || len !in 1..(1 shl 20)) return null
+        val uri = Uri.parse(uriString)
+        return runCatching {
+            ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                    val size = ch.size()
+                    val head = java.nio.ByteBuffer.allocate(8); ch.read(head, 0)
+                    if (String(head.array(), Charsets.ISO_8859_1) != "GTSHRK01") return@use null
+                    val n = minOf(len.toLong(), maxOf(0L, size - off)).toInt()
+                    val buf = java.nio.ByteBuffer.allocate(n)
+                    var at = off
+                    while (buf.hasRemaining()) { val r = ch.read(buf, at); if (r < 0) break; at += r }
+                    Pair(buf.array().copyOf(buf.position()), size)
+                }
             }
         }.getOrNull()
     }

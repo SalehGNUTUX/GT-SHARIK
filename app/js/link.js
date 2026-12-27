@@ -518,7 +518,7 @@ export class Link {
   _msgOut(m) {
     const x = { ...m };
     delete x.progress;
-    if (x.file) { x.file = { ...x.file }; delete x.file.path; }
+    if (x.file) { x.file = { ...x.file }; delete x.file.path; delete x.file.enc; }     // the file and its key (2.5.4) stay on this device
     return x;
   }
   /** Sends a message that changed here to the person's other devices (not the ones it came from). */
@@ -561,7 +561,7 @@ export class Link {
         out.rx = { ...(local.rx || {}) };
         for (const [k, r] of Object.entries(m.rx || {})) if (!out.rx[k] || r.at > out.rx[k].at) out.rx[k] = r;
       }
-      if (local.file && local.file.path) out.file = { ...out.file, path: local.file.path };
+      if (local.file && local.file.path) out.file = { ...out.file, path: local.file.path, ...(local.file.enc ? { enc: local.file.enc } : {}) };
       if (local.from === this.core.myId && local.to) {
         // sent by this person: what any device learnt about the delivery counts
         const acks = { ...(local.acks || {}) };
