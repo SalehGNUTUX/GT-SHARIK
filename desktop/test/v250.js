@@ -67,7 +67,7 @@ function png(file, r, g, b) {
     await Q.fill('#lockpw', 'سرّي-2468'); await Q.press('#lockpw', 'Enter');
     check('…the right one opens the gallery', await Q.waitForSelector('#filegal .galcell', { timeout: 8000 }).then(() => true, () => false));
     // a sound of the gallery and back: not asked again
-    await Q.click('#filegal .chip[data-kind=audio]'); await Q.click('#filegal .galcell.gaudio >> nth=0');
+    await Q.click('#filegal .chip[data-kind=voice]'); await Q.click('#filegal .galcell.gvoice >> nth=0');
     await Q.waitForSelector('.dialog #dlgback', { timeout: 5000 }).catch(() => {});
     await Q.click('.dialog #dlgback'); await sleep(400);
     check('…inside it, back from a sound: not asked again', !(await Q.isVisible('#lock.front')) && !!(await Q.$('#filegal')));

@@ -143,7 +143,7 @@ const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.no
     [x, y] = await mid('G3'); await touch('touchStart', x, y); await sleep(600); await touch('touchEnd'); await sleep(200);
     check('a long press alone opens the menu', !!(await A.page.$('#menu'))); await shot('pin-phone.png'); await ev(A, () => window.__sharikBack()); check('Back closes it', !(await A.page.$('#menu')));
     await sleep(500);       // the tap that follows a long press at once is ignored
-    await tapAt('#list .row:first-child'); check('a tap still opens the chat', !!(await A.page.$('#app.chatting')));
+    await tapAt('#list .row'); check('a tap still opens the chat', !!(await A.page.$('#app.chatting')));
     await play(A, 'chess'); await A.page.waitForSelector('.gamewin.full'); await sleep(400); const p0 = await whole(A); check('a game fills the phone first', p0.ok && p0.win[0] === 360, JSON.stringify(p0)); await shot('win-phone-full.png');
     await tapAt('#gamesize'); await A.page.waitForSelector('.gamewin.free'); await sleep(250); const p1 = await whole(A); check('made a small window over the chat', p1.ok && p1.win[0] < 340 && p1.win[1] < 500, JSON.stringify(p1)); await shot('win-phone.png');
     const a0 = await rect(), tb = await rect('.gamewin > header > b'); await slide(tb.x + tb.w / 2, tb.y + tb.h / 2, 20, 180); const a1 = await rect(); check('moved by a finger', near(a1.y, a0.y + 180, 6) && a1.r <= 361, JSON.stringify([a0, a1]));

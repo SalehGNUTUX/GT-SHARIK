@@ -58,7 +58,7 @@ const files = home => { const out = []; const walk = d => { for (const f of fs.e
     // locked with the app lock
     await P.evaluate(pw => __sharik.lock.set(pw, 'pw'), PW);
     await P.evaluate(() => { localStorage.setItem('sharik.notesLock', '1'); __sharik.ui.notesOk = false; });
-    await P.click('.head .backbtn').catch(() => {});
+    await P.evaluate(b => __sharik.openChat(b), bId); await sleep(300);       // another chat open first
     await P.click('#notesrow');
     check('locked notes: the lock is asked before they open', await P.waitForSelector('#lock', { timeout: 5000 }).then(() => true, () => false) && !(await P.evaluate(n => __sharik.ui.chat === n, aId)));
     await P.fill('#lockpw', PW); await P.press('#lockpw', 'Enter');
