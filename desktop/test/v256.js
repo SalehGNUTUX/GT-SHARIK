@@ -32,8 +32,10 @@ const files = home => { const out = []; const walk = d => { for (const f of fs.e
 // bar's parts (and its buttons) not on top of each other
 // after a reload the app's lock is asked first: opened, then the main page
 const reopen = async P => {
-  await P.reload(); await P.waitForSelector('#lockpw, #me .who', { timeout: 15000 });
-  if (await P.$('#lockpw')) { await P.fill('#lockpw', PW); await P.press('#lockpw', 'Enter'); }
+  await P.reload(); await P.waitForSelector('#me .who', { state: 'attached', timeout: 15000 }); await sleep(600);
+  if (await P.evaluate(() => document.body.classList.contains('locked') && !!document.getElementById('lockpw'))) {
+    await P.fill('#lockpw', PW); await P.press('#lockpw', 'Enter');
+  }
   await P.waitForSelector('#me .who', { timeout: 15000 }); await P.waitForFunction(() => !document.body.classList.contains('locked'), null, { timeout: 8000 }).catch(() => {});
 };
 // the privacy settings (behind the lock's question when settings are locked)
@@ -83,6 +85,26 @@ const layoutBad = P => P.evaluate(() => {
     }
     await P.evaluate(() => { localStorage.setItem('sharik.textsize', 'm'); localStorage.setItem('sharik.lang', 'ar'); });
     await P.setViewportSize({ width: 1280, height: 860 }); await reopen(P);
+
+    // ---------------------------------------------------------------- voice messages: not clipped, not cut (2.5.6)
+    const vq = await P.evaluate(async () => {
+      const v = await import('./js/voice.js');
+      if (!(await v.rnnoiseModule())) return { skip: true };
+      // a loud voice (as the phone's automatic gain gave it), 2 s: a 150 Hz pitch and harmonics, peaks near the top
+      const n = 96000, x = new Float32Array(n);
+      for (let i = 0; i < n; i++) { let s = 0; for (let h = 1; h <= 8; h++) s += Math.sin(2 * Math.PI * 150 * h * i / 48000 + h) / h; x[i] = 0.75 * s * (0.6 + 0.4 * Math.sin(2 * Math.PI * 3 * i / 48000)); }
+      const y = await v.isolateBuffer(x, 0.05, 0.28, true);
+      let peak = 0, flat = 0, zeros = 0, run = 0;
+      for (let i = 4800; i < n; i++) { const a = Math.abs(y[i]); peak = Math.max(peak, a); if (a >= 0.999) flat++; if (a < 1e-6) { if (++run === 480) zeros++; } else run = 0; }
+      const cons = await v.micConstraints('strong', false, true, true), call = await v.micConstraints('strong', true, true, true);
+      return { peak, flat, zeros, cons, call };
+    });
+    if (vq.skip) console.log('note: no RNNoise here, voice check skipped');
+    else {
+      check('a loud voice message: rounded under the top, never cut flat', vq.peak < 1 && vq.flat === 0, JSON.stringify(vq));
+      check('…and never dead silence in the middle of it', vq.zeros === 0, JSON.stringify(vq));
+      check('the microphone for a message: no echo canceller or automatic gain out of a call, both in a call', !vq.cons.echoCancellation && !vq.cons.autoGainControl && vq.call.echoCancellation && vq.call.autoGainControl, JSON.stringify(vq));
+    }
 
     // ---------------------------------------------------------------- block screenshots
     const box = await privacy(P);

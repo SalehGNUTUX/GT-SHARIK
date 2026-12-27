@@ -40,7 +40,9 @@ class Denoise extends AudioWorkletProcessor {
     this.g = g1;
     for (let i = 0; i < N; i++) {
       let v = out[i] / SCALE + (g0 + (g1 - g0) * i / N) * old[i];
-      if (v > 1) v = 1; else if (v < -1) v = -1;
+      // 2.5.6: rounded near the top instead of cut flat (a hard cut is heard as a crackle)
+      const a = v < 0 ? -v : v;
+      if (a > 0.85) v = (v < 0 ? -1 : 1) * (0.85 + 0.15 * Math.tanh((a - 0.85) / 0.15));
       q[this.qw] = v; this.qw = (this.qw + 1) % L;
     }
     this.prev[0] = this.prev[1]; this.prev[1] = old; old.set(this.acc);

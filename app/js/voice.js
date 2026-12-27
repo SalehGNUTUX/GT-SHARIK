@@ -45,10 +45,14 @@ export async function mics() {
 
 /** What to ask for: the chosen microphone while it is there, never the computer's own sound. Throws NoRealMic when there is none.
  *  echo: a voice message not cleaned is recorded as it sounds, unless a call is going on (the other side would be in it). */
-export async function micConstraints(level = voiceClean(), echoOn = true, ownClean = false) {
+export async function micConstraints(level = voiceClean(), echoOn = true, ownClean = false, msg = false) {
   // the echo canceller is not part of the cleaning: without it the other side hears their own voice come back (2.1.2)
   // ownClean (2.5.2): RNNoise cleans it here, so not the browser too: two cleanings, one after the other, thinned the voice
   const c = level !== 'off', o = { echoCancellation: c || echoOn, noiseSuppression: c && !ownClean, autoGainControl: c };
+  // 2.5.6: a voice message cleaned by RNNoise, out of a call: the microphone as it is. On phones the echo canceller and the
+  // automatic gain switch to the "phone call" sound path, which pumped the voice until it clipped and made the pauses dead
+  // silence (cut words); RNNoise cleans it, and a gentle levelling of our own follows (isolated()).
+  if (msg && ownClean && c && !echoOn) { o.echoCancellation = false; o.noiseSuppression = false; o.autoGainControl = false; }
   let all = [];
   try { all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch (e) {}
   if (!all.some(d => d.label)) return o;                // not named yet: the first use asks for the default
@@ -75,9 +79,9 @@ const AHEAD = 0.15;
  *  → { stream, tail }: tail ms still to come when the recording is stopped. */
 export async function messageMic(inCall = false) {
   const on = msgClean(), own = on && !!(await rnnoiseModule());
-  const s = await navigator.mediaDevices.getUserMedia({ audio: await micConstraints(on ? 'strong' : 'off', inCall, own) });
+  const s = await navigator.mediaDevices.getUserMedia({ audio: await micConstraints(on ? 'strong' : 'off', inCall, own, true) });
   if (!on) return { stream: s, tail: 0 };
-  const stream = await isolate(s, FLOOR_MSG, AHEAD, VOICED_MSG);
+  const stream = await isolate(s, FLOOR_MSG, AHEAD, VOICED_MSG, !inCall);
   return { stream, tail: stream === s ? 0 : (stream.isolated ? LAG_MS : AHEAD * 1000) + 40 };
 }
 
@@ -103,16 +107,26 @@ export async function rnnoiseModule() {
 /** How the voice is cleaned now: 'rnnoise', or 'gate' where RNNoise cannot run (for the tests and the settings). */
 export let isolation = '';
 
-async function isolate(s, floor, ahead = 0, voiced = floor) {
+async function isolate(s, floor, ahead = 0, voiced = floor, level = false) {
   const mod = await rnnoiseModule();
   if (mod) {
-    try { const out = await isolated(s, mod, floor, voiced); isolation = 'rnnoise'; return out; } catch (e) { console.warn('voice isolation:', e && e.message); }
+    try { const out = await isolated(s, mod, floor, voiced, level); isolation = 'rnnoise'; return out; } catch (e) { console.warn('voice isolation:', e && e.message); }
   }
   isolation = 'gate';
   return deeper(s, ahead);
 }
 
-async function isolated(s, mod, floor, voiced = floor) {
+/** 2.5.6: the level of a voice message without the phone's automatic gain: a little louder, and the loud parts held
+ *  back gently (a slow compressor, peaks well under the top) instead of clipped. */
+export function leveller(ctx) {
+  const up = ctx.createGain(); up.gain.value = 1.8;
+  const cmp = ctx.createDynamicsCompressor();
+  cmp.threshold.value = -20; cmp.knee.value = 12; cmp.ratio.value = 4; cmp.attack.value = 0.006; cmp.release.value = 0.25;
+  const down = ctx.createGain(); down.gain.value = 0.9;
+  up.connect(cmp); cmp.connect(down);
+  return { input: up, output: down };
+}
+async function isolated(s, mod, floor, voiced = floor, level = false) {
   const ctx = new AudioContext({ sampleRate: 48000 });
   try {
     await ctx.audioWorklet.addModule('js/denoise-worklet.js');
@@ -121,7 +135,8 @@ async function isolated(s, mod, floor, voiced = floor) {
     const low = ctx.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 80;       // the hum under any voice
     const node = new AudioWorkletNode(ctx, 'sharik-denoise', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', processorOptions: { module: mod, floor, voiced } });
     const out = ctx.createMediaStreamDestination();
-    src.connect(low); low.connect(node); node.connect(out);
+    src.connect(low); low.connect(node);
+    if (level) { const lv = leveller(ctx); node.connect(lv.input); lv.output.connect(out); } else node.connect(out);
     // should it ever stop on the audio thread, the voice goes on, cleaned only by the browser, rather than silence
     node.onprocessorerror = () => { try { low.disconnect(); low.connect(out); } catch (e) {} isolation = 'gate'; };
     await ctx.resume().catch(() => {});
@@ -135,7 +150,7 @@ async function isolated(s, mod, floor, voiced = floor) {
 }
 
 /** For the tests: a recorded sound (48 kHz, one channel) through the same isolation, off the air. → Float32Array */
-export async function isolateBuffer(f32, floor = FLOOR_MSG, voiced = floor) {
+export async function isolateBuffer(f32, floor = FLOOR_MSG, voiced = floor, level = false) {
   const mod = await rnnoiseModule();
   if (!mod) return null;
   const ctx = new OfflineAudioContext(1, f32.length, 48000);
@@ -143,7 +158,9 @@ export async function isolateBuffer(f32, floor = FLOOR_MSG, voiced = floor) {
   const b = ctx.createBuffer(1, f32.length, 48000); b.copyToChannel(f32, 0);
   const src = ctx.createBufferSource(); src.buffer = b;
   const node = new AudioWorkletNode(ctx, 'sharik-denoise', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', processorOptions: { module: mod, floor, voiced } });
-  src.connect(node); node.connect(ctx.destination); src.start();
+  src.connect(node);
+  if (level) { const lv = leveller(ctx); node.connect(lv.input); lv.output.connect(ctx.destination); } else node.connect(ctx.destination);
+  src.start();
   return (await ctx.startRendering()).getChannelData(0);
 }
 

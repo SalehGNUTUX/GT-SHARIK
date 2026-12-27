@@ -42,7 +42,9 @@ const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + 
     // voice messages (2.1.2): a choice of their own, on from the start; what is recorded is measured
     const asked = on => ev(async on => { const v = await import('./js/voice.js'); if (on !== null) v.setMsgClean(on); const m = await v.messageMic(); m.stream.getTracks().forEach(t => t.stop()); const a = window.__asked.at(-1).audio; return { on: v.msgClean(), ns: a.noiseSuppression, ec: a.echoCancellation, gc: a.autoGainControl, tail: m.tail }; }, on);
     await ev(() => localStorage.setItem('sharik.dev.voiceClean', 'off'));
-    let q = await asked(null); check('voice messages are cleaned from the start, whatever was chosen for calls', q.on && q.ns === !rn && q.ec && q.gc && q.tail > 0, JSON.stringify(q));
+    let q = await asked(null); check('voice messages are cleaned from the start, whatever was chosen for calls', q.on && q.ns === !rn && q.tail > 0, JSON.stringify(q));
+    // 2.5.6: under RNNoise, out of a call, the microphone as it is (the phone\'s call path pumped and cut the voice)
+    check('…by RNNoise alone: no echo canceller and no automatic gain out of a call', rn ? !q.ec && !q.gc : q.ec && q.gc, JSON.stringify(q));
     q = await asked(false); check('turned off: recorded as it sounds', !q.on && !q.ns && !q.ec && !q.gc && q.tail === 0, JSON.stringify(q));
     check('during a call the echo canceller stays even then', await ev(async () => { const v = await import('./js/voice.js'); const m = await v.messageMic(true); m.stream.getTracks().forEach(t => t.stop()); return window.__asked.at(-1).audio.echoCancellation; }));
     check('and calls are not touched by it', await ev(async () => (await import('./js/voice.js')).voiceClean()) === 'off');
