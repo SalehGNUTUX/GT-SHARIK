@@ -5,6 +5,7 @@
 - **الشريط العلوي وصف حسابك:** لم يعد شيء يخرج من إطار الشاشة على الهواتف الضيقة أو مع الخط الكبير أو كثرة الأزرار.
   - كان عرض الصفحة يتبع أطول سطر فيها، فيدفع الشريط الممتلئ كل ما تحته خارج الشاشة. صار عرض الصفحة عرض الشاشة دائماً.
   - أزرار الشريط تنزل تحت الاسم ثم تلتف إن لم يتسع السطر، والاسم والحالة يصغران قبل أن يتداخل شيء.
+- **الشعار في شريط النظام (أندرويد):** رمز الإشعارات أعلى الشاشة صار القرش الأبيض بدل فقاعتي المحادثة.
 - **منع لقطات الشاشة:** خيار جديد في الإعدادات ← الخصوصية والأمان.
   - على أندرويد يمنع لقطات الشاشة وتسجيل الشاشة داخل «شارك» وفي مشغّل المقاطع، ولا تظهر صورة التطبيق بين التطبيقات الأخيرة.
   - على ويندوز وماك تُخفى النافذة من لقطات الشاشة ومشاركة الشاشة. نظام لينكس لا يتيح ذلك للتطبيقات.
@@ -14,7 +15,7 @@
   - صارت الرسالة خارج المكالمات تسجَّل من الميكروفون كما هو، تنقّيها RNNoise وحدها، ثم تسوية لطيفة لمستوى الصوت، والقمم تُدوَّر بدل أن تُقصّ.
   - أثناء مكالمة يبقى مزيل الصدى كما كان.
 
-**English:** Nothing in the top bar or the account row leaves the screen any more, at any width, text size or number of buttons (the page's column is now the screen's width; the bar's buttons go under the title and wrap). New privacy option "Block screenshots": FLAG_SECURE on Android (also the video player and recent apps), content protection on Windows and macOS; Linux cannot. Cleaned voice messages no longer clip or cut out on phones: out of a call the microphone is opened without the system's call processing (echo canceller and automatic gain pumped the voice into clipping and gated pauses to digital silence); RNNoise alone cleans it, then a gentle leveller and a soft limiter.
+**English:** Nothing in the top bar or the account row leaves the screen any more, at any width, text size or number of buttons (the page's column is now the screen's width; the bar's buttons go under the title and wrap). New privacy option "Block screenshots": FLAG_SECURE on Android (also the video player and recent apps), content protection on Windows and macOS; Linux cannot. The Android status-bar notification icon is now the white shark mark. Cleaned voice messages no longer clip or cut out on phones: out of a call the microphone is opened without the system's call processing (echo canceller and automatic gain pumped the voice into clipping and gated pauses to digital silence); RNNoise alone cleans it, then a gentle leveller and a soft limiter.
 
 ## 2026-12-27 — 2.5.5: الشعار الجديد، ومعرض ملفات أدق، واختيار عند فتح ملف مشفّر
 

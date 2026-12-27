@@ -1623,7 +1623,9 @@ details.more[open] > summary { color: var(--accent); }
 .bar .grow { flex: 1 1 0; min-width: 0; }
 .bartools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .4rem; min-width: 0; max-width: 100%; margin-inline-start: auto; }
 .bartools .chip { flex: none; padding-inline: clamp(.45rem, 1.8vw, .7rem); }
-.me { min-width: 0; flex-wrap: nowrap; }
+.me { min-width: 0; flex-wrap: wrap; row-gap: .4rem; }
 .me > * { min-width: 0; }
+.me .who { flex: 1 1 8.5rem; }
+.meacts { display: flex; align-items: center; gap: .6rem; flex: none; margin-inline-start: auto; }
 .me .who span { flex-wrap: wrap; }
 .side, .side > * { max-width: 100%; }

@@ -110,14 +110,19 @@ const layoutBad = P => P.evaluate(() => {
     const box = await privacy(P);
     check('privacy settings: "block screenshots", off by default', box && !(await P.isChecked('#noshotsbox')));
     if (box) {
+      // Windows and macOS protect the window; Linux cannot (Electron says so): there, that the window was asked to
+      const state = () => A.app.evaluate(({ BrowserWindow }) => ({ asked: global.sharikNoShots === true, plat: process.platform,
+        prot: BrowserWindow.getAllWindows().some(w => !w.isDestroyed() && typeof w.isContentProtected === 'function' && w.isContentProtected()) }));
+      const on = st => st.asked && (st.plat === 'linux' || st.prot);
       await P.check('#noshotsbox'); await sleep(400);
-      const prot = await A.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && typeof w.isContentProtected === 'function').map(w => w.isContentProtected()));
-      check('…turned on, the window is protected (Windows/macOS honour it)', prot.some(Boolean), JSON.stringify(prot));
-      await reopen(P);
-      const again = await A.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(w => !w.isDestroyed() && w.isContentProtected && w.isContentProtected()));
-      check('…still on after the app starts again', again);
-      await privacy(P); await P.uncheck('#noshotsbox'); await sleep(400);
-      check('…turned off, the window is not protected', !(await A.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(w => !w.isDestroyed() && w.isContentProtected && w.isContentProtected()))));
+      let st = await state();
+      check('…turned on, the window is protected (on Linux: asked; it has no such protection)', on(st), JSON.stringify(st));
+      // forgotten by the window first, so it is the page starting again that asks once more
+      await A.app.evaluate(({ BrowserWindow }) => { global.sharikNoShots = false; for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setContentProtection(false); });
+      await reopen(P); await sleep(300); st = await state();
+      check('…still on after the app starts again', on(st), JSON.stringify(st));
+      await privacy(P); await P.uncheck('#noshotsbox'); await sleep(400); st = await state();
+      check('…turned off, the window is not protected', !st.asked && !st.prot, JSON.stringify(st));
     }
   } catch (e) { console.log('ERROR', e); fails++; }
   finally {

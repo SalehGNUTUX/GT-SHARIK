@@ -549,10 +549,12 @@ function renderMe() {
     h('button', { title: t('tipSettings'), onclick: () => settingsDialog() }, avatar(core.myId, 'sm')),
     h('button', { class: 'who', id: 'netstate', onclick: netDialog }, h('b', { dir: 'auto', text: core.profile.name }), h('span', {})),
     h('button', { class: 'iconbtn', id: 'acctbtn', title: t('acctMenu'), 'aria-label': t('acctMenu'), onclick: e => accountsMenu(e) }, icon('chevronDown')),     // 2.5.4: always, with the status
+    // 2.5.6: the row's buttons together: on a line of their own when the name would otherwise be squeezed
+    h('div', { class: 'meacts' },
     h('button', { class: 'iconbtn', id: 'playalone', title: t('tipPlay'), 'aria-label': t('tipPlay'), onclick: () => gui.pickLocal(dialog, closeDialog) }, icon('gamepad')),
     h('button', { class: 'iconbtn', id: 'newgroupbtn', title: t('tipGroup'), onclick: e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect();
       popMenu(r.left, r.bottom, [['group', t('newGroup'), () => groupDialog('group')], ['volume', t('newChannel'), () => groupDialog('channel')]]); } }, icon('group')),
-    h('button', { class: 'iconbtn primary', title: t('tipAdd'), onclick: addDialog }, icon('personAdd')));
+    h('button', { class: 'iconbtn primary', title: t('tipAdd'), onclick: addDialog }, icon('personAdd'))));
   paintNet();
 }
 

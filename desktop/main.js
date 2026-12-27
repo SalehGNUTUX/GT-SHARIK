@@ -110,6 +110,7 @@ ipcMain.handle('ring:info', e => ringWin && e.sender === ringWin.webContents ? r
 ipcMain.on('win:noshots', (e, on) => {
   if (!win || win.isDestroyed() || e.sender !== win.webContents) return;
   try { win.setContentProtection(on === true); } catch (err) {}
+  global.sharikNoShots = on === true;          // what was asked (Linux has no protection to read back)
 });
 ipcMain.on('ring:act', (e, a) => {
   if (!ringWin || e.sender !== ringWin.webContents || !RING_ACTS.includes(a)) return;
