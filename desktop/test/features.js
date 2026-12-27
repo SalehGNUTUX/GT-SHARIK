@@ -142,7 +142,7 @@ const hangup = async (a, b) => { await a.page.click('#callend'); await waitFor(a
 
     // 5. settings: tiles, sections, back
     console.log('\n5. settings');
-    await A.page.click('button.chip:last-of-type');
+    await A.page.click('#setbtn');
     await A.page.waitForSelector('.tiles');
     const tiles = await A.page.$$eval('.tiles .tile', ts => ts.map(t => t.dataset.sec));
     check('settings open as tiles', tiles.length >= 8, tiles.join(','));
@@ -189,7 +189,7 @@ const hangup = async (a, b) => { await a.page.click('#callend'); await waitFor(a
 
     // 7. background section (computer): start with the computer
     console.log('\n7. background (computer)');
-    await A.page.click('button.chip:last-of-type'); await A.page.click('.tile[data-sec="background"]');
+    await A.page.click('#setbtn'); await A.page.click('.tile[data-sec="background"]');
     await A.page.waitForSelector('input[data-opt="autostart"]');
     await A.page.click('input[data-opt="autostart"]'); await sleep(500);
     const auto = path.join(A.home, '.config', 'autostart', 'gt-sharik-a.desktop');

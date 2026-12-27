@@ -104,7 +104,7 @@ const NAME = 'vnext';
     check('a long press on the record button has it, on', await A.page.isChecked('#recnext')); await A.page.screenshot({ path: path.join(OUT, 'vnext-sheet.png') });
     await A.page.click('#recnext'); await ev(A, () => window.__sharikBack());
     await last(); await sleep(2500); check('turned off: it stops after one', await heard() === '1' && !(await playing()), await heard());
-    await A.page.click('button.chip:last-of-type'); await A.page.click('[data-sec=sounds]'); await A.page.waitForSelector('#msgnext');
+    await A.page.click('#setbtn'); await A.page.click('[data-sec=sounds]'); await A.page.waitForSelector('#msgnext');
     check('the same in Settings, off', !(await A.page.isChecked('#msgnext'))); await A.page.locator('#msgnext').scrollIntoViewIfNeeded(); await A.page.screenshot({ path: path.join(OUT, 'vnext-set.png') });
     await A.page.click('#msgnext'); await ev(A, () => { window.__sharikBack(); window.__sharikBack(); });
     check('on again', await ev(A, () => localStorage.getItem('sharik.dev.voiceNext')) === 'on');

@@ -93,7 +93,7 @@ const NAME = 'vdraft';
     await A.page.click('#gameclose'); if (await A.page.$('#cfmok')) await ans(true); await waitFor(() => ev(A, () => !window.__sharik.games.s));
 
     // ---- Settings, and back to sending directly
-    await A.page.click('button.chip:last-of-type'); await A.page.click('[data-sec=sounds]'); await A.page.waitForSelector('#voiceset');
+    await A.page.click('#setbtn'); await A.page.click('[data-sec=sounds]'); await A.page.waitForSelector('#voiceset');
     check('the same switch in Settings, off', !(await A.page.isChecked('#msgdirect'))); await A.page.locator('#msgdirect').scrollIntoViewIfNeeded(); await A.page.screenshot({ path: path.join(OUT, 'vdraft-set.png') }); await A.page.click('#msgdirect');
     await ev(A, () => { window.__sharikBack(); window.__sharikBack(); });
     await record(1300); await A.page.click('#recend'); check('on again: sent as soon as it ends', await waitFor(async () => await voices(B) === 3, 20000) && !(await A.page.$('.vdraft')));

@@ -436,7 +436,7 @@ function topBar() {
     h('button', { class: 'chip', id: 'galbtn', title: t('secFiles'), 'aria-label': t('secFiles'), onclick: () => galleryDialog() }, icon('image')),
     h('button', { class: 'chip', title: t('tipLang'), onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); } }, icon('translate'), h('span', { class: 'txt', text: t('lang') })),
     h('button', { class: 'chip', title: t('tipTheme'), onclick: () => { setTheme(dark ? 'light' : 'dark'); render(); } }, icon(dark ? 'sun' : 'moon'), h('span', { class: 'txt', text: dark ? t('themeLight') : t('themeDark') })),
-    h('button', { class: 'chip', title: t('tipSettings'), onclick: () => settingsDialog() }, icon('gear'))));
+    h('button', { class: 'chip', id: 'setbtn', title: t('tipSettings'), 'aria-label': t('tipSettings'), onclick: () => settingsDialog() }, icon('gear'))));
 }
 // ------------------------------------------------------------------ my status and "invisible" (2.5.4)
 // 2.5.5: none of the ready statuses' own emoji again (filtered below as well, should a ready one be added)

@@ -80,7 +80,7 @@ const check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + 
     await ev(() => localStorage.removeItem('sharik.dev.msgClean'));
 
     // Settings → Sounds
-    await page.click('.bar .chip:last-of-type'); await page.click('[data-sec=sounds]'); await page.waitForSelector('#voiceset');
+    await page.click('#setbtn'); await page.click('[data-sec=sounds]'); await page.waitForSelector('#voiceset');
     const opts = await ev(() => [...document.querySelectorAll('#micpick option')].map(o => o.textContent));
     check('the list has the real microphones only', opts.length === 3 && !opts.some(o => /monitor/i.test(o)), opts.join(' | '));
     await page.selectOption('#micpick', 'r1'); check('picking one keeps it', await ev(() => localStorage.getItem('sharik.dev.mic')) === 'r1');

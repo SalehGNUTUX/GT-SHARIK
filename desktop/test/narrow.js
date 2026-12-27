@@ -60,7 +60,7 @@ const overflow = page => page.evaluate(() => {
     await A.page.screenshot({ path: path.join(OUT, 'narrow-list.png') });
     // every window, at phone width
     const dialogs = {
-      settings: () => A.page.click('button.chip:last-of-type'),
+      settings: () => A.page.click('#setbtn'),
       add: () => A.page.click('.me .iconbtn.primary'),
       group: () => A.page.click('#playalone'),
       info: async () => { await A.page.locator('.row', { hasText: 'TestB-7q' }).first().click(); await A.page.waitForSelector('.head'); await A.page.click('.head .mid'); },
@@ -77,7 +77,7 @@ const overflow = page => page.evaluate(() => {
     const ok = (n, c) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process.exitCode = 1; };
     while (await back()) await A.page.waitForTimeout(150);
     ok('back: on the main page nothing is left, with a text to say', await seen('#list') && !(await back()) && (await A.page.evaluate(() => window.__sharikExitText())).length > 5);
-    await A.page.click('button.chip:last-of-type'); await A.page.click('.tile[data-sec="devices"]'); await A.page.click('#linknew'); await A.page.waitForSelector('#linkgo');
+    await A.page.click('#setbtn'); await A.page.click('.tile[data-sec="devices"]'); await A.page.click('#linknew'); await A.page.waitForSelector('#linkgo');
     ok('back: from a window inside a section to the section', await back() && !(await seen('#linkgo')) && await seen('#linknew'));
     ok('back: from the section to the settings', await back() && await seen('.tile[data-sec="devices"]'));
     ok('back: from the settings to the main page', await back() && !(await A.page.$('.dialog')) && !(await back()));

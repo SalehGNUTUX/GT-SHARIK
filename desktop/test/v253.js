@@ -85,7 +85,7 @@ const RAW = async (page, words) => page.evaluate(async words => {
     // ---------------------------------------------------------------- turned on from the settings
     await P.evaluate(pw => __sharik.lock.set(pw, 'pw'), PW);
     const sec = async pw => {
-      await P.click('.bar .chip:last-of-type');
+      await P.click('#setbtn');
       if (await P.waitForSelector('#lock[data-kind=gate]', { timeout: 3000 }).then(() => true, () => false)) { await P.fill('#lockpw', pw); await P.press('#lockpw', 'Enter'); }
       await P.waitForSelector('[data-sec=privacy]'); await P.click('[data-sec=privacy]'); await P.waitForSelector('#lockset');
     };

@@ -184,7 +184,7 @@ const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.no
 
     console.log('\n6. wallpapers');
     const wall = (d = A) => ev(d, () => { const w = document.querySelector('#main > .wallp'); return w ? [w.dataset.c || '', w.dataset.p || '', w.style.backgroundImage ? 'photo' : ''].join('/') : null; });
-    await A.page.click('button.chip:last-of-type'); await A.page.click('.tile[data-sec="appearance"]'); await A.page.waitForSelector('#wallsec .wallgrid');
+    await A.page.click('#setbtn'); await A.page.click('.tile[data-sec="appearance"]'); await A.page.waitForSelector('#wallsec .wallgrid');
     check('ready ones in Appearance', (await A.page.$$('#wallsec .wallth')).length >= 10);
     await A.page.screenshot({ path: path.join(OUT, 'wall-settings.png') });
     const names = await A.page.$$eval('#wallsec .wallth', l => l.map(e => e.dataset.wall).slice(1));

@@ -38,7 +38,7 @@ async function onboard(d, nm) {
     await A.page.waitForSelector('.head'); await B.page.waitForSelector('.head');
     const ev = (d, f, a) => d.page.evaluate(f, a);
     const aId = await ev(B, () => [...window.__sharik.core.contacts.keys()][0]), bId = await ev(A, () => [...window.__sharik.core.contacts.keys()][0]);
-    const sec = async () => { await A.page.click('.bar .chip:last-of-type'); await A.page.click('[data-sec=privacy]'); await A.page.waitForSelector('#lockset'); };
+    const sec = async () => { await A.page.click('#setbtn'); await A.page.click('[data-sec=privacy]'); await A.page.waitForSelector('#lockset'); };
     const L = () => ev(A, () => ({ on: window.__sharik.lock.on, locked: window.__sharik.lock.locked, n: window.__sharik.lock.rec && window.__sharik.lock.rec.n }));
     const open = async pw => { await A.page.fill('#lockpw', pw); await A.page.press('#lockpw', 'Enter'); await waitFor(() => ev(A, () => !document.querySelector('#lockgo') || !document.querySelector('#lockgo').disabled || window.__sharik.lock.wait() > 0), 8000); };
 
@@ -67,12 +67,12 @@ async function onboard(d, nm) {
     console.log('\n2. behind the lock');
     await ev(A, () => window.__sharikBack()); await ev(A, () => window.__sharikBack());
     if (!(await A.page.$('.head'))) await A.page.locator('.row').first().click();
-    await A.page.click('.bar .chip:last-of-type');
+    await A.page.click('#setbtn');
     check('the settings ask for it at every entry', await A.page.isVisible('#lock[data-kind=gate]') && !(await A.page.$('[data-sec=privacy]')) && !(await L()).locked);
     await A.page.screenshot({ path: path.join(OUT, 'lock-gate.png') });
     await open('خطأ-خطأ'); check('a wrong one does not open them', !(await A.page.$('[data-sec=privacy]')) && await A.page.isVisible('#lock'));
     await A.page.click('#lockcancel'); check('given up: back in the app, no settings', !(await A.page.$('#lock')) && !(await A.page.$('#overlay')));
-    await A.page.click('.bar .chip:last-of-type'); await open('سرّي-2468');
+    await A.page.click('#setbtn'); await open('سرّي-2468');
     check('the right one opens them', await waitFor(async () => !!(await A.page.$('[data-sec=privacy]'))));
     await A.page.click('[data-sec=privacy]'); check('moving inside them does not ask again', !(await A.page.$('#lock')) && !!(await A.page.waitForSelector('#lockset')));
     await A.page.click('#lockchange'); await A.page.fill('#lockold', 'غلط-غلط'); await A.page.fill('#locknew', 'جديدة-1357'); await A.page.fill('#lockagain', 'جديدة-1357'); await A.page.click('#locksave'); await sleep(1200);
@@ -88,7 +88,7 @@ async function onboard(d, nm) {
     await A.page.click('#lockdels'); await A.page.click('#locksettings');
     check('switched: kept', await waitFor(() => ev(A, () => { const r = window.__sharik.lock.rec; return r.dels === true && r.settings === false; })));
     await ev(A, () => window.__sharikBack()); await ev(A, () => window.__sharikBack()); await sleep(300);
-    await A.page.click('.bar .chip:last-of-type');
+    await A.page.click('#setbtn');
     check('the settings no longer ask', await waitFor(async () => !!(await A.page.$('[data-sec=privacy]')), 4000) && !(await A.page.$('#lock')));
     await ev(A, () => window.__sharikBack()); await sleep(300);
     let gd = ev(A, () => window.__sharik.ask('?', { guard: true }));
@@ -102,7 +102,7 @@ async function onboard(d, nm) {
     await ev(A, () => window.__sharik.lock.option('open', false)); await ev(A, () => window.__sharik.lockNow()); await sleep(300);
     check('opening not guarded: "lock now" does nothing', !(await L()).locked && !(await A.page.$('#lock')));
     await ev(A, async () => { const l = window.__sharik.lock; await l.option('open', true); await l.option('settings', true); await l.option('dels', false); });
-    await A.page.click('.bar .chip:last-of-type'); await open('جديدة-1357'); await waitFor(async () => !!(await A.page.$('[data-sec=privacy]')));
+    await A.page.click('#setbtn'); await open('جديدة-1357'); await waitFor(async () => !!(await A.page.$('[data-sec=privacy]')));
     await A.page.click('[data-sec=privacy]'); await A.page.waitForSelector('#lockset');
     // a fingerprint (the phone's part imitated)
     await ev(A, async () => { const n = window.__sharik.native; window.__bio = 'cancel'; window.__asked = 0; n.bio = { state: async () => 'ok', enable: async () => 'ok', ask: async () => { window.__asked++; return window.__bio; }, forget() { window.__forgot = true; } }; });
@@ -132,7 +132,7 @@ async function onboard(d, nm) {
     await A.page.click('#lockforgot'); await A.page.waitForSelector('#lockpw1'); await A.page.fill('#lockpw1', 'منسية-9753'); await A.page.fill('#lockpw2', 'منسية-9753'); await A.page.click('#locknewgo');
     check('set: opened, the new one works, the forgotten one does not, the fingerprint stays on', await waitFor(async () => !(await L()).locked) && await ev(A, async () => [await window.__sharik.lock.check('جديدة-1357'), await window.__sharik.lock.check('منسية-9753'), window.__sharik.lock.rec.bio].join()) === 'wrong,ok,true');
     // the same from "change" in the settings
-    await A.page.click('.bar .chip:last-of-type'); await A.page.waitForSelector('[data-sec=privacy]'); await A.page.click('[data-sec=privacy]'); await A.page.click('#lockchange'); await A.page.click('#lockforgot2');
+    await A.page.click('#setbtn'); await A.page.waitForSelector('[data-sec=privacy]'); await A.page.click('[data-sec=privacy]'); await A.page.click('#lockchange'); await A.page.click('#lockforgot2');
     check('in the settings too: the fingerprint in place of the old password', await waitFor(async () => !(await A.page.$('#lockold')) && !!(await A.page.$('#locknew'))));
     await A.page.fill('#locknew', 'جديدة-1357'); await A.page.fill('#lockagain', 'جديدة-1357'); await A.page.click('#locksave');
     check('and changed', await waitFor(() => ev(A, async () => await window.__sharik.lock.check('جديدة-1357') === 'ok')));
@@ -203,7 +203,7 @@ async function onboard(d, nm) {
     await waitFor(() => A.page.isEnabled('#lockgo')); await open('سرّي-2468'); check('after the wait: the right one opens', await waitFor(async () => !(await L()).locked, 5000));
 
     console.log('\n5. turning it off');
-    await A.page.click('.bar .chip:last-of-type'); await open('سرّي-2468'); await A.page.click('[data-sec=privacy]'); await A.page.waitForSelector('#lockset'); await A.page.click('#lockset-off'); await A.page.fill('#lockold', 'غلط'); await A.page.click('#lockoffgo'); await sleep(1200);
+    await A.page.click('#setbtn'); await open('سرّي-2468'); await A.page.click('[data-sec=privacy]'); await A.page.waitForSelector('#lockset'); await A.page.click('#lockset-off'); await A.page.fill('#lockold', 'غلط'); await A.page.click('#lockoffgo'); await sleep(1200);
     check('not without the password', (await L()).on);
     await A.page.fill('#lockold', 'سرّي-2468'); await A.page.click('#lockoffgo'); check('with it: off', await waitFor(async () => !(await L()).on, 5000));
 
@@ -230,7 +230,7 @@ async function onboard(d, nm) {
     await draw('#lockpw', '01258'); check('the right one opens', await waitFor(async () => !(await L()).locked));
     await ev(A, () => window.__sharik.lockNow()); await sleep(200); await A.page.focus('#lockpw'); for (const k of '12369') await A.page.keyboard.press(k); await A.page.keyboard.press('Enter');
     check('and with the keys 1 to 9', await waitFor(async () => !(await L()).locked));
-    await A.page.click('.bar .chip:last-of-type'); check('the settings ask for the pattern', await A.page.isVisible('#lock[data-kind=gate] .pattern')); await draw('#lockpw', '01258');
+    await A.page.click('#setbtn'); check('the settings ask for the pattern', await A.page.isVisible('#lock[data-kind=gate] .pattern')); await draw('#lockpw', '01258');
     await A.page.click('[data-sec=privacy]'); await A.page.click('#lockchange'); await draw('#lockold', '0367'); await sleep(900); check('changing it needs the old one', !!(await A.page.$('#lockold')) && !(await A.page.$('#lockpatnew')));
     await draw('#lockold', '01258'); await A.page.waitForSelector('#lockpatnew'); await draw('#lockpatnew', '0268'); await draw('#lockpatnew', '0268');      // 0→2 passes over 1, 2→6 over 4, 6→8 over 7
     check('changed; a dot passed over is taken too', await waitFor(async () => await is('0124678') === 'ok'));
