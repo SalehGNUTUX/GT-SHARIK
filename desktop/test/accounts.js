@@ -36,7 +36,7 @@ async function onboard(d, nm) {
     await P.click('#pairok'); await Q.click('#pairok'); await P.waitForSelector('.composer');
     await P.fill('.composer textarea', 'رسالة من الحساب الأول'); await P.keyboard.press('Enter'); await Q.waitForSelector('.msg.in >> text=رسالة من الحساب الأول');
     await P.evaluate(() => window.__sharik.lock.set('first-pass-1'));
-    check('one account: no switcher yet', !(await P.$('#acctbtn')));
+    check('one account: the arrow menu is there (2.5.4), with no other account in it', !!(await P.$('#acctbtn')));
     // add a second one from the settings (the lock asks first)
     await P.evaluate(() => window.__sharikBack()); await P.click('#me button:first-child');
     if (await P.$('#lockpw')) { await P.fill('#lockpw', 'first-pass-1'); await P.press('#lockpw', 'Enter'); }
@@ -76,7 +76,7 @@ async function onboard(d, nm) {
     const one = await dbs();
     check('its database is gone, the first one kept', one.length === 1 && one[0] === 'sharik', JSON.stringify(one));
     await P.fill('#lockpw', 'first-pass-1'); await P.press('#lockpw', 'Enter');
-    check('the first account as it was, the switcher gone', await waitFor(async () => await name() === 'الأول' && !(await P.$('#acctbtn')) && /صديق/.test(await P.textContent('#list'))));
+    check('the first account as it was, (the arrow stays: status, 2.5.4)', await waitFor(async () => await name() === 'الأول' && /صديق/.test(await P.textContent('#list'))));
     // a device with contacts cannot join another account, but can bring it in as a second account and go straight to linking
     await P.click('#me button:first-child');
     if (await P.$('#lockpw')) { await P.fill('#lockpw', 'first-pass-1'); await P.press('#lockpw', 'Enter'); }

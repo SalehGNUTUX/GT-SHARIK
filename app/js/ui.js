@@ -1167,7 +1167,7 @@ async function renderList() {
   }
   for (const it of shown) {
     if (it.notes) {         // 2.5.4: notes to myself, on top
-      rows.push(h('button', { class: 'row notesrow' + (ui.chat === it.id ? ' active' : ''), 'data-chat': it.id, id: 'notesrow', onclick: () => openChat(it.id) },
+      rows.push(h('button', { class: 'nrow notesrow' + (ui.chat === it.id ? ' active' : ''), 'data-chat': it.id, id: 'notesrow', onclick: () => openChat(it.id) },
         h('div', { class: 'av notesav' }, icon(notesLocked() ? 'lock' : 'edit')),
         h('div', { class: 'mid' }, h('div', { class: 'l1' }, h('span', { class: 'name', text: t('notesTitle') })),
           h('div', { class: 'l2' }, notesLocked() ? h('span', { class: 'prev', text: t('notesLockedPrev') }) : it.last ? previewOf(it) : h('span', { class: 'prev', text: t('notesHint') })))));

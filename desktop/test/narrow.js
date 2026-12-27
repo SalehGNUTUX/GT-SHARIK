@@ -62,7 +62,7 @@ const overflow = page => page.evaluate(() => {
     const dialogs = {
       settings: () => A.page.click('button.chip:last-of-type'),
       add: () => A.page.click('.me .iconbtn.primary'),
-      group: () => A.page.click('.me .iconbtn:not(.primary)'),
+      group: () => A.page.click('#playalone'),
       info: async () => { await A.page.locator('.row', { hasText: 'TestB-7q' }).first().click(); await A.page.waitForSelector('.head'); await A.page.click('.head .mid'); },
     };
     for (const [name, open] of Object.entries(dialogs)) {

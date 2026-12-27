@@ -41,11 +41,12 @@ const files = home => { const out = []; const walk = d => { for (const f of fs.e
     await Promise.all([P.waitForSelector('#paircode', { timeout: 20000 }), Q.waitForSelector('#paircode', { timeout: 20000 })]);
     await P.click('#pairok'); await Q.click('#pairok'); await P.waitForSelector('.composer');
     const aId = await P.evaluate(() => __sharik.core.myId), bId = await Q.evaluate(() => __sharik.core.myId);
-    const msgs = (page, f) => page.evaluate(f => __sharik.S.messages.all().then(l => l.filter(m => new Function('m', 'return ' + f)(m))), f);
+    // the messages kept on a device, filtered here (the page's rules allow no code made from text)
+    const msgs = async (page, f) => { const l = await page.evaluate(() => __sharik.S.messages.all().then(l => l.map(m => ({ ...m, file: m.file ? { ...m.file } : m.file })))); return l.filter(m => new Function('m', 'return ' + f)(m)); };
 
     // ---------------------------------------------------------------- notes to myself
     await P.click('.head .backbtn').catch(() => {});
-    check('"My notes" on top of the list', await P.evaluate(() => { const r = document.querySelector('#list .row'); return !!r && r.id === 'notesrow'; }));
+    check('"My notes" on top of the list', await P.evaluate(() => { const r = document.querySelector('#list > button'); return !!r && r.id === 'notesrow' && !r.classList.contains('row'); }));
     await P.click('#notesrow'); await P.waitForSelector('.composer textarea');
     check('its head says it is for me only (no call buttons)', (await P.textContent('#head')).length > 3 && !(await P.$('#head .hacts')));
     await P.fill('.composer textarea', 'ملاحظة-لنفسي-١'); await P.press('.composer textarea', 'Enter');

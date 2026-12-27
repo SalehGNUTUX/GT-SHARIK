@@ -106,7 +106,24 @@ input, textarea { font: inherit; color: inherit; }
 /* 2.5.4: notes to myself */
 .notesav { display: grid; place-items: center; border-radius: 50%; background: linear-gradient(135deg, #f5b301, #e07b00); color: #fff; }
 .notesav .ic { width: 45%; height: 45%; }
-.row.notesrow { border-bottom: 1px solid var(--line); }
+/* (its own class, not .row: it is not one of the chats) */
+.nrow { min-width: 0; display: flex; align-items: center; gap: .7rem; padding: .6rem .8rem; cursor: pointer; width: 100%; text-align: start; border-radius: 0; }
+.nrow:hover { background: var(--hover); }
+.nrow.active { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }
+[dir="rtl"] .nrow.active { box-shadow: inset -3px 0 0 var(--accent); }
+.nrow .mid { flex: 1; min-width: 0; }
+.nrow .l1, .nrow .l2 { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.nrow .when, .nrow .badge, .nrow .prev .ic, .nrow .prev .who { flex: none; }
+.nrow .prev .pt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nrow .name { flex: 1; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nrow .when { font-size: .75rem; color: var(--muted); }
+.nrow .prev { flex: 1; font-size: .87rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: .25rem; }
+.nrow .prev .ic { width: .95em; height: .95em; }
+.nrow .prev.typing { color: var(--ok); font-style: italic; }
+.nrow.unread .when { color: var(--gold); font-weight: 700; }
+.nrow { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.nrow img { -webkit-user-drag: none; }
+.nrow.notesrow { border-bottom: 1px solid var(--line); }
 .gav { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 30%; background: linear-gradient(135deg, var(--accent2), #0b3b7a); color: #fff; }
 .gav .ic { width: 50%; height: 50%; }
 .av.group { position: relative; }
@@ -1556,7 +1573,7 @@ html[dir=ltr] .composer .tawrap textarea { padding-right: 4.6rem; }
 .viewer.bare .vnav { display: none; }
 
 /* 2.5.4: my status beside the logo, and its window */
-.stchip { display: inline-flex; align-items: center; gap: .35rem; max-width: 9.5rem; min-width: 0; margin-inline-start: .5rem; padding: .2rem .6rem; border-radius: 999px;
+.stchip { flex: 0 1 auto; display: inline-flex; align-items: center; gap: .35rem; max-width: 9.5rem; min-width: 0; margin-inline-start: .5rem; padding: .2rem .6rem; border-radius: 999px;
   border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.1); color: #fff; font: inherit; font-size: .8rem; cursor: pointer; }
 .stchip .sttxt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stdot { flex: none; width: .6rem; height: .6rem; border-radius: 50%; background: var(--ok); display: inline-block; }
@@ -1570,7 +1587,8 @@ html[dir=ltr] .composer .tawrap textarea { padding-right: 4.6rem; }
 .strow input { flex: 1; min-width: 0; } .strow input.stemo { flex: none; width: 3.2rem; text-align: center; }
 #stpres .btn { display: inline-flex; align-items: center; gap: .4rem; }
 .head .stline { color: var(--accent); }
-@media (max-width: 520px) { .stchip { max-width: 6.5rem; } .bar .title small { display: none; } }
+@media (max-width: 520px) { .stchip { max-width: 5.5rem; margin-inline-start: .2rem; } .bar .title small { display: none; } .bar .title { min-width: 0; } }
+@media (max-width: 400px) { .stchip:not(.has) .sttxt { display: none; } .stchip { padding: .25rem .4rem; } }
 .banner.open .iconbtn { margin-inline-start: auto; }
 /* 2.5.4: numbered steps, close together, with their explanations folded */
 .step { display: flex; gap: .6rem; align-items: flex-start; padding: .55rem 0; border-bottom: 1px dashed var(--line); }
